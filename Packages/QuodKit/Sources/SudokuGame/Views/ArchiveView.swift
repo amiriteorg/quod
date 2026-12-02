@@ -7,7 +7,7 @@ import SwiftUI
 struct ArchiveView: View {
     @Environment(\.theme) private var theme
     @State private var router = SudokuRouter()
-    @State private var month = Month(Day.today())
+    @State private var month = Month(SudokuStore.shared.currentDay)
     @State private var chosen: Day?
     @State private var direction = 1
     private let store: SudokuStore = .shared
