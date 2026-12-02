@@ -121,6 +121,7 @@ function parseBio(input: unknown): string | null | undefined {
   if (typeof input !== 'string') return undefined
   const clean = input.replace(/[\r\n\t]+/g, ' ').trim()
   if ([...clean].length > 80) return undefined
+  if (clean.length > 0 && isOffensive(clean.toLowerCase())) return undefined
   return clean.length === 0 ? null : clean
 }
 

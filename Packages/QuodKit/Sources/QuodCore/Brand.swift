@@ -1,12 +1,11 @@
 import SwiftUI
 
-/// The Quod mark, drawn natively: the pixel Q from Quod's 5×7 face built from voxel cubes, seen
-/// straight on, with its diagonal tail in the accent. Same geometry as the app icon
-/// (scripts/make-icon.swift) and the website's hero.
+/// The Quod mark, drawn natively: the flat pixel Q from Quod's 5×7 face with only its diagonal tail
+/// built from 3D voxel cubes in the accent. Matches the app icons (scripts/make-icon.swift) and wordmark.
 public struct VoxelQ: View {
     @Environment(\.theme) private var theme
     var size: CGFloat
-    /// Ivory cubes for dark grounds; ink cubes for light ones.
+    /// Ivory body for dark grounds; ink body for light ones.
     var onDark: Bool
     /// The tail's color; nil follows the theme's accent.
     var tint: Tint?
@@ -22,36 +21,40 @@ public struct VoxelQ: View {
 
     public var body: some View {
         let tail = (tint ?? theme.tint).voxel
+        let bodyColor = onDark ? Color(hex: 0xF7F1E6) : Color(hex: 0x26262B)
         Canvas { ctx, canvas in
             let rows = Self.glyph.count, cols = Self.glyph[0].count
             let depth: CGFloat = 0.42 * 0.75
-            let s = min(canvas.width / (CGFloat(cols) + depth), canvas.height / (CGFloat(rows) + depth))
+            let s = min(canvas.width / (CGFloat(cols) + depth), canvas.height / CGFloat(rows))
             let dx = depth * s, dy = -depth * s
-            let ox = (canvas.width - (CGFloat(cols) * s + dx)) / 2
-            let oy = (canvas.height - (CGFloat(rows) * s - dy)) / 2 - dy
+            let ox = (canvas.width - (CGFloat(cols) * s + dx * 0.35)) / 2
+            let oy = (canvas.height - CGFloat(rows) * s) / 2
             func filled(_ r: Int, _ c: Int) -> Bool { r >= 0 && r < rows && c >= 0 && c < cols && Self.glyph[r][c] == "#" }
-            func faces(_ r: Int, _ c: Int) -> (front: Color, top: Color, right: Color) {
-                if Self.tail.contains([r, c]) { return (tail.front, tail.top, tail.side) }
-                return onDark ? (Color(hex: 0xF7F1E6), .white, Color(hex: 0xCFC3AE))
-                              : (Color(hex: 0x26262B), Color(hex: 0x4A4A52), Color(hex: 0x0E0E10))
-            }
+
+            // 1. Receding 3D faces for the accent tail cubes only.
+            var top = Path(), right = Path(), body = Path(), front = Path()
             for r in 0..<rows { for c in 0..<cols where filled(r, c) {
-                let x = ox + CGFloat(c) * s, y = oy + CGFloat(r) * s, f = faces(r, c)
-                if !filled(r - 1, c) {
-                    var p = Path(); p.addLines([CGPoint(x: x, y: y), CGPoint(x: x + s, y: y), CGPoint(x: x + s + dx, y: y + dy), CGPoint(x: x + dx, y: y + dy)]); p.closeSubpath()
-                    ctx.fill(p, with: .color(f.top))
-                }
-                if !filled(r, c + 1) {
-                    var p = Path(); p.addLines([CGPoint(x: x + s, y: y), CGPoint(x: x + s + dx, y: y + dy), CGPoint(x: x + s + dx, y: y + s + dy), CGPoint(x: x + s, y: y + s)]); p.closeSubpath()
-                    ctx.fill(p, with: .color(f.right))
+                let x = ox + CGFloat(c) * s, y = oy + CGFloat(r) * s
+                if Self.tail.contains([r, c]) {
+                    if !Self.tail.contains([r - 1, c]) {
+                        top.addLines([CGPoint(x: x, y: y), CGPoint(x: x + s, y: y), CGPoint(x: x + s + dx, y: y + dy), CGPoint(x: x + dx, y: y + dy)])
+                        top.closeSubpath()
+                    }
+                    if !Self.tail.contains([r, c + 1]) {
+                        right.addLines([CGPoint(x: x + s, y: y), CGPoint(x: x + s + dx, y: y + dy), CGPoint(x: x + s + dx, y: y + s + dy), CGPoint(x: x + s, y: y + s)])
+                        right.closeSubpath()
+                    }
+                    front.addRect(CGRect(x: x - 0.25, y: y - 0.25, width: s + 0.5, height: s + 0.5))
+                } else {
+                    body.addRect(CGRect(x: x - 0.25, y: y - 0.25, width: s + 0.5, height: s + 0.5))
                 }
             }}
-            for r in 0..<rows { for c in 0..<cols where filled(r, c) {
-                ctx.fill(Path(CGRect(x: ox + CGFloat(c) * s - 0.25, y: oy + CGFloat(r) * s - 0.25, width: s + 0.5, height: s + 0.5)),
-                         with: .color(faces(r, c).front))
-            }}
+            ctx.fill(top, with: .color(tail.top))
+            ctx.fill(right, with: .color(tail.side))
+            ctx.fill(body, with: .color(bodyColor))
+            ctx.fill(front, with: .color(tail.front))
         }
-        .frame(width: size, height: size * (6 + 0.315) / (5 + 0.315))
+        .frame(width: size, height: size * 6 / (5 + 0.315))
         .accessibilityHidden(true)
     }
 }

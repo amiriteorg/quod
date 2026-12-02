@@ -1,6 +1,6 @@
-// Draws the Quod app icons: the pixel Q from Quod's 5×7 Pixel face, built from voxel cubes and seen
-// straight on. Each cube shows a sliver of its top and right side; the Q's diagonal tail takes the
-// accent. One icon set per selectable accent, so the icon follows the app's color.
+// Draws the Quod app icons: the flat pixel Q from Quod's 5×7 Pixel face, with only its colored
+// diagonal tail built from 3D voxel cubes (matching the Quod wordmark). One icon set per
+// selectable accent, so the icon follows the app's color.
 //
 // Usage: swift scripts/make-icon.swift <Assets.xcassets>
 // Writes AppIcon.appiconset (tangerine, the primary icon) and AppIcon-<Tint>.appiconset for the others,
@@ -11,7 +11,7 @@ let glyph = [".###.", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"]
 let tail: Set<[Int]> = [[3, 2], [4, 3], [5, 4]]
 
 struct Faces { let front: UInt32; let top: UInt32; let right: UInt32 }
-let ivory = Faces(front: 0xF7F1E6, top: 0xFFFFFF, right: 0xCFC3AE)
+let ivoryFront: UInt32 = 0xF7F1E6
 
 /// Keep in step with `Tint.voxel` in Packages/QuodKit/Sources/QuodCore/Theme.swift.
 let tails: [(set: String, faces: Faces)] = [
@@ -41,16 +41,16 @@ func draw(tail tailFaces: Faces, gray: Bool, to url: URL) {
     ctx.drawLinearGradient(ground, start: CGPoint(x: 0, y: 0), end: CGPoint(x: S * 0.3, y: S), options: [.drawsAfterEndLocation])
 
     let cols = glyph[0].count, rows = glyph.count
-    let s: CGFloat = 104, depth: CGFloat = 0.42
+    let s: CGFloat = 106, depth: CGFloat = 0.42
     let dx = depth * s * 0.75, dy = -depth * s * 0.75
-    let ox = 512 - (CGFloat(cols) * s + dx) / 2
-    let oy = 512 - (CGFloat(rows) * s - dy) / 2 - dy + 6
+    let ox = 512 - (CGFloat(cols) * s + dx * 0.35) / 2
+    let oy = 512 - (CGFloat(rows) * s) / 2
 
     // A soft shadow cast on the ground: the ellipse itself is drawn off-canvas and only its blur lands.
     ctx.saveGState()
-    let shadowRect = CGRect(x: ox + CGFloat(cols) * s / 2 + dx / 2 - CGFloat(cols) * s * 0.46,
-                            y: oy + CGFloat(rows) * s + 46 - 38, width: CGFloat(cols) * s * 0.92, height: 76)
-    ctx.setShadow(offset: CGSize(width: 0, height: -4000), blur: 44, color: CGColor(gray: 0, alpha: 0.75))
+    let shadowRect = CGRect(x: ox + CGFloat(cols) * s / 2 - CGFloat(cols) * s * 0.46,
+                            y: oy + CGFloat(rows) * s + 44 - 36, width: CGFloat(cols) * s * 0.92, height: 72)
+    ctx.setShadow(offset: CGSize(width: 0, height: -4000), blur: 44, color: CGColor(gray: 0, alpha: 0.7))
     ctx.setFillColor(CGColor(gray: 0, alpha: 1))
     ctx.fillEllipse(in: shadowRect.offsetBy(dx: 0, dy: -4000))
     ctx.restoreGState()
@@ -61,20 +61,27 @@ func draw(tail tailFaces: Faces, gray: Bool, to url: URL) {
     func poly(_ pts: [CGPoint], _ fill: CGColor) {
         ctx.beginPath(); ctx.addLines(between: pts); ctx.closePath(); ctx.setFillColor(fill); ctx.fillPath()
     }
-    // Sides first, then every front face over them.
-    for r in 0..<rows { for c in 0..<cols where filled(r, c) {
-        let f = tail.contains([r, c]) ? tailFaces : ivory
+
+    // 1. Receding 3D top & side faces for the colored accent tail cubes only.
+    for r in 0..<rows { for c in 0..<cols where tail.contains([r, c]) {
         let x = ox + CGFloat(c) * s, y = oy + CGFloat(r) * s
-        if !filled(r - 1, c) {
-            poly([CGPoint(x: x, y: y), CGPoint(x: x + s, y: y), CGPoint(x: x + s + dx, y: y + dy), CGPoint(x: x + dx, y: y + dy)], color(f.top, gray: gray))
+        if !tail.contains([r - 1, c]) {
+            poly([CGPoint(x: x, y: y), CGPoint(x: x + s, y: y), CGPoint(x: x + s + dx, y: y + dy), CGPoint(x: x + dx, y: y + dy)], color(tailFaces.top, gray: gray))
         }
-        if !filled(r, c + 1) {
-            poly([CGPoint(x: x + s, y: y), CGPoint(x: x + s + dx, y: y + dy), CGPoint(x: x + s + dx, y: y + s + dy), CGPoint(x: x + s, y: y + s)], color(f.right, gray: gray))
+        if !tail.contains([r, c + 1]) {
+            poly([CGPoint(x: x + s, y: y), CGPoint(x: x + s + dx, y: y + dy), CGPoint(x: x + s + dx, y: y + s + dy), CGPoint(x: x + s, y: y + s)], color(tailFaces.right, gray: gray))
         }
     }}
-    for r in 0..<rows { for c in 0..<cols where filled(r, c) {
-        let f = tail.contains([r, c]) ? tailFaces : ivory
-        ctx.setFillColor(color(f.front, gray: gray))
+
+    // 2. Flat pixel Q body (receding tail sides tuck cleanly behind it, matching QuodWordmark).
+    ctx.setFillColor(color(ivoryFront, gray: gray))
+    for r in 0..<rows { for c in 0..<cols where filled(r, c) && !tail.contains([r, c]) {
+        ctx.fill(CGRect(x: ox + CGFloat(c) * s - 0.5, y: oy + CGFloat(r) * s - 0.5, width: s + 1, height: s + 1))
+    }}
+
+    // 3. Front faces of the 3D colored tail cubes.
+    ctx.setFillColor(color(tailFaces.front, gray: gray))
+    for r in 0..<rows { for c in 0..<cols where tail.contains([r, c]) {
         ctx.fill(CGRect(x: ox + CGFloat(c) * s - 0.5, y: oy + CGFloat(r) * s - 0.5, width: s + 1, height: s + 1))
     }}
 

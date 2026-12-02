@@ -68,6 +68,7 @@ describe('PATCH /me/profile', () => {
       { title: 'has space' },
       { banner: 'Bad Banner' },
       { bio: 'a'.repeat(81) },
+      { bio: 'what the fuck' },
       { bio: 42 },
       { avatar: { sticker: 'flame' } },
       { avatar: { sticker: 'flame', color: 'ocean', frame: 'BAD' } },

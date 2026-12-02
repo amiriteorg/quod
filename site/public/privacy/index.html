@@ -46,7 +46,7 @@
   <p>Like any app’s data, this is included in your iPhone’s backups if you have them turned on. Deleting the app deletes it from the phone.</p>
 
   <h2><span class="sec-num">§3</span>On this website</h2>
-  <p>quod.app is a few static pages. It sets no cookies, stores nothing in your browser, runs no scripts or analytics, and loads nothing from anyone else’s servers.</p>
+  <p>quod.app is a static site. It sets no cookies, stores nothing in your browser, runs no analytics or tracking, and loads nothing from third-party servers. The home page fetches today’s public leaderboard from api.quod.app.</p>
 
   <h2><span class="sec-num">§4</span>If you make an account</h2>
   <p>Leaderboards and friends need a server. When you create an account, our server at api.quod.app stores:</p>
@@ -54,14 +54,14 @@
     <li>your username, and the date you joined;</li>
     <li>your password, as an argon2id hash. The password itself is never stored or logged;</li>
     <li>session tokens, stored only as hashes, which let the app stay signed in. They expire;</li>
-    <li>your profile look: avatar sticker, color, title, showcase and accent;</li>
+    <li>your profile look: avatar sticker or optional uploaded avatar photo, color, frame, banner, bio, title, showcase and accent;</li>
     <li>the stats you choose to sync;</li>
     <li>your daily scores: the puzzle’s date and level, your time, how many mistakes and hints, and the day you solved it;</li>
     <li>your friend requests and friendships;</li>
     <li>the players you block;</li>
     <li>reports you file: whom you reported and the reason you gave.</li>
   </ul>
-  <p>Other players can find you by username, and can see your profile and, on the daily leaderboards, your times.</p>
+  <p>Other players can find you by username, and your public profile (username, avatar, bio, stats) and daily leaderboard times are visible in the app and on quod.app.</p>
   <p>The server checks each daily solution before it lists a time. It keeps no IP addresses in its database; it holds them briefly in memory to slow down repeated sign-in attempts.</p>
   <p>To notice when something breaks, the server writes one line per request: the method, the kind of request (for example “look up a player”, never which player), the status and how long it took. It logs no IP addresses, usernames, passwords, search terms or anything else you sent. The log is capped at 30 MB, and the oldest lines are dropped as new ones arrive. The proxy in front of the server keeps no access log for api.quod.app.</p>
   <p>The server’s database is not copied to separate backups, so what you delete is gone.</p>
@@ -73,7 +73,7 @@
   <p>No advertising. No analytics. No tracking across apps or websites. No third-party code in the app or on this site. No selling or sharing of personal data. No email, because we never ask for an address.</p>
 
   <h2><span class="sec-num">§7</span>Deleting your account</h2>
-  <p>In the app, go to <b>Me → Delete account</b>. This deletes your account and the server records listed in §4: your username, password hash, sessions, profile, stats, scores, friend requests, friendships, blocks and the reports you filed.</p>
+  <p>In the app, go to <b>Me → Delete account</b>. This deletes your account and the server records listed in §4: your username, password hash, sessions, profile and uploaded avatar photo, stats, scores, friend requests, friendships, blocks and the reports you filed.</p>
   <p>Reports that other players filed about you keep the username they named, so they can still be dealt with, but they are no longer linked to an account. Your games on the phone are unaffected; deleting the app removes those.</p>
   <p>You can change your profile at any time in the app. For anything else, such as a copy of what the server holds about you, write to us.</p>
 

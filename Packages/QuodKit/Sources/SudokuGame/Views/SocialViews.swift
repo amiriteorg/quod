@@ -137,12 +137,17 @@ struct SignInView: View {
                     .disabled(!canSubmit || busy)
                     .accessibilityIdentifier("submit")
 
-                    Text(creating
-                         ? "Just a username and a password. Works with Bitwarden, 1Password and iCloud Keychain. No email, no tracking."
-                         : "Forgot your password? There’s no email on file, so it can’t be reset. Create a new account if needed.")
-                        .font(theme.uiFont(12))
-                        .foregroundStyle(theme.palette.inkFaint)
-                        .multilineTextAlignment(.center)
+                    VStack(spacing: 8) {
+                        Text(creating
+                             ? "Just a username and a password. Works with Bitwarden, 1Password and iCloud Keychain. Keep usernames, bios and avatars respectful."
+                             : "Forgot your password? There’s no email on file, so it can’t be reset. Create a new account if needed.")
+                            .font(theme.uiFont(12))
+                            .foregroundStyle(theme.palette.inkFaint)
+                            .multilineTextAlignment(.center)
+                        Link("Privacy Policy", destination: URL(string: "https://quod.app/privacy/")!)
+                            .font(theme.uiFont(12, weight: .medium))
+                            .foregroundStyle(theme.palette.accent)
+                    }
                 }
                 .padding(24)
                 .animation(.easeOut(duration: 0.2), value: error)

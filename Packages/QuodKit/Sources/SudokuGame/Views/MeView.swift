@@ -173,6 +173,10 @@ struct MeView: View {
                         signingIn = true
                     }
                 }
+                divider
+                linkRow("Privacy policy", symbol: "hand.raised.square", url: URL(string: "https://quod.app/privacy/")!)
+                divider
+                linkRow("Support", symbol: "questionmark.circle", url: URL(string: "https://quod.app/support/")!)
             }
             .background(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : theme.cornerRadius + 8, style: .continuous).fill(theme.palette.surface))
             .overlay(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : theme.cornerRadius + 8, style: .continuous)
@@ -202,6 +206,24 @@ struct MeView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.press(scale: 0.98))
+    }
+
+    private func linkRow(_ title: String, symbol: String, url: URL) -> some View {
+        Link(destination: url) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).frame(width: 22)
+                Text(title)
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.palette.inkFaint)
+            }
+            .font(theme.uiFont(16))
+            .foregroundStyle(theme.palette.ink)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 50)
+            .contentShape(Rectangle())
+        }
     }
 
     // MARK: Streak
