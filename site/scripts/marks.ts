@@ -37,25 +37,28 @@ const top = (x: number, y: number) => `M${n(x)} ${n(y)}h${CELL}l${DEPTH} -${DEPT
 const right = (x: number, y: number) => `M${n(x + CELL)} ${n(y)}l${DEPTH} -${DEPTH}v${CELL}l-${DEPTH} ${DEPTH}z`
 const front = (x: number, y: number) => `M${n(x)} ${n(y)}h${CELL}v${CELL}h-${CELL}z`
 
-/** The voxel Q, cubes in the order they land: body first, tail last. */
+/** The Quod mark: flat pixel Q body with 3D voxel cubes for its colored diagonal tail. */
 function voxelQ(): string {
   const all = cubes(Q, (ch) => ch !== '.')
   // Body: bottom row up. Tail: from the bowl outward, like a pen stroke.
   all.sort((a, b) => Number(a.tail) - Number(b.tail) || (a.tail ? a.r - b.r : b.r - a.r) || a.c - b.c)
   const w = Q[0]!.length * CELL + DEPTH
-  const h = Q.length * CELL + DEPTH
+  const h = Q.length * CELL
+  const tailAt = (r: number, c: number) => Q[r]?.[c] === '*'
   const faces = all
-    .map(({ r, c, tail, top: t, right: rt }) => {
+    .map(({ r, c, tail }) => {
+      if (!tail) return '<g></g>'
       const x = c * CELL
-      const y = DEPTH + r * CELL
-      const k = tail ? 'tail' : 'cube'
-      return `<g>${t ? `<path class="${k}-t" d="${top(x, y)}"/>` : ''}${rt ? `<path class="${k}-r" d="${right(x, y)}"/>` : ''}</g>`
+      const y = r * CELL
+      const t = !tailAt(r - 1, c)
+      const rt = !tailAt(r, c + 1)
+      return `<g>${t ? `<path class="tail-t" d="${top(x, y)}"/>` : ''}${rt ? `<path class="tail-r" d="${right(x, y)}"/>` : ''}</g>`
     })
     .join('')
   const fronts = all
-    .map(({ r, c, tail }) => `<g><path class="${tail ? 'tail' : 'cube'}-f" d="${front(c * CELL, DEPTH + r * CELL)}"/></g>`)
+    .map(({ r, c, tail }) => `<g><path class="${tail ? 'tail' : 'cube'}-f" d="${front(c * CELL, r * CELL)}"/></g>`)
     .join('')
-  return `<svg class="vq" viewBox="0 0 ${n(w)} ${n(h)}" role="img" aria-label="The Quod mark: a Q built from cubes, its tail in tangerine"><g class="faces">${faces}</g><g class="fronts">${fronts}</g></svg>`
+  return `<svg class="vq" viewBox="0 0 ${n(w)} ${n(h)}" role="img" aria-label="The Quod mark: a flat pixel Q with a 3D tangerine tail"><g class="faces">${faces}</g><g class="fronts">${fronts}</g></svg>`
 }
 
 /** The wordmark. Ink is one path in currentColor; the tail cubes recede behind it. */

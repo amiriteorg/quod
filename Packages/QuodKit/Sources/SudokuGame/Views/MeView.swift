@@ -176,6 +176,8 @@ struct MeView: View {
                 divider
                 linkRow("Privacy policy", symbol: "hand.raised.square", url: URL(string: "https://quod.app/privacy/")!)
                 divider
+                linkRow("Terms of use", symbol: "doc.text", url: URL(string: "https://quod.app/terms/")!)
+                divider
                 linkRow("Support", symbol: "questionmark.circle", url: URL(string: "https://quod.app/support/")!)
             }
             .background(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : theme.cornerRadius + 8, style: .continuous).fill(theme.palette.surface))

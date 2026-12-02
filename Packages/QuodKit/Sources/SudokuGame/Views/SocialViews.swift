@@ -144,9 +144,13 @@ struct SignInView: View {
                             .font(theme.uiFont(12))
                             .foregroundStyle(theme.palette.inkFaint)
                             .multilineTextAlignment(.center)
-                        Link("Privacy Policy", destination: URL(string: "https://quod.app/privacy/")!)
-                            .font(theme.uiFont(12, weight: .medium))
-                            .foregroundStyle(theme.palette.accent)
+                        HStack(spacing: 14) {
+                            Link("Privacy Policy", destination: URL(string: "https://quod.app/privacy/")!)
+                            Text("·").foregroundStyle(theme.palette.inkFaint)
+                            Link("Terms of Use", destination: URL(string: "https://quod.app/terms/")!)
+                        }
+                        .font(theme.uiFont(12, weight: .medium))
+                        .foregroundStyle(theme.palette.accent)
                     }
                 }
                 .padding(24)
