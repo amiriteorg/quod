@@ -552,3 +552,48 @@ svg path {
   color: var(--accent);
   font-weight: 600;
 }
+
+.cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-top: 24px;
+}
+
+.cta-row .facts {
+  margin: 0 !important;
+  font-size: 13px !important;
+  color: var(--soft);
+}
+
+.cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 20px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.cta:hover {
+  opacity: 0.9;
+  text-decoration: none;
+}
+
+.cta:active {
+  transform: scale(0.97);
+}
+
+.cta-apple {
+  width: 17px;
+  height: 17px;
+  margin-top: -2px;
+  flex-shrink: 0;
+}
