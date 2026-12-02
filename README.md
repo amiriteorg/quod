@@ -42,6 +42,14 @@ open Quod.xcodeproj      # run the Quod scheme on a simulator or device
 
 To run on a device, set your team under Signing & Capabilities. The bundle identifier is `app.quod` in `project.yml`.
 
+### TestFlight
+
+```bash
+scripts/testflight.sh            # archive, sign and upload; build number defaults to the UTC time
+```
+
+The first upload needs an App Store Connect app record for `app.quod`. Create it in App Store Connect, or upload the first archive from Xcode's Organizer (Distribute App, then App Store Connect), which offers to create it.
+
 Tests run without Xcode's UI:
 
 ```bash
