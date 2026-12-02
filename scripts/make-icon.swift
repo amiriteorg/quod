@@ -1,8 +1,10 @@
-// Draws the Quod app icon: the pixel Q from Quod's 5×7 Pixel face, built from voxel cubes and seen
-// straight on. Each cube shows a sliver of its top and right side; the Q's diagonal tail is tangerine.
+// Draws the Quod app icons: the pixel Q from Quod's 5×7 Pixel face, built from voxel cubes and seen
+// straight on. Each cube shows a sliver of its top and right side; the Q's diagonal tail takes the
+// accent. One icon set per selectable accent, so the icon follows the app's color.
 //
-// Usage: swift scripts/make-icon.swift <output-dir>
-// Writes AppIcon.png (any appearance), AppIcon-Dark.png and AppIcon-Tinted.png (grayscale for iOS tinting).
+// Usage: swift scripts/make-icon.swift <Assets.xcassets>
+// Writes AppIcon.appiconset (tangerine, the primary icon) and AppIcon-<Tint>.appiconset for the others,
+// each with the any, dark and tinted (grayscale) appearances.
 import AppKit
 
 let glyph = [".###.", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"]
@@ -10,7 +12,15 @@ let tail: Set<[Int]> = [[3, 2], [4, 3], [5, 4]]
 
 struct Faces { let front: UInt32; let top: UInt32; let right: UInt32 }
 let ivory = Faces(front: 0xF7F1E6, top: 0xFFFFFF, right: 0xCFC3AE)
-let tangerine = Faces(front: 0xF58A35, top: 0xFFC089, right: 0xB8520F)
+
+/// Keep in step with `Tint.voxel` in Packages/QuodKit/Sources/QuodCore/Theme.swift.
+let tails: [(set: String, faces: Faces)] = [
+    ("AppIcon", Faces(front: 0xF58A35, top: 0xFFC089, right: 0xB8520F)),
+    ("AppIcon-Ocean", Faces(front: 0x3B8EF0, top: 0x9CCBFF, right: 0x1A56A8)),
+    ("AppIcon-Iris", Faces(front: 0x7F6AF0, top: 0xC2B7FF, right: 0x4A37A8)),
+    ("AppIcon-Rose", Faces(front: 0xF0588C, top: 0xFFB0CB, right: 0x9C2F66)),
+    ("AppIcon-Graphite", Faces(front: 0x8E8E96, top: 0xD0D0D6, right: 0x4A4A52)),
+]
 
 func color(_ hex: UInt32, gray: Bool = false) -> CGColor {
     var r = CGFloat((hex >> 16) & 0xFF) / 255, g = CGFloat((hex >> 8) & 0xFF) / 255, b = CGFloat(hex & 0xFF) / 255
@@ -18,7 +28,7 @@ func color(_ hex: UInt32, gray: Bool = false) -> CGColor {
     return CGColor(srgbRed: r, green: g, blue: b, alpha: 1)
 }
 
-func draw(gray: Bool, to url: URL) {
+func draw(tail tailFaces: Faces, gray: Bool, to url: URL) {
     let S: CGFloat = 1024
     let ctx = CGContext(data: nil, width: Int(S), height: Int(S), bitsPerComponent: 8, bytesPerRow: 0,
                         space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -53,7 +63,7 @@ func draw(gray: Bool, to url: URL) {
     }
     // Sides first, then every front face over them.
     for r in 0..<rows { for c in 0..<cols where filled(r, c) {
-        let f = tail.contains([r, c]) ? tangerine : ivory
+        let f = tail.contains([r, c]) ? tailFaces : ivory
         let x = ox + CGFloat(c) * s, y = oy + CGFloat(r) * s
         if !filled(r - 1, c) {
             poly([CGPoint(x: x, y: y), CGPoint(x: x + s, y: y), CGPoint(x: x + s + dx, y: y + dy), CGPoint(x: x + dx, y: y + dy)], color(f.top, gray: gray))
@@ -63,7 +73,7 @@ func draw(gray: Bool, to url: URL) {
         }
     }}
     for r in 0..<rows { for c in 0..<cols where filled(r, c) {
-        let f = tail.contains([r, c]) ? tangerine : ivory
+        let f = tail.contains([r, c]) ? tailFaces : ivory
         ctx.setFillColor(color(f.front, gray: gray))
         ctx.fill(CGRect(x: ox + CGFloat(c) * s - 0.5, y: oy + CGFloat(r) * s - 0.5, width: s + 1, height: s + 1))
     }}
@@ -72,7 +82,23 @@ func draw(gray: Bool, to url: URL) {
     try! rep.representation(using: .png, properties: [:])!.write(to: url)
 }
 
-let out = URL(fileURLWithPath: CommandLine.arguments[1])
-draw(gray: false, to: out.appendingPathComponent("AppIcon.png"))
-draw(gray: false, to: out.appendingPathComponent("AppIcon-Dark.png"))
-draw(gray: true, to: out.appendingPathComponent("AppIcon-Tinted.png"))
+let catalog = URL(fileURLWithPath: CommandLine.arguments[1])
+for (name, faces) in tails {
+    let dir = catalog.appendingPathComponent("\(name).appiconset")
+    try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    draw(tail: faces, gray: false, to: dir.appendingPathComponent("\(name).png"))
+    draw(tail: faces, gray: false, to: dir.appendingPathComponent("\(name)-Dark.png"))
+    draw(tail: faces, gray: true, to: dir.appendingPathComponent("\(name)-Tinted.png"))
+    let contents = """
+    {
+      "images" : [
+        { "filename" : "\(name).png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" },
+        { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "\(name)-Dark.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" },
+        { "appearances" : [ { "appearance" : "luminosity", "value" : "tinted" } ], "filename" : "\(name)-Tinted.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" }
+      ],
+      "info" : { "author" : "xcode", "version" : 1 }
+    }
+
+    """
+    try! contents.write(to: dir.appendingPathComponent("Contents.json"), atomically: true, encoding: .utf8)
+}

@@ -26,7 +26,7 @@ struct SudokuSettingsView: View {
                 } header: {
                     Text("Look")
                 } footer: {
-                    Text("Night is a low-glow dark for playing in bed.")
+                    Text("The color sets the accent and the app icon. Night is a low-glow dark for playing in bed.")
                 }
                 .listRowBackground(theme.palette.surface)
 
@@ -112,29 +112,40 @@ struct SudokuSettingsView: View {
         }
     }
 
+    /// One color for everything: the accent, the voxel accents and the home-screen icon.
     private var tints: some View {
-        HStack {
-            Text("Accent")
-            Spacer()
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Color")
+                Spacer()
+                Text(settings.tint.name)
+                    .foregroundStyle(theme.palette.inkSoft)
+                    .contentTransition(.opacity)
+            }
+            HStack(spacing: 0) {
                 ForEach(Tint.selectable) { tint in
-                    let color = Theme(style: settings.style, tone: theme.tone, tint: tint).palette.accent
+                    let selected = settings.tint == tint
                     Button {
                         Haptics.shared.play(.tick)
                         settings.tint = tint
                     } label: {
-                        Circle()
-                            .fill(color)
-                            .frame(width: 26, height: 26)
-                            .overlay(Circle().strokeBorder(theme.palette.background, lineWidth: settings.tint == tint ? 2.5 : 0))
-                            .overlay(Circle().strokeBorder(color, lineWidth: settings.tint == tint ? 1.5 : 0).padding(-3))
+                        AppIconTile(tint: tint, size: 50)
+                            .padding(3)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 50 * 0.225 + 3, style: .continuous)
+                                    .strokeBorder(selected ? theme.palette.accent : .clear, lineWidth: 2)
+                            )
+                            .scaleEffect(selected ? 1 : 0.94)
+                            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selected)
                     }
-                    .buttonStyle(.press(scale: 0.85, haptic: nil))
-                    .accessibilityLabel(tint.name)
-                    .accessibilityAddTraits(settings.tint == tint ? .isSelected : [])
+                    .buttonStyle(.press(scale: 0.9, haptic: nil))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("\(tint.name) icon and color")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
         }
+        .padding(.vertical, 4)
     }
 }
 

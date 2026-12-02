@@ -1,22 +1,27 @@
 import SwiftUI
 
 /// The Quod mark, drawn natively: the pixel Q from Quod's 5×7 face built from voxel cubes, seen
-/// straight on, with its diagonal tail in tangerine. Same geometry as the app icon
+/// straight on, with its diagonal tail in the accent. Same geometry as the app icon
 /// (scripts/make-icon.swift) and the website's hero.
 public struct VoxelQ: View {
+    @Environment(\.theme) private var theme
     var size: CGFloat
     /// Ivory cubes for dark grounds; ink cubes for light ones.
     var onDark: Bool
+    /// The tail's color; nil follows the theme's accent.
+    var tint: Tint?
 
-    public init(size: CGFloat = 64, onDark: Bool = true) {
+    public init(size: CGFloat = 64, onDark: Bool = true, tint: Tint? = nil) {
         self.size = size
         self.onDark = onDark
+        self.tint = tint
     }
 
     private static let glyph = [".###.", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"].map(Array.init)
     private static let tail: Set<[Int]> = [[3, 2], [4, 3], [5, 4]]
 
     public var body: some View {
+        let tail = (tint ?? theme.tint).voxel
         Canvas { ctx, canvas in
             let rows = Self.glyph.count, cols = Self.glyph[0].count
             let depth: CGFloat = 0.42 * 0.75
@@ -26,7 +31,7 @@ public struct VoxelQ: View {
             let oy = (canvas.height - (CGFloat(rows) * s - dy)) / 2 - dy
             func filled(_ r: Int, _ c: Int) -> Bool { r >= 0 && r < rows && c >= 0 && c < cols && Self.glyph[r][c] == "#" }
             func faces(_ r: Int, _ c: Int) -> (front: Color, top: Color, right: Color) {
-                if Self.tail.contains([r, c]) { return (Color(hex: 0xF58A35), Color(hex: 0xFFC089), Color(hex: 0xB8520F)) }
+                if Self.tail.contains([r, c]) { return (tail.front, tail.top, tail.side) }
                 return onDark ? (Color(hex: 0xF7F1E6), .white, Color(hex: 0xCFC3AE))
                               : (Color(hex: 0x26262B), Color(hex: 0x4A4A52), Color(hex: 0x0E0E10))
             }
@@ -52,7 +57,7 @@ public struct VoxelQ: View {
 }
 
 /// "Quod" in flat pixels: the icon's Q, then a narrow lowercase "uod". The Q's tail is the one
-/// voxel in it, three tangerine cubes. Same grid as quod.app's header (site/src/wordmark.ts).
+/// voxel in it, three cubes in the accent. Same grid as quod.app's header (site/scripts/marks.ts).
 public struct QuodWordmark: View {
     @Environment(\.theme) private var theme
     @Environment(\.displayScale) private var displayScale
@@ -77,6 +82,7 @@ public struct QuodWordmark: View {
 
     public var body: some View {
         let cell = max(1, (height / 6 * displayScale).rounded(.down)) / displayScale
+        let tail = theme.tint.voxel
         Canvas { ctx, _ in
             let rows = Self.rows
             let depth = (cell * 0.315 * displayScale).rounded() / displayScale
@@ -105,14 +111,34 @@ public struct QuodWordmark: View {
                 }
             }}
             // The cubes recede behind the flat letters, so their faces go down first.
-            ctx.fill(top, with: .color(Color(hex: 0xFFC089)))
-            ctx.fill(side, with: .color(Color(hex: 0xB8520F)))
+            ctx.fill(top, with: .color(tail.top))
+            ctx.fill(side, with: .color(tail.side))
             ctx.fill(ink, with: .color(theme.palette.ink))
-            ctx.fill(front, with: .color(Color(hex: 0xF58A35)))
+            ctx.fill(front, with: .color(tail.front))
         }
         .frame(width: cell * CGFloat(Self.columns), height: cell * 6)
         .accessibilityElement()
         .accessibilityLabel("Quod")
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The app icon for a tint, drawn live: the voxel Q on the icon's near-black ground.
+public struct AppIconTile: View {
+    var tint: Tint
+    var size: CGFloat
+
+    public init(tint: Tint, size: CGFloat = 48) {
+        self.tint = tint
+        self.size = size
+    }
+
+    public var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
+            .fill(LinearGradient(colors: [Color(hex: 0x26272C), Color(hex: 0x0B0B0D)],
+                                 startPoint: .topLeading, endPoint: UnitPoint(x: 0.3, y: 1)))
+            .overlay(VoxelQ(size: size * 0.5, onDark: true, tint: tint).offset(y: size * 0.01))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }

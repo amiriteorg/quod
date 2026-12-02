@@ -11,7 +11,13 @@ public final class QuodSettings {
 
     public var style: BoardStyle { didSet { defaults.set(style.rawValue, forKey: Keys.style) } }
     public var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: Keys.appearance) } }
-    public var tint: Tint { didSet { defaults.set(tint.rawValue, forKey: Keys.tint) } }
+    /// The accent. The home-screen icon follows it, so the whole app changes color as one.
+    public var tint: Tint {
+        didSet {
+            defaults.set(tint.rawValue, forKey: Keys.tint)
+            AppIcon.match(tint)
+        }
+    }
     public var haptics: Bool {
         didSet {
             defaults.set(haptics, forKey: Keys.haptics)

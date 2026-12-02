@@ -67,6 +67,29 @@ public enum Tint: String, CaseIterable, Codable, Sendable, Identifiable {
         case .graphite: (0x55555C, 0xB4B4BC, 0x2465C9, 0x76AEFF)
         }
     }
+
+    /// The tint as cubes: front, top and side faces. The app icon's tail, the wordmark's tail and
+    /// the voxel Q all take these. Keep in step with scripts/make-icon.swift.
+    public var voxel: (front: Color, top: Color, side: Color) {
+        let hex: (UInt32, UInt32, UInt32) = switch self {
+        case .tangerine: (0xF58A35, 0xFFC089, 0xB8520F)
+        case .ocean: (0x3B8EF0, 0x9CCBFF, 0x1A56A8)
+        case .iris: (0x7F6AF0, 0xC2B7FF, 0x4A37A8)
+        case .rose: (0xF0588C, 0xFFB0CB, 0x9C2F66)
+        case .mint: (0x1DB88E, 0x8FEBD0, 0x0B6F5A)
+        case .graphite: (0x8E8E96, 0xD0D0D6, 0x4A4A52)
+        }
+        return (Color(hex: hex.0), Color(hex: hex.1), Color(hex: hex.2))
+    }
+
+    /// The home-screen icon in this tint, as named in the asset catalog. Nil is the primary icon,
+    /// tangerine; mint has no icon of its own and keeps the primary.
+    public var appIconName: String? {
+        switch self {
+        case .tangerine, .mint: nil
+        case .ocean, .iris, .rose, .graphite: "AppIcon-\(name)"
+        }
+    }
 }
 
 public enum Texture: Sendable { case none, paper, graph }
