@@ -395,7 +395,9 @@ struct DifficultyDots: View {
     }
 }
 
-/// A thumbnail of a puzzle: clue cells inked, the player's progress in the accent.
+/// A thumbnail of a puzzle in the pixel language of the wordmark: one small square per cell, clues
+/// in soft ink, the player's progress in the accent, empty cells barely there. Boxes are set apart
+/// by space, not lines.
 struct MiniGrid: View {
     @Environment(\.theme) private var theme
     let givens: [Int]?
@@ -404,23 +406,27 @@ struct MiniGrid: View {
 
     var body: some View {
         Canvas { context, size in
-            let cell = size.width / 9
             let p = theme.palette
+            let boxGap = size.width * 0.035
+            let cell = (size.width - 2 * boxGap) / 9
+            let dot = cell * 0.74
+            var ink = Path(), progress = Path(), empty = Path()
             for index in 0..<81 {
-                let rect = CGRect(x: CGFloat(index % 9) * cell, y: CGFloat(index / 9) * cell, width: cell, height: cell)
-                    .insetBy(dx: 0.6, dy: 0.6)
-                let isGiven = (givens?[index] ?? 0) != 0
-                let isFilled = (game?.values[index] ?? 0) != 0
-                let color: Color = isGiven ? p.ink.opacity(0.82) : (solved || isFilled) ? p.accent.opacity(0.75) : p.rule
-                context.fill(Path(roundedRect: rect, cornerRadius: theme.isPixel ? 0 : 1.2), with: .color(color))
+                let row = index / 9, col = index % 9
+                let x = CGFloat(col) * cell + CGFloat(col / 3) * boxGap + (cell - dot) / 2
+                let y = CGFloat(row) * cell + CGFloat(row / 3) * boxGap + (cell - dot) / 2
+                let rect = CGRect(x: x, y: y, width: dot, height: dot)
+                if (givens?[index] ?? 0) != 0 {
+                    ink.addRect(rect)
+                } else if solved || (game?.values[index] ?? 0) != 0 {
+                    progress.addRect(rect)
+                } else {
+                    empty.addRect(rect)
+                }
             }
-            var boxes = Path()
-            for i in 1..<3 {
-                let x = CGFloat(i * 3) * cell
-                boxes.move(to: CGPoint(x: x, y: 0)); boxes.addLine(to: CGPoint(x: x, y: size.height))
-                boxes.move(to: CGPoint(x: 0, y: x)); boxes.addLine(to: CGPoint(x: size.width, y: x))
-            }
-            context.stroke(boxes, with: .color(p.surface), lineWidth: 2.5)
+            context.fill(empty, with: .color(p.ink.opacity(theme.isDark ? 0.07 : 0.06)))
+            context.fill(ink, with: .color(p.ink.opacity(0.62)))
+            context.fill(progress, with: .color(p.accent))
         }
         .opacity(givens == nil ? 0.3 : 1)
         .animation(.easeOut(duration: 0.3), value: givens == nil)
