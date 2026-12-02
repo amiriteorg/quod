@@ -18,16 +18,26 @@ services:
       TRUST_PROXY: "1"
     volumes:
       - ./data:/data
+    # The API logs one line per request: method, route pattern, status, time. No IPs, no usernames.
+    # Docker keeps at most 3 x 10 MB of it and drops the oldest.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     networks:
       - coolify
     labels:
       traefik.enable: "true"
       traefik.docker.network: coolify
+      # The shared proxy keeps an access log with client IPs for other sites; Quod opts out of it.
+      traefik.http.routers.quod-api-http.observability.accesslogs: "false"
       traefik.http.routers.quod-api-http.rule: Host(`api.quod.app`)
       traefik.http.routers.quod-api-http.entrypoints: http
       traefik.http.routers.quod-api-http.middlewares: quod-api-https
       traefik.http.middlewares.quod-api-https.redirectscheme.scheme: https
       traefik.http.middlewares.quod-api-https.redirectscheme.permanent: "true"
+      traefik.http.routers.quod-api.observability.accesslogs: "false"
       traefik.http.routers.quod-api.rule: Host(`api.quod.app`)
       traefik.http.routers.quod-api.entrypoints: https
       traefik.http.routers.quod-api.tls: "true"

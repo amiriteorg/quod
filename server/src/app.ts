@@ -54,8 +54,7 @@ export function createApp(options: AppOptions): FetchHandler {
   const trustProxy = options.trustProxy ?? false
   const log = options.log ?? ((line: string) => console.log(line))
 
-  async function handle(req: Request, url: URL, server: ServerLike | undefined): Promise<Response> {
-    const match = router.match(req.method, url.pathname)
+  async function handle(req: Request, url: URL, server: ServerLike | undefined, match: ReturnType<typeof router.match>): Promise<Response> {
     if (match.kind === 'none') throw new HttpError('not_found')
     if (match.kind === 'method') {
       const allow = [...match.allow, 'OPTIONS'].join(', ')
@@ -75,18 +74,22 @@ export function createApp(options: AppOptions): FetchHandler {
   return async (req, server) => {
     const started = performance.now()
     const url = new URL(req.url)
+    const match = router.match(req.method, url.pathname)
+    // Logs name the route pattern (/v1/users/:username), never the concrete path, so no username,
+    // date or other request detail is written down. IP addresses are never logged.
+    const routeName = match.kind === 'found' ? `/${match.route.segments.join('/')}` : '(unmatched)'
     let response: Response
     try {
-      response = await handle(req, url, server)
+      response = await handle(req, url, server, match)
     } catch (error) {
       if (error instanceof HttpError) {
         response = errorResponse(error)
       } else {
-        log(`error ${req.method} ${url.pathname}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)
+        log(`error ${req.method} ${routeName}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)
         response = errorResponse(new HttpError('internal'))
       }
     }
-    log(`${req.method} ${url.pathname} ${response.status} ${(performance.now() - started).toFixed(1)}ms`)
+    log(`${req.method} ${routeName} ${response.status} ${(performance.now() - started).toFixed(1)}ms`)
     return response
   }
 }

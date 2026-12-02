@@ -46,6 +46,7 @@
     <li>You can play without an account. Your puzzles and progress stay on your phone.</li>
     <li>An account, if you want one, is a username and a password. There is no email address on file.</li>
     <li>You can delete your account in the app at any time, and its records on our server go with it.</li>
+    <li>The server logs only what it needs to stay up, and nothing that identifies you.</li>
   </ul>
 
   <h2><span class="sec-num">§2</span>On your phone</h2>
@@ -70,6 +71,8 @@
   </ul>
   <p>Other players can find you by username, and can see your profile and, on the daily leaderboards, your times.</p>
   <p>The server checks each daily solution before it lists a time. It keeps no IP addresses in its database; it holds them briefly in memory to slow down repeated sign-in attempts.</p>
+  <p>To notice when something breaks, the server writes one line per request: the method, the kind of request (for example “look up a player”, never which player), the status and how long it took. It logs no IP addresses, usernames, passwords, search terms or anything else you sent. The log is capped at 30 MB, and the oldest lines are dropped as new ones arrive. The proxy in front of the server keeps no access log for api.quod.app.</p>
+  <p>The server’s database is not copied to separate backups, so what you delete is gone.</p>
 
   <h2><span class="sec-num">§5</span>Cloudflare</h2>
   <p>Requests to quod.app and to api.quod.app pass through Cloudflare, which processes IP addresses and other request details in order to deliver the service and protect it from abuse. Cloudflare does this on our behalf, under its own privacy policy. No other company receives data from Quod.</p>

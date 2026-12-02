@@ -49,6 +49,19 @@ describe('routing', () => {
     expect(h.lines.join('\n')).not.toContain(PASSWORD)
     expect(h.lines.join('\n')).not.toContain('secret-query')
   })
+
+  test('logs name the route pattern, never a username or other path value', async () => {
+    const h = setup()
+    const { token } = await h.register('grace')
+    await h.call('GET', '/v1/users/grace', { token })
+    await h.call('GET', '/v1/leaderboards/2026-12-02/hard', { token })
+    await h.call('GET', '/v1/nowhere/grace')
+    expect(h.lines).toContainEqual(expect.stringMatching(/^GET \/v1\/users\/:username 200 /))
+    expect(h.lines).toContainEqual(expect.stringMatching(/^GET \(unmatched\) 404 /))
+    const all = h.lines.join('\n')
+    expect(all).not.toContain('grace')
+    expect(all).not.toContain('2026-12-02')
+  })
 })
 
 describe('bodies', () => {
