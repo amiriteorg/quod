@@ -1,0 +1,15 @@
+// quod.app: a static-assets-only Worker. Deploy from this folder with `npx wrangler deploy`.
+{
+  "$schema": "https://unpkg.com/wrangler@latest/config-schema.json",
+  "name": "quod-site",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  "routes": [
+    { "pattern": "quod.app", "custom_domain": true },
+    { "pattern": "www.quod.app", "custom_domain": true }
+  ]
+}

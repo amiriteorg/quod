@@ -6,4 +6,5 @@ DerivedData/
 .swiftpm/
 *.xcuserstate
 xcuserdata/
-.impeccable/
+.impeccable/*
+!.impeccable/config.json

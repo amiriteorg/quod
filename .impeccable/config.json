@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-02T04:50:14.663Z",
+        "reason": "Agent decision: Inter Display is Quod's bundled numeral face in the iOS app (Packages/QuodKit/.../Fonts); the website matches the product's own type"
+      }
+    ]
+  }
+}
