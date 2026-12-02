@@ -4,7 +4,7 @@
 # Usage: scripts/testflight.sh [build-number]
 # The build number defaults to the UTC date and time (YYYYMMDD.HHMM), so each upload is unique.
 # Needs Xcode signed in to the team in scripts/ExportOptions.plist, and an App Store Connect
-# app record for app.quod (create it once, or upload the first build from Xcode's Organizer).
+# app record for app.quod.games (create it once, or upload the first build from Xcode's Organizer).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

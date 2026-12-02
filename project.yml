@@ -20,7 +20,7 @@ targets:
         product: SudokuGame
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.quod
+        PRODUCT_BUNDLE_IDENTIFIER: app.quod.games
         DEVELOPMENT_TEAM: XKA8CGC2AB
         PRODUCT_NAME: Quod
         MARKETING_VERSION: "1.0.0"

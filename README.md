@@ -40,7 +40,7 @@ xcodegen generate        # writes Quod.xcodeproj from project.yml
 open Quod.xcodeproj      # run the Quod scheme on a simulator or device
 ```
 
-To run on a device, set your team under Signing & Capabilities. The bundle identifier is `app.quod` in `project.yml`.
+To run on a device, set your team under Signing & Capabilities. The bundle identifier is `app.quod.games` in `project.yml`. The App Store name is Quod Games.
 
 ### TestFlight
 
@@ -48,7 +48,7 @@ To run on a device, set your team under Signing & Capabilities. The bundle ident
 scripts/testflight.sh            # archive, sign and upload; build number defaults to the UTC time
 ```
 
-The first upload needs an App Store Connect app record for `app.quod`. Create it in App Store Connect, or upload the first archive from Xcode's Organizer (Distribute App, then App Store Connect), which offers to create it.
+The first upload needs an App Store Connect app record for `app.quod.games`. Create it in App Store Connect, or upload the first archive from Xcode's Organizer (Distribute App, then App Store Connect), which offers to create it.
 
 Tests run without Xcode's UI:
 
