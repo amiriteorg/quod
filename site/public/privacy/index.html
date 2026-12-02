@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Privacy — Quod</title>
-<meta name="description" content="What Quod stores, where, and why. No ads, no analytics, no tracking; an account is a username and a password.">
+<meta name="description" content="An honest account of what Quod stores on your phone and on api.quod.app, what is public, and how to delete it.">
 <link rel="canonical" href="https://quod.app/privacy/">
 <meta name="apple-itunes-app" content="app-id=6841768134">
 <meta name="theme-color" content="#0B0B0D">
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="Quod">
 <meta property="og:url" content="https://quod.app/privacy/">
 <meta property="og:title" content="Privacy — Quod">
-<meta property="og:description" content="What Quod stores, where, and why. It is not much.">
+<meta property="og:description" content="What Quod stores, where, what is public, and how to make it go away.">
 <meta property="og:image" content="https://quod.app/og.png">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -26,71 +26,81 @@
 <div class="page">
   <header class="top">
     <a class="wordmark" href="/" aria-label="Quod, home"><svg viewBox="0 0 200 60" aria-hidden="true" focusable="false"><path class="tail-t" d="M20 30h10l3.15 -3.15h-10zM30 40h10l3.15 -3.15h-10zM40 50h10l3.15 -3.15h-10z"/><path class="tail-r" d="M30 30l3.15 -3.15v10l-3.15 3.15zM40 40l3.15 -3.15v10l-3.15 3.15zM50 50l3.15 -3.15v10l-3.15 3.15z"/><path fill="currentColor" d="M10 0h10v10h-10zM20 0h10v10h-10zM30 0h10v10h-10zM190 0h10v10h-10zM0 10h10v10h-10zM40 10h10v10h-10zM190 10h10v10h-10zM0 20h10v10h-10zM40 20h10v10h-10zM60 20h10v10h-10zM90 20h10v10h-10zM120 20h10v10h-10zM130 20h10v10h-10zM170 20h10v10h-10zM180 20h10v10h-10zM190 20h10v10h-10zM0 30h10v10h-10zM40 30h10v10h-10zM60 30h10v10h-10zM90 30h10v10h-10zM110 30h10v10h-10zM140 30h10v10h-10zM160 30h10v10h-10zM190 30h10v10h-10zM0 40h10v10h-10zM60 40h10v10h-10zM90 40h10v10h-10zM110 40h10v10h-10zM140 40h10v10h-10zM160 40h10v10h-10zM190 40h10v10h-10zM10 50h10v10h-10zM20 50h10v10h-10zM70 50h10v10h-10zM80 50h10v10h-10zM90 50h10v10h-10zM120 50h10v10h-10zM130 50h10v10h-10zM170 50h10v10h-10zM180 50h10v10h-10zM190 50h10v10h-10z"/><path class="tail-f" d="M20 30h10v10h-10zM30 40h10v10h-10zM40 50h10v10h-10z"/></svg></a>
+    <nav class="top-nav" aria-label="Primary">
+      <a href="/">Home</a>
+      <a href="/terms/">Terms</a>
+      <a href="/support/">Support</a>
+    </nav>
   </header>
   <main class="doc" id="main">
   <h1>Privacy</h1>
-  <p class="meta">Privacy policy · Effective 2 December 2026</p>
-  <p class="lead">Quod is built to know as little about you as it can. This page says what that little is, where it lives, and how to make it go away.</p>
+  <p class="meta">Privacy policy · Effective 2 December 2026 · Publisher: William Dearwolf</p>
+  <p class="lead">Quod is built to know as little about you as it can. This page states accurately what is stored, what is public if you create an account, and how to delete everything.</p>
 
-  <h2><span class="sec-num">§1</span>The short version</h2>
+  <div class="doc-summary">
+    <ul>
+      <li>Quod has no ads, no analytics, no cross-app tracking, and no third-party SDKs.</li>
+      <li>We do not sell your data or share it with brokers or advertisers.</li>
+      <li>You can play completely offline without an account; puzzles and progress stay on your iPhone.</li>
+      <li>An optional account needs only a username and password — no email address is collected.</li>
+      <li>If you create an account, your public profile and daily leaderboard times are visible in the app and on quod.app.</li>
+      <li>You can delete your account in the app at any time under <b>Me → Delete account</b>.</li>
+    </ul>
+  </div>
+
+  <h2><span class="sec-num">§1</span>On your iPhone</h2>
+  <p>The app stores your local game state on your iPhone: puzzles in progress, finished solve records and times, streaks, personal bests, trophies, stickers, accomplishments, settings, and your profile look. Dailies are composed deterministically on the phone from the date, so playing them requires no network request.</p>
+  <p>A small local summary (your current and longest streak, 7-day completion pips, today’s daily progress, and chosen accent/style) is written to an on-device App Group container (<code>group.app.quod.games</code>) so Quod’s Home &amp; Lock Screen widgets can stay up to date. If you complete a daily offline or while signed out, a local queue retains it for up to two days so it can be posted if you later sign in or reconnect; nothing leaves your device unless you sign in.</p>
+  <p>If you choose a custom avatar photo, Quod uses Apple’s private system photo picker. The app only receives the single image you select (cropped square and compressed on-device) and never asks for permission to read your photo library. Sign-in supports iOS AutoFill (iCloud Keychain, Bitwarden, 1Password) via Apple Associated Domains; your session token is stored in the iOS Keychain, and a local cache of your signed-in profile is kept in UserDefaults.</p>
+  <p>Local app data is included in your iPhone’s iCloud or local backups if you have backups enabled. Deleting the app removes local data from your device.</p>
+
+  <h2><span class="sec-num">§2</span>On this website (quod.app)</h2>
+  <p>quod.app is a static website. It sets no cookies, writes nothing to localStorage or sessionStorage, runs no analytics or ad scripts, and loads no third-party fonts or trackers. The home page fetches public daily leaderboard times, public player profiles, and uploaded avatar images directly from <b>api.quod.app</b>. Theme previews on the site stay in memory only and reset when you reload the page.</p>
+
+  <h2><span class="sec-num">§3</span>If you make an account</h2>
+  <p>Leaderboards, friends, and synced profiles require a server. When you create or sign into an account, our server at <b>api.quod.app</b> stores:</p>
   <ul>
-    <li>Quod has no ads, no analytics, no tracking and no third-party SDKs.</li>
-    <li>We do not sell your data, and we do not share it with anyone for their own use.</li>
-    <li>You can play without an account. Your puzzles and progress stay on your phone.</li>
-    <li>An account, if you want one, is a username and a password. There is no email address on file.</li>
-    <li>You can delete your account in the app at any time, and its records on our server go with it.</li>
-    <li>The server logs only what it needs to stay up, and nothing that identifies you.</li>
-  </ul>
-
-  <h2><span class="sec-num">§2</span>On your phone</h2>
-  <p>The app keeps your games on your iPhone: puzzles in progress, finished games and their times, streaks, personal bests, trophies, stickers, accomplishments, your settings and your profile look. A small local summary of your streak and today’s progress is shared with Quod’s Home &amp; Lock Screen widgets via an on-device App Group container. The dailies are composed on the phone from the date, so playing them does not involve our server at all.</p>
-  <p>If you choose a custom avatar photo, Quod uses Apple’s private system photo picker — the app only receives the single photo you pick and never asks for access to your photo library. Sign-in supports iOS AutoFill (iCloud Keychain, Bitwarden, 1Password) via Apple Associated Domains; your password manager handles credentials directly.</p>
-  <p>Like any app’s data, local progress is included in your iPhone’s backups if you have them turned on. Deleting the app deletes it from the phone.</p>
-
-  <h2><span class="sec-num">§3</span>On this website</h2>
-  <p>quod.app is a static site. It sets no cookies, stores nothing in your browser, runs no analytics or tracking, and loads nothing from third-party servers. The home page fetches today’s public leaderboard from api.quod.app.</p>
-
-  <h2><span class="sec-num">§4</span>If you make an account</h2>
-  <p>Leaderboards and friends need a server. When you create an account, our server at api.quod.app stores:</p>
-  <ul>
-    <li>your username, and the date you joined;</li>
-    <li>your password, as an argon2id hash. The password itself is never stored or logged;</li>
-    <li>session tokens, stored only as hashes, which let the app stay signed in. They expire;</li>
-    <li>your profile look: avatar sticker or optional uploaded avatar photo, color, frame, banner, bio, title, showcase and accent;</li>
-    <li>the stats you choose to sync;</li>
-    <li>your daily scores: the puzzle’s date and level, your time, how many mistakes and hints, and the day you solved it;</li>
+    <li>your username (lowercased) and join date;</li>
+    <li>your password, stored only as an argon2id hash — plaintext passwords are never stored or logged;</li>
+    <li>session tokens, stored only as SHA-256 hashes, expiring 180 days after last use;</li>
+    <li>your profile look: avatar sticker or optional uploaded avatar photo (JPEG, PNG or WebP up to 256 KB), avatar color and frame, banner, bio (up to 80 characters), title, up to 3 showcase stickers, and accent;</li>
+    <li>your synced stats (solved count, current and longest streak, personal best times, trophies, stickers, and when stats were last updated), updated automatically while you are signed in and reconciled against your verified daily solves;</li>
+    <li>your verified daily scores: puzzle date, difficulty, whether it was ranked, solve time in seconds, mistake count, hint count, the date you solved it, and submission timestamp (the submitted grid itself is verified in memory and not stored);</li>
     <li>your friend requests and friendships;</li>
-    <li>the players you block;</li>
-    <li>reports you file: whom you reported and the reason you gave.</li>
+    <li>the players you have blocked;</li>
+    <li>abuse reports you file: the reported account/username, the reason you entered, and the timestamp.</li>
   </ul>
-  <p>Other players can find you by username, and your public profile (username, avatar, bio, stats) and daily leaderboard times are visible in the app and on quod.app.</p>
-  <p>The server checks each daily solution before it lists a time. It keeps no IP addresses in its database; it holds them briefly in memory to slow down repeated sign-in attempts.</p>
-  <p>To notice when something breaks, the server writes one line per request: the method, the kind of request (for example “look up a player”, never which player), the status and how long it took. It logs no IP addresses, usernames, passwords, search terms or anything else you sent. The log is capped at 30 MB, and the oldest lines are dropped as new ones arrive. The proxy in front of the server keeps no access log for api.quod.app.</p>
-  <p>The server’s database is not copied to separate backups, so what you delete is gone.</p>
+  <p><b>What is public:</b> Your profile (username, avatar sticker or uploaded avatar photo, frame, banner, bio, title, showcase stickers, join date, and stats) and your ranked daily leaderboard times are public — visible to other players in the app and to anyone visiting <b>quod.app</b>. Your friendships, pending requests, blocks, and reports are private.</p>
+  <p><b>IP addresses and logs:</b> We do not store IP addresses in the database. IP addresses are held briefly in memory solely to rate-limit sign-in and sign-up attempts (10 requests per minute per IP). To detect outages or errors, the API writes one log line per request containing only the HTTP method, generic route pattern (for example <code>/v1/users/:username</code>, never an actual username, IP address, or request body), HTTP status, and duration. Logs rotate at 30 MB (3 × 10 MB files), dropping older lines. The reverse proxy in front of the API disables access logs for api.quod.app.</p>
+  <p>The SQLite database on our server is not copied to separate third-party backup services, so deleting your account removes it directly.</p>
 
-  <h2><span class="sec-num">§5</span>Cloudflare</h2>
-  <p>Requests to quod.app and to api.quod.app pass through Cloudflare, which processes IP addresses and other request details in order to deliver the service and protect it from abuse. Cloudflare does this on our behalf, under its own privacy policy. No other company receives data from Quod.</p>
+  <h2><span class="sec-num">§4</span>Cloudflare &amp; Apple</h2>
+  <p>Requests to quod.app and api.quod.app pass through Cloudflare, which processes IP addresses and network metadata to route traffic, cache static assets, and defend against abuse under Cloudflare’s own privacy policy. App downloads and optional iCloud device backups are handled by Apple under Apple’s privacy policy. No other company receives data from Quod.</p>
 
-  <h2><span class="sec-num">§6</span>What we do not do</h2>
-  <p>No advertising. No analytics. No tracking across apps or websites. No third-party code in the app or on this site. No selling or sharing of personal data. No email, because we never ask for an address.</p>
+  <h2><span class="sec-num">§5</span>Deleting your account &amp; avatar</h2>
+  <p>You can remove your uploaded avatar photo at any time in <b>Me → Edit profile → Use sticker</b>, which clears the image from our server immediately.</p>
+  <p>To delete your entire account, go to <b>Me → Delete account</b> and confirm with your password. This permanently deletes your user record and cascades to your sessions, uploaded avatar photo, stats, daily scores, friend requests, friendships, blocks, and reports you filed. Reports that <i>other players</i> filed about you retain the username text and reason (unlinked from any account) so abuse reports can still be reviewed. Because versioned avatar URLs may be cached by browsers and Cloudflare, a deleted avatar is gone from our server immediately, though cached copies may take time to expire from intermediaries.</p>
+  <p>Deleting your account does not erase puzzles or progress saved locally on your iPhone; deleting the app removes those.</p>
 
-  <h2><span class="sec-num">§7</span>Deleting your account</h2>
-  <p>In the app, go to <b>Me → Delete account</b>. This deletes your account and the server records listed in §4: your username, password hash, sessions, profile and uploaded avatar photo, stats, scores, friend requests, friendships, blocks and the reports you filed.</p>
-  <p>Reports that other players filed about you keep the username they named, so they can still be dealt with, but they are no longer linked to an account. Your games on the phone are unaffected; deleting the app removes those.</p>
-  <p>You can change your profile at any time in the app. For anything else, such as a copy of what the server holds about you, write to us.</p>
+  <h2><span class="sec-num">§6</span>Children</h2>
+  <p>Quod is a puzzle game suitable for general audiences and does not ask for a real name, age, or email address. We do not knowingly collect personal information from children under 13 (or the applicable digital consent age in your country). If a child has created an account and you want it removed, delete it in the app or email us the username and we will delete it promptly.</p>
 
-  <h2><span class="sec-num">§8</span>Children</h2>
-  <p>Quod is a puzzle game for all ages, and it asks no one for a name, an age or an email address. We do not knowingly collect personal information from children under 13. If a child has made an account and you would like it removed, delete it in the app, or write to us with the username and we will delete it.</p>
-
-  <h2><span class="sec-num">§9</span>Changes</h2>
-  <p>If this policy changes, the new version will be posted on this page with a new effective date.</p>
-
-  <h2><span class="sec-num">§10</span>Contact</h2>
-  <p>Questions about privacy: <a href="mailto:hello@quod.app">hello@quod.app</a>. If it concerns your account, include your username. Never send your password.</p>
+  <h2><span class="sec-num">§7</span>Changes &amp; contact</h2>
+  <p>If this policy changes, we will post the updated text here with a new effective date.</p>
+  <p>Privacy questions, access requests, or deletion help: <a href="mailto:hello@quod.app">hello@quod.app</a>. Include your username if your message concerns an account, and never send your password.</p>
 </main>
   <footer class="foot">
-    <a href="mailto:hello@quod.app">hello@quod.app</a>
-    <nav aria-label="Site"><a href="/privacy/" aria-current="page">Privacy</a><a href="/terms/">Terms</a><a href="/support/">Support</a></nav>
+    <div class="foot-brand">
+      <a href="mailto:hello@quod.app">hello@quod.app</a>
+      <span class="foot-sep" aria-hidden="true">·</span>
+      <span>William Dearwolf</span>
+    </div>
+    <nav aria-label="Site">
+      <a href="https://apps.apple.com/app/id6841768134" rel="noopener">App Store</a>
+      <a href="/privacy/" aria-current="page">Privacy</a>
+      <a href="/terms/">Terms</a>
+      <a href="/support/">Support</a>
+    </nav>
   </footer>
 </div>
 </body>

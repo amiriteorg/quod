@@ -1,7 +1,13 @@
 (() => {
   const API = 'https://api.quod.app/v1';
-  const root = document.getElementById('live-board');
-  if (!root) return;
+
+  const TINTS = {
+    tangerine: { name: 'Tangerine', f: '#f58a35', t: '#ffc089', r: '#b8520f', ink: '#0b0b0d' },
+    ocean: { name: 'Ocean', f: '#3b8ef0', t: '#9ccbff', r: '#1a56a8', ink: '#ffffff' },
+    iris: { name: 'Iris', f: '#7f6af0', t: '#c2b7ff', r: '#4a37a8', ink: '#ffffff' },
+    rose: { name: 'Rose', f: '#f0588c', t: '#ffb0cb', r: '#9c2f66', ink: '#ffffff' },
+    graphite: { name: 'Graphite', f: '#8e8e96', t: '#d0d0d6', r: '#4a4a52', ink: '#0b0b0d' },
+  };
 
   const COLORS = {
     tangerine: '#f0782a',
@@ -27,15 +33,69 @@
     ink: 'Inkslinger',
   };
 
-  const tabs = Array.from(root.querySelectorAll('[data-board]'));
-  const listEl = root.querySelector('.lb-list');
-  const metaEl = root.querySelector('.lb-meta');
-  const refreshBtn = root.querySelector('.lb-refresh');
+  const SHOTS = {
+    play: { src: '/assets/img/play.jpg', alt: 'Quod Sudoku gameplay with smart notes and remaining counts' },
+    today: { src: '/assets/img/today.jpg', alt: 'Quod Today screen with Easy, Medium and Hard dailies' },
+    themes: { src: '/assets/img/themes.jpg', alt: 'Quod Settings showing Clean, Book and Pixel styles and 5 app icons' },
+    profile: { src: '/assets/img/profile.jpg', alt: 'Quod Me screen with accomplishments and profile customization' },
+  };
 
-  let active = 'players';
+  // Interactive tint switcher (in-memory only, no cookies or browser storage).
+  const tintLabel = document.getElementById('tint-label');
+  const tintBtns = Array.from(document.querySelectorAll('[data-tint]'));
+  tintBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.tint;
+      const spec = TINTS[key];
+      if (!spec) return;
+      const root = document.documentElement.style;
+      root.setProperty('--tail-f', spec.f);
+      root.setProperty('--tail-t', spec.t);
+      root.setProperty('--tail-r', spec.r);
+      root.setProperty('--accent', spec.f);
+      root.setProperty('--accent-ink', spec.ink);
+      if (tintLabel) tintLabel.textContent = spec.name;
+      tintBtns.forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+    });
+  });
+
+  // Interactive phone screenshot switcher.
+  const previewImg = document.getElementById('preview-img');
+  const shotBtns = Array.from(document.querySelectorAll('[data-shot]'));
+  shotBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const spec = SHOTS[btn.dataset.shot];
+      if (!spec || !previewImg) return;
+      previewImg.src = spec.src;
+      previewImg.alt = spec.alt;
+      shotBtns.forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+    });
+  });
+
+  // Live leaderboard & players roster.
+  const dailyList = document.getElementById('daily-list');
+  const dailyMeta = document.getElementById('daily-meta');
+  const playersList = document.getElementById('players-list');
+  const playersMeta = document.getElementById('players-meta');
+  const diffTabs = Array.from(document.querySelectorAll('[data-diff]'));
+  const refreshBtn = document.getElementById('lb-refresh');
+
+  if (!dailyList || !playersList) return;
+
+  let activeDiff = 'easy';
+  let expandedPlayer = null;
   let lastLoadedAt = 0;
 
   function formatTime(sec) {
+    if (typeof sec !== 'number') return '—';
     const m = Math.floor(sec / 60);
     const s = sec % 60;
     return `${m}:${String(s).padStart(2, '0')}`;
@@ -73,24 +133,97 @@
     return wrap;
   }
 
-  function renderRows(items, mode) {
-    listEl.textContent = '';
-    if (!items.length) {
-      const empty = document.createElement('li');
-      empty.className = 'lb-empty';
-      empty.textContent = mode === 'players'
-        ? 'No accounts yet. Create one in Quod to appear here.'
-        : 'No times on this board yet today.';
-      listEl.appendChild(empty);
+  function metricBox(val, lbl) {
+    const box = document.createElement('div');
+    box.className = 'metric';
+    const v = document.createElement('span');
+    v.className = 'metric-val';
+    v.textContent = val;
+    const l = document.createElement('span');
+    l.className = 'metric-lbl';
+    l.textContent = lbl;
+    box.append(v, l);
+    return box;
+  }
+
+  function renderDaily(entries) {
+    dailyList.textContent = '';
+    if (!entries.length) {
+      const li = document.createElement('li');
+      li.className = 'lb-empty';
+      li.textContent = 'No unassisted times on this board yet today.';
+      dailyList.appendChild(li);
       return;
     }
 
-    items.forEach((item, index) => {
+    entries.forEach((item) => {
       const li = document.createElement('li');
-      li.className = 'lb-row';
+      li.className = 'lb-item';
+
+      const row = document.createElement('div');
+      row.className = 'lb-row';
 
       const rank = document.createElement('span');
-      const pos = mode === 'players' ? index + 1 : item.rank;
+      rank.className = `lb-rank${item.rank <= 3 ? ` lb-top-${item.rank}` : ''}`;
+      rank.textContent = String(item.rank);
+
+      const av = avatarNode(item.username, item.avatar);
+
+      const who = document.createElement('span');
+      who.className = 'lb-who';
+      const name = document.createElement('span');
+      name.className = 'lb-name';
+      name.textContent = item.username;
+      who.appendChild(name);
+      if (item.title && TITLES[item.title]) {
+        const sub = document.createElement('span');
+        sub.className = 'lb-sub';
+        sub.textContent = TITLES[item.title];
+        who.appendChild(sub);
+      }
+
+      const stat = document.createElement('span');
+      stat.className = 'lb-stat';
+      const main = document.createElement('span');
+      main.className = 'lb-primary';
+      main.textContent = formatTime(item.seconds);
+      const sub = document.createElement('span');
+      sub.className = item.mistakes === 0 ? 'lb-secondary lb-clean' : 'lb-secondary';
+      sub.textContent = item.mistakes === 0 ? 'clean' : `${item.mistakes} mistakes`;
+      stat.append(main, sub);
+
+      row.append(rank, av, who, stat);
+      li.appendChild(row);
+      dailyList.appendChild(li);
+    });
+  }
+
+  function renderPlayers(players) {
+    playersList.textContent = '';
+    if (!players.length) {
+      const li = document.createElement('li');
+      li.className = 'lb-empty';
+      li.textContent = 'No accounts yet. Create one in Quod to appear here.';
+      playersList.appendChild(li);
+      return;
+    }
+
+    players.forEach((item, index) => {
+      const pos = index + 1;
+      const li = document.createElement('li');
+      li.className = 'lb-item';
+
+      const isOpen = expandedPlayer === item.username;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'lb-row';
+      btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      btn.addEventListener('click', () => {
+        expandedPlayer = expandedPlayer === item.username ? null : item.username;
+        renderPlayers(players);
+      });
+
+      const rank = document.createElement('span');
       rank.className = `lb-rank${pos <= 3 ? ` lb-top-${pos}` : ''}`;
       rank.textContent = String(pos);
 
@@ -105,7 +238,7 @@
 
       const subParts = [];
       if (item.title && TITLES[item.title]) subParts.push(TITLES[item.title]);
-      if (mode === 'players' && item.bio) subParts.push(item.bio);
+      if (item.bio) subParts.push(item.bio);
       if (subParts.length) {
         const sub = document.createElement('span');
         sub.className = 'lb-sub';
@@ -113,89 +246,133 @@
         who.appendChild(sub);
       }
 
+      const solved = item.stats?.solved ?? 0;
+      const streak = item.stats?.streak ?? 0;
+      const longest = item.stats?.longestStreak ?? 0;
+
       const stat = document.createElement('span');
       stat.className = 'lb-stat';
-      if (mode === 'players') {
-        const solved = item.stats?.solved ?? 0;
-        const streak = item.stats?.streak ?? 0;
-        const longest = item.stats?.longestStreak ?? 0;
-        const main = document.createElement('span');
-        main.className = 'lb-primary';
-        main.textContent = `${solved} solved`;
-        stat.appendChild(main);
-        const detail = streak > 0
-          ? `${streak}d streak`
-          : (longest > 0 ? `best ${longest}d` : fastestBest(item.stats?.best));
-        if (detail) {
-          const streakEl = document.createElement('span');
-          streakEl.className = streak > 0 ? 'lb-secondary lb-streak' : 'lb-secondary';
-          streakEl.textContent = detail;
-          stat.appendChild(streakEl);
-        }
-      } else {
-        const main = document.createElement('span');
-        main.className = 'lb-primary';
-        main.textContent = formatTime(item.seconds);
-        stat.appendChild(main);
-        const sub = document.createElement('span');
-        sub.className = 'lb-secondary';
-        sub.textContent = item.mistakes === 0 ? 'clean' : `${item.mistakes}m`;
-        stat.appendChild(sub);
+      const main = document.createElement('span');
+      main.className = 'lb-primary';
+      main.textContent = `${solved} solved`;
+      stat.appendChild(main);
+
+      const detail = streak > 0
+        ? `${streak}d streak`
+        : (longest > 0 ? `best ${longest}d` : fastestBest(item.stats?.best));
+      if (detail) {
+        const sec = document.createElement('span');
+        sec.className = streak > 0 ? 'lb-secondary lb-streak' : 'lb-secondary';
+        sec.textContent = detail;
+        stat.appendChild(sec);
       }
 
-      li.append(rank, av, who, stat);
-      listEl.appendChild(li);
+      btn.append(rank, av, who, stat);
+      li.appendChild(btn);
+
+      if (isOpen) {
+        const drawer = document.createElement('div');
+        drawer.className = 'player-drawer';
+        drawer.dataset.banner = item.banner || 'wash';
+        drawer.style.setProperty('--pav', COLORS[item.avatar?.color] || COLORS.tangerine);
+
+        if (item.bio) {
+          const bio = document.createElement('p');
+          bio.className = 'player-bio';
+          bio.textContent = item.bio;
+          drawer.appendChild(bio);
+        }
+
+        const metrics = document.createElement('div');
+        metrics.className = 'player-metrics';
+        metrics.append(
+          metricBox(formatTime(item.stats?.best?.easy), 'Easy best'),
+          metricBox(formatTime(item.stats?.best?.medium), 'Medium best'),
+          metricBox(formatTime(item.stats?.best?.hard), 'Hard best'),
+        );
+        drawer.appendChild(metrics);
+
+        const foot = document.createElement('p');
+        foot.className = 'player-foot';
+        const parts = [`Longest streak ${longest}d`];
+        if (item.stats?.trophies) parts.push(`${item.stats.trophies} trophies`);
+        if (item.joined) parts.push(`Joined ${item.joined}`);
+        foot.textContent = parts.join(' · ');
+        drawer.appendChild(foot);
+
+        li.appendChild(drawer);
+      }
+
+      playersList.appendChild(li);
     });
   }
 
-  async function load(mode) {
-    active = mode;
-    tabs.forEach((btn) => {
-      const on = btn.dataset.board === mode;
+  async function loadDaily(diff) {
+    activeDiff = diff;
+    diffTabs.forEach((btn) => {
+      const on = btn.dataset.diff === diff;
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
       btn.classList.toggle('is-active', on);
     });
-    metaEl.textContent = 'Updating…';
+    if (dailyMeta) dailyMeta.textContent = 'Updating…';
     try {
-      const url = mode === 'players'
-        ? `${API}/public/players?limit=50`
-        : `${API}/public/leaderboards/today/${encodeURIComponent(mode)}?limit=50`;
-      const res = await fetch(url, { headers: { Accept: 'application/json' } });
+      const res = await fetch(`${API}/public/leaderboards/today/${encodeURIComponent(diff)}?limit=50`, {
+        headers: { Accept: 'application/json' },
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (active !== mode) return;
-      lastLoadedAt = Date.now();
-      if (mode === 'players') {
-        renderRows(data.players || [], mode);
-        const n = data.total ?? 0;
-        metaEl.textContent = `${n} ${n === 1 ? 'player' : 'players'} on Quod`;
-      } else {
-        renderRows(data.entries || [], mode);
-        const n = data.total ?? 0;
-        metaEl.textContent = `${data.date || 'Today'} · ${n} ${n === 1 ? 'solve' : 'solves'} without hints`;
-      }
+      if (activeDiff !== diff) return;
+      renderDaily(data.entries || []);
+      const n = data.total ?? 0;
+      if (dailyMeta) dailyMeta.textContent = `${data.date || 'Today'} · ${n} ${n === 1 ? 'ranked solve' : 'ranked solves'} without hints`;
     } catch {
-      if (active !== mode) return;
-      listEl.textContent = '';
-      const empty = document.createElement('li');
-      empty.className = 'lb-empty';
-      empty.textContent = 'Couldn’t reach api.quod.app right now.';
-      listEl.appendChild(empty);
-      metaEl.textContent = 'Offline';
+      if (activeDiff !== diff) return;
+      dailyList.textContent = '';
+      const li = document.createElement('li');
+      li.className = 'lb-empty';
+      li.textContent = 'Couldn’t reach api.quod.app right now.';
+      dailyList.appendChild(li);
+      if (dailyMeta) dailyMeta.textContent = 'Offline';
     }
   }
 
-  tabs.forEach((btn) => {
-    btn.addEventListener('click', () => load(btn.dataset.board));
+  async function loadPlayers() {
+    if (playersMeta) playersMeta.textContent = 'Updating…';
+    try {
+      const res = await fetch(`${API}/public/players?limit=50`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      renderPlayers(data.players || []);
+      const n = data.total ?? 0;
+      if (playersMeta) playersMeta.textContent = `${n} ${n === 1 ? 'player' : 'players'} on Quod`;
+    } catch {
+      playersList.textContent = '';
+      const li = document.createElement('li');
+      li.className = 'lb-empty';
+      li.textContent = 'Couldn’t reach api.quod.app right now.';
+      playersList.appendChild(li);
+      if (playersMeta) playersMeta.textContent = 'Offline';
+    }
+  }
+
+  async function loadAll() {
+    lastLoadedAt = Date.now();
+    await Promise.all([loadDaily(activeDiff), loadPlayers()]);
+  }
+
+  diffTabs.forEach((btn) => {
+    btn.addEventListener('click', () => loadDaily(btn.dataset.diff));
   });
   if (refreshBtn) {
-    refreshBtn.addEventListener('click', () => load(active));
+    refreshBtn.addEventListener('click', loadAll);
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && Date.now() - lastLoadedAt > 15000) {
-      load(active);
+      loadAll();
     }
   });
 
-  load('players');
+  loadAll();
 })();
