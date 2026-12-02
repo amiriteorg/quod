@@ -1,24 +1,15 @@
 (() => {
   const API = 'https://api.quod.app/v1';
 
-  const TINTS = {
-    tangerine: { name: 'Tangerine', f: '#f58a35', t: '#ffc089', r: '#b8520f', ink: '#0b0b0d' },
-    ocean: { name: 'Ocean', f: '#3b8ef0', t: '#9ccbff', r: '#1a56a8', ink: '#ffffff' },
-    iris: { name: 'Iris', f: '#7f6af0', t: '#c2b7ff', r: '#4a37a8', ink: '#ffffff' },
-    rose: { name: 'Rose', f: '#f0588c', t: '#ffb0cb', r: '#9c2f66', ink: '#ffffff' },
-    graphite: { name: 'Graphite', f: '#8e8e96', t: '#d0d0d6', r: '#4a4a52', ink: '#0b0b0d' },
+  const TINT_NAMES = {
+    tangerine: 'Tangerine',
+    ocean: 'Ocean',
+    iris: 'Iris',
+    rose: 'Rose',
+    graphite: 'Graphite',
   };
 
-  const COLORS = {
-    tangerine: '#f0782a',
-    amber: '#d99400',
-    coral: '#e04f3e',
-    rose: '#e0457b',
-    iris: '#6a55d6',
-    ocean: '#1f7ae0',
-    mint: '#0e9c78',
-    graphite: '#6c6c72',
-  };
+  const VALID_COLORS = new Set(['tangerine', 'amber', 'coral', 'rose', 'iris', 'ocean', 'mint', 'graphite']);
 
   const TITLES = {
     solver: 'Solver',
@@ -40,21 +31,20 @@
     profile: { src: '/assets/img/profile.jpg', alt: 'Quod Me screen with accomplishments and profile customization' },
   };
 
-  // Interactive tint switcher (in-memory only, no cookies or browser storage).
+  // Interactive tint switcher (in-memory only via data-tint attribute, zero inline styles or storage).
   const tintLabel = document.getElementById('tint-label');
   const tintBtns = Array.from(document.querySelectorAll('[data-tint]'));
   tintBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       const key = btn.dataset.tint;
-      const spec = TINTS[key];
-      if (!spec) return;
-      const root = document.documentElement.style;
-      root.setProperty('--tail-f', spec.f);
-      root.setProperty('--tail-t', spec.t);
-      root.setProperty('--tail-r', spec.r);
-      root.setProperty('--accent', spec.f);
-      root.setProperty('--accent-ink', spec.ink);
-      if (tintLabel) tintLabel.textContent = spec.name;
+      const name = TINT_NAMES[key];
+      if (!name) return;
+      if (key === 'tangerine') {
+        delete document.documentElement.dataset.tint;
+      } else {
+        document.documentElement.dataset.tint = key;
+      }
+      if (tintLabel) tintLabel.textContent = name;
       tintBtns.forEach((b) => {
         const on = b === btn;
         b.classList.toggle('is-active', on);
@@ -110,11 +100,10 @@
   }
 
   function avatarNode(username, avatar) {
-    const color = COLORS[avatar?.color] || COLORS.tangerine;
+    const colorKey = VALID_COLORS.has(avatar?.color) ? avatar.color : 'tangerine';
     const frame = avatar?.frame || 'none';
     const wrap = document.createElement('span');
-    wrap.className = `lb-avatar lb-frame-${frame}`;
-    wrap.style.setProperty('--av', color);
+    wrap.className = `lb-avatar av-${colorKey} lb-frame-${frame}`;
 
     if (avatar?.imageVersion) {
       const img = document.createElement('img');
@@ -271,10 +260,10 @@
       li.appendChild(btn);
 
       if (isOpen) {
+        const colorKey = VALID_COLORS.has(item.avatar?.color) ? item.avatar.color : 'tangerine';
         const drawer = document.createElement('div');
-        drawer.className = 'player-drawer';
+        drawer.className = `player-drawer av-${colorKey}`;
         drawer.dataset.banner = item.banner || 'wash';
-        drawer.style.setProperty('--pav', COLORS[item.avatar?.color] || COLORS.tangerine);
 
         if (item.bio) {
           const bio = document.createElement('p');

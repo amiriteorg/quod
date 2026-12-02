@@ -33,6 +33,11 @@
   --radius: 22px;
 }
 
+:root[data-tint="ocean"] { --tail-f: #3b8ef0; --tail-t: #9ccbff; --tail-r: #1a56a8; --accent: #3b8ef0; --accent-ink: #ffffff; }
+:root[data-tint="iris"] { --tail-f: #7f6af0; --tail-t: #c2b7ff; --tail-r: #4a37a8; --accent: #7f6af0; --accent-ink: #ffffff; }
+:root[data-tint="rose"] { --tail-f: #f0588c; --tail-t: #ffb0cb; --tail-r: #9c2f66; --accent: #f0588c; --accent-ink: #ffffff; }
+:root[data-tint="graphite"] { --tail-f: #8e8e96; --tail-t: #d0d0d6; --tail-r: #4a4a52; --accent: #8e8e96; --accent-ink: #0b0b0d; }
+
 @media (prefers-color-scheme: light) {
   :root {
     --bg: #f2f2f6;
@@ -249,10 +254,10 @@ button:focus-visible {
 
 .hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(260px, 330px);
+  grid-template-columns: minmax(0, 1.2fr) minmax(240px, 286px);
   align-items: center;
-  gap: clamp(32px, 6vw, 72px);
-  padding: clamp(28px, 6vh, 64px) 0 clamp(40px, 7vh, 72px);
+  gap: clamp(32px, 5vw, 68px);
+  padding: clamp(16px, 3.2vh, 36px) 0 clamp(32px, 5vh, 56px);
 }
 
 @media (max-width: 860px) {
@@ -442,6 +447,23 @@ button:focus-visible {
   height: auto;
   overflow: visible;
 }
+
+.mi-b { fill: #f7f1e6; }
+.mini-tangerine .mi-f { fill: #f58a35; }
+.mini-tangerine .mi-t { fill: #ffc089; }
+.mini-tangerine .mi-r { fill: #b8520f; }
+.mini-ocean .mi-f { fill: #3b8ef0; }
+.mini-ocean .mi-t { fill: #9ccbff; }
+.mini-ocean .mi-r { fill: #1a56a8; }
+.mini-iris .mi-f { fill: #7f6af0; }
+.mini-iris .mi-t { fill: #c2b7ff; }
+.mini-iris .mi-r { fill: #4a37a8; }
+.mini-rose .mi-f { fill: #f0588c; }
+.mini-rose .mi-t { fill: #ffb0cb; }
+.mini-rose .mi-r { fill: #9c2f66; }
+.mini-graphite .mi-f { fill: #8e8e96; }
+.mini-graphite .mi-t { fill: #d0d0d6; }
+.mini-graphite .mi-r { fill: #4a4a52; }
 
 /* Phone preview stage. */
 
@@ -636,6 +658,15 @@ button.lb-row:hover {
   overflow: hidden;
   flex-shrink: 0;
 }
+
+.av-tangerine { --av: #f0782a; --pav: #f0782a; }
+.av-amber { --av: #d99400; --pav: #d99400; }
+.av-coral { --av: #e04f3e; --pav: #e04f3e; }
+.av-rose { --av: #e0457b; --pav: #e0457b; }
+.av-iris { --av: #6a55d6; --pav: #6a55d6; }
+.av-ocean { --av: #1f7ae0; --pav: #1f7ae0; }
+.av-mint { --av: #0e9c78; --pav: #0e9c78; }
+.av-graphite { --av: #6c6c72; --pav: #6c6c72; }
 
 .lb-avatar img {
   width: 100%;
