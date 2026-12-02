@@ -28,11 +28,12 @@
 
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #f5f3ef;
-    --ink: #121214;
-    --soft: #6b6862;
-    --faint: #c9c5bd;
-    --rule: #e4e0d8;
+    /* The app's Clean light palette. */
+    --bg: #f2f2f6;
+    --ink: #111114;
+    --soft: #6c6c72;
+    --faint: #aeaeb4;
+    --rule: #dddde2;
     --cube-f: #26262b;
     --cube-t: #4a4a52;
     --cube-r: #0e0e10;
@@ -298,7 +299,7 @@ svg path {
   margin: 56px 0 12px;
   padding-top: 24px;
   border-top: 1px solid var(--rule);
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.015em;
 }
@@ -339,7 +340,7 @@ svg path {
 
 .sec-num {
   margin-right: 0.6em;
-  color: var(--faint);
+  color: var(--soft);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
