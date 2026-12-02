@@ -50,15 +50,17 @@ public struct APIClient: Sendable {
     }()
 
     /// Send a request and decode the response. `Empty` decodes a 204.
+    ///
+    /// `path` is relative to the base, may carry a query, and is used as written: it must already be
+    /// percent-encoded. Escape anything a person typed with `pathSegment` (or for a query value,
+    /// `addingPercentEncoding`), and only that, so nothing is escaped twice.
     public func send<Response: Decodable>(_ method: String, _ path: String, body: (some Encodable)? = Optional<Empty>.none,
                                           as: Response.Type = Response.self) async throws -> Response {
-        var components = URLComponents(url: base.appendingPathComponent(path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))),
-                                       resolvingAgainstBaseURL: false)!
-        if let query = path.split(separator: "?", maxSplits: 1).dropFirst().first {
-            components.path = base.appendingPathComponent(String(path.split(separator: "?")[0]).trimmingCharacters(in: CharacterSet(charactersIn: "/"))).path
-            components.percentEncodedQuery = String(query)
+        let root = base.absoluteString.hasSuffix("/") ? String(base.absoluteString.dropLast()) : base.absoluteString
+        guard let url = URL(string: root + "/" + path.drop(while: { $0 == "/" })) else {
+            throw APIError(status: 0, code: "bad_request", message: "That request could not be made.")
         }
-        var request = URLRequest(url: components.url!, timeoutInterval: 20)
+        var request = URLRequest(url: url, timeoutInterval: 20)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token = token() { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }

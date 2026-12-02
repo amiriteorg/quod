@@ -296,16 +296,18 @@ import QuodCore
         #expect(server.requests.first?.contentType == nil)
     }
 
-    /// `String.pathSegment` escapes a segment and `send` escapes it again, so `a b` leaves as
-    /// `a%2520b`. Valid usernames (a–z, 0–9, `_`, `.`) never need escaping, so no call reaches this
-    /// today. When it is fixed, this test fails with "known issue was not recorded": drop the wrapper.
-    @Test func pathSegmentsAreEscapedOnce() async {
+    /// `String.pathSegment` escapes a segment and `send` uses the path as written, so `a b` leaves
+    /// as `a%20b`, not `a%2520b`. A `/` in a segment stays inside it, and the query survives.
+    @Test func pathSegmentsAreEscapedOnce() async throws {
         let server = StubServer()
         server.on("GET", "/v1/users/a%20b", .json(200, #"{"users":[]}"#))
-        await withKnownIssue("Path segments are percent-encoded twice") {
-            let _: Empty = try await client(server).send("GET", "users/\("a b".pathSegment)")
-        }
-        #expect(server.requests.first?.path == "/v1/users/a%2520b")
+        server.on("GET", "/v1/users/a%2Fb", .json(200, #"{"users":[]}"#))
+        server.on("GET", "/v1/leaderboards/2026-12-02/hard", .json(200, #"{"users":[]}"#))
+        let _: Empty = try await client(server).send("GET", "users/\("a b".pathSegment)")
+        let _: Empty = try await client(server).send("GET", "/users/\("a/b".pathSegment)")
+        let _: Empty = try await client(server).send("GET", "leaderboards/2026-12-02/hard?scope=friends&limit=5")
+        #expect(server.requests.map(\.path) == ["/v1/users/a%20b", "/v1/users/a%2Fb", "/v1/leaderboards/2026-12-02/hard"])
+        #expect(server.requests.last?.query == "scope=friends&limit=5")
     }
 
     @Test func friendlyMessagesForKnownCodes() {
