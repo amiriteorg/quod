@@ -1,14 +1,27 @@
-/** GET /leaderboards/:date/:difficulty?scope=global|friends&limit=50 */
+/** GET /leaderboards/:date/:difficulty, GET /public/leaderboards/:date/:difficulty, GET /public/players */
 
-import { boardEntries, boardEntryFor, boardTotal, type BoardQuery, type Scope } from '../boards.ts'
-import { isDate } from '../dates.ts'
+import {
+  boardEntries,
+  boardEntryFor,
+  boardTotal,
+  publicBoardEntries,
+  publicBoardTotal,
+  type BoardQuery,
+  type Scope,
+} from '../boards.ts'
+import { isDate, utcDate } from '../dates.ts'
 import type { Deps } from '../deps.ts'
 import { HttpError, json } from '../http.ts'
-import { userRoute, type Route, type UserCtx } from '../router.ts'
+import { toProfile, USER_COLUMNS, type UserRow } from '../profiles.ts'
+import { publicRoute, userRoute, type Ctx, type Route, type UserCtx } from '../router.ts'
 import { isDifficulty } from '../validation.ts'
 
 const DEFAULT_LIMIT = 50
 const MAX_LIMIT = 100
+const PUBLIC_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Cache-Control': 'public, max-age=15',
+}
 
 function parseScope(input: string | null): Scope {
   if (input === null || input === 'global') return 'global'
@@ -40,6 +53,51 @@ function getBoard(deps: Deps, ctx: UserCtx): Response {
   })
 }
 
+function getPublicBoard(deps: Deps, ctx: Ctx): Response {
+  const rawDate = ctx.params.date
+  const date = rawDate === 'today' ? utcDate(deps.now()) : rawDate
+  const difficulty = ctx.params.difficulty
+  if (!isDate(date)) throw new HttpError('bad_request', 'Dates look like 2026-12-02 or today.')
+  if (!isDifficulty(difficulty)) throw new HttpError('bad_request', 'difficulty is easy, medium or hard.')
+  const limit = parseLimit(ctx.url.searchParams.get('limit'))
+  return json(
+    200,
+    {
+      date,
+      difficulty,
+      total: publicBoardTotal(deps.db, date, difficulty),
+      entries: publicBoardEntries(deps.db, date, difficulty, limit),
+    },
+    PUBLIC_HEADERS,
+  )
+}
+
+function getPublicPlayers(deps: Deps, ctx: Ctx): Response {
+  const limit = parseLimit(ctx.url.searchParams.get('limit'))
+  const total = deps.db.query<{ total: number }, []>('SELECT COUNT(*) AS total FROM users').get()?.total ?? 0
+  const rows = deps.db
+    .query<UserRow, []>(
+      `SELECT ${USER_COLUMNS} FROM users u
+       ORDER BY CAST(json_extract(u.stats, '$.solved') AS INTEGER) DESC,
+                CAST(json_extract(u.stats, '$.streak') AS INTEGER) DESC,
+                u.created_at ASC
+       LIMIT ${Math.trunc(limit)}`,
+    )
+    .all()
+  return json(
+    200,
+    {
+      total,
+      players: rows.map(toProfile),
+    },
+    PUBLIC_HEADERS,
+  )
+}
+
 export function leaderboardRoutes(deps: Deps): Route[] {
-  return [userRoute('GET', '/v1/leaderboards/:date/:difficulty', (ctx) => getBoard(deps, ctx))]
+  return [
+    userRoute('GET', '/v1/leaderboards/:date/:difficulty', (ctx) => getBoard(deps, ctx)),
+    publicRoute('GET', '/v1/public/leaderboards/:date/:difficulty', (ctx) => getPublicBoard(deps, ctx)),
+    publicRoute('GET', '/v1/public/players', (ctx) => getPublicPlayers(deps, ctx)),
+  ]
 }

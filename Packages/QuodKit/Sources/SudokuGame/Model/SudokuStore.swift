@@ -3,6 +3,9 @@ import Observation
 import QuodCore
 import QuodOnline
 import SudokuEngine
+#if os(iOS) && canImport(WidgetKit)
+import WidgetKit
+#endif
 
 /// Composes puzzles off the main thread and remembers them for the session.
 public actor PuzzleFactory {
@@ -61,6 +64,7 @@ public final class SudokuStore {
         trophies = meta.trophies
         nextPractice = meta.nextPractice
         reconcileRewards()
+        publishWidgetSnapshot()
     }
 
     /// Grant any stickers and titles already earned, for example by solves made before stickers existed.
@@ -159,11 +163,13 @@ public final class SudokuStore {
         game.updatedAt = Date()
         games[game.id] = game
         gamesFile.save(games)
+        publishWidgetSnapshot()
     }
 
     public func discard(_ id: String) {
         games[id] = nil
         gamesFile.save(games)
+        publishWidgetSnapshot()
     }
 
     // MARK: Finishing
@@ -219,9 +225,42 @@ public final class SudokuStore {
             titleIDs += r.titles
         }
         let fresh = profile.unlock(stickers: stickerIDs, titles: titleIDs)
+        publishWidgetSnapshot()
         return Result(record: record, previousBest: previousBest, isNewBest: isNewBest,
                       streak: streak, streakGrew: streak > streakBefore, earned: earned,
                       stickers: fresh, titles: titleIDs, levelUps: levelUps)
+    }
+
+    /// Write a compact summary to the shared App Group so Home & Lock Screen widgets stay in sync.
+    public func publishWidgetSnapshot(tint: Tint = QuodSettings.shared.tint, style: BoardStyle = QuodSettings.shared.style) {
+        let day = currentDay
+        let streakSet = streakDays
+        let weekDone = (0..<7).reversed().map { streakSet.contains(day.adding(days: -$0)) }
+        let items: [WidgetSnapshot.DailyItem] = Difficulty.allCases.map { diff in
+            switch status(.daily(day), diff) {
+            case .fresh:
+                .init(id: diff.rawValue, title: diff.title, state: .fresh)
+            case let .playing(progress, elapsed):
+                .init(id: diff.rawValue, title: diff.title, state: .playing, seconds: Int(elapsed), progress: progress)
+            case let .solved(seconds):
+                .init(id: diff.rawValue, title: diff.title, state: .solved, seconds: Int(seconds), progress: 1)
+            }
+        }
+        let snapshot = WidgetSnapshot(
+            dayKey: day.key,
+            currentStreak: currentStreak,
+            longestStreak: longestStreak,
+            doneToday: !dailiesSolved(on: day).isEmpty,
+            weekDone: weekDone,
+            dailies: items,
+            totalSolved: records.count,
+            tint: tint,
+            style: style
+        )
+        WidgetSnapshot.save(snapshot)
+        #if os(iOS) && canImport(WidgetKit)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
     }
 
     private func saveMeta() {

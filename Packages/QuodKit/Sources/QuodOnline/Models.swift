@@ -6,6 +6,15 @@ public struct RemoteProfile: Codable, Equatable, Sendable, Identifiable {
     public struct Avatar: Codable, Equatable, Sendable {
         public var sticker: String
         public var color: String
+        public var frame: String?
+        public var imageVersion: String?
+
+        public init(sticker: String, color: String, frame: String? = nil, imageVersion: String? = nil) {
+            self.sticker = sticker
+            self.color = color
+            self.frame = frame
+            self.imageVersion = imageVersion
+        }
     }
 
     public struct Stats: Codable, Equatable, Sendable {
@@ -35,6 +44,8 @@ public struct RemoteProfile: Codable, Equatable, Sendable, Identifiable {
     public var title: String?
     public var showcase: [String]
     public var tint: String
+    public var banner: String?
+    public var bio: String?
     public var stats: Stats?
     public var joined: String?
 
@@ -44,8 +55,12 @@ public struct RemoteProfile: Codable, Equatable, Sendable, Identifiable {
     public var look: ProfileLook {
         ProfileLook(avatarSticker: StickerCatalog.sticker(avatar.sticker) != nil ? avatar.sticker : "pencil",
                     avatarColor: Tint(rawValue: avatar.color) ?? .tangerine,
+                    avatarFrame: avatar.frame.flatMap(AvatarFrame.init) ?? .none,
+                    avatarImageVersion: avatar.imageVersion,
                     title: title,
-                    showcase: showcase.filter { StickerCatalog.sticker($0) != nil })
+                    showcase: showcase.filter { StickerCatalog.sticker($0) != nil },
+                    banner: banner.flatMap(ProfileBanner.init) ?? .wash,
+                    bio: ProfileLook.cleanBio(bio))
     }
 }
 
@@ -62,6 +77,7 @@ public struct LeaderboardEntry: Codable, Equatable, Sendable, Identifiable {
     public var rank: Int
     public var username: String
     public var avatar: RemoteProfile.Avatar
+    public var title: String?
     public var tint: String
     public var seconds: Int
     public var mistakes: Int
@@ -110,16 +126,36 @@ public struct ScoreResult: Codable, Sendable, Equatable {
 
 struct Credentials: Codable { var username: String; var password: String }
 struct SessionResponse: Codable { var token: String; var profile: RemoteProfile }
-struct MeResponse: Codable { var profile: RemoteProfile; var blocked: [String] }
+struct MeResponse: Codable { var profile: RemoteProfile; var blocked: [String]; var incomingRequests: Int? }
 struct ProfileResponse: Codable { var profile: RemoteProfile }
 struct UsersResponse: Codable { var users: [RemoteProfile] }
 struct RelationResponse: Codable { var relation: Relation }
 struct PasswordChange: Codable { var currentPassword: String; var newPassword: String }
 struct PasswordOnly: Codable { var password: String }
 struct ReportBody: Codable { var username: String; var reason: String }
-struct ProfilePatch: Codable {
-    var avatar: RemoteProfile.Avatar
+struct ProfilePatch: Encodable {
+    var avatar: AvatarPatch
     var title: String?
     var showcase: [String]
     var tint: String
+    var banner: String
+    var bio: String?
+
+    struct AvatarPatch: Encodable {
+        var sticker: String
+        var color: String
+        var frame: String
+    }
+
+    enum CodingKeys: String, CodingKey { case avatar, title, showcase, tint, banner, bio }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(avatar, forKey: .avatar)
+        try c.encode(title, forKey: .title)
+        try c.encode(showcase, forKey: .showcase)
+        try c.encode(tint, forKey: .tint)
+        try c.encode(banner, forKey: .banner)
+        try c.encode(bio, forKey: .bio)
+    }
 }

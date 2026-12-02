@@ -18,6 +18,31 @@ targets:
         product: QuodCore
       - package: QuodKit
         product: SudokuGame
+      - target: QuodWidgets
+        embed: true
+    info:
+      path: App/Quod/Info.plist
+      properties:
+        CFBundleDisplayName: Quod
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.puzzle-games
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleURLTypes:
+          - CFBundleURLName: app.quod.games
+            CFBundleURLSchemes:
+              - quod
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.quod.games
@@ -27,17 +52,31 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
-        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_ENTITLEMENTS: App/Quod/Quod.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # One icon per selectable accent; the app switches to the one matching the chosen color.
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Ocean AppIcon-Iris AppIcon-Rose AppIcon-Graphite"
-        INFOPLIST_KEY_CFBundleDisplayName: Quod
-        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.puzzle-games
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
-        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        CODE_SIGN_STYLE: Automatic
+  QuodWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - App/QuodWidgets
+    dependencies:
+      - package: QuodKit
+        product: QuodCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.quod.games.widgets
+        DEVELOPMENT_TEAM: XKA8CGC2AB
+        PRODUCT_NAME: QuodWidgets
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_FILE: App/QuodWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/QuodWidgets/QuodWidgets.entitlements
+        SKIP_INSTALL: YES
         CODE_SIGN_STYLE: Automatic
   # End-to-end flows on a simulator. Launch arguments (see LaunchOptions) give every test a fresh
   # storage folder, a fixed day and an unreachable API, so nothing touches api.quod.app.

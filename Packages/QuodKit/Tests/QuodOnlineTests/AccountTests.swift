@@ -49,7 +49,14 @@ import QuodCore
 
         let patch = server.requests[1]
         #expect(patch.authorization == "Bearer tok-1")
-        #expect(patch.json == ["avatar": ["sticker": "grid", "color": "ocean"], "showcase": ["spark"], "tint": "ocean"] as NSDictionary)
+        #expect(patch.json == [
+            "avatar": ["sticker": "grid", "color": "ocean", "frame": "none"],
+            "banner": "wash",
+            "bio": NSNull(),
+            "showcase": ["spark"],
+            "tint": "ocean",
+            "title": NSNull(),
+        ] as NSDictionary)
 
         // The next launch starts signed in from the cached profile, before any network call.
         let relaunched = makeAccount()
@@ -250,6 +257,27 @@ import QuodCore
             "date": "2026-12-02", "difficulty": "medium", "seconds": 402, "mistakes": 1, "hints": 0,
             "grid": String(repeating: "1", count: 81), "solvedOn": "2026-12-02",
         ] as NSDictionary)
+    }
+
+    @Test func avatarUploadDeleteAndURL() async throws {
+        let account = makeAccount()
+        try await signIn(account)
+        let uploadedProfile = #"{"username":"ada","avatar":{"sticker":"pencil","color":"tangerine","frame":"gold","imageVersion":"v123"},"title":null,"showcase":[],"tint":"tangerine","banner":"aurora","bio":"No hints"}"#
+        let deletedProfile = #"{"username":"ada","avatar":{"sticker":"pencil","color":"tangerine","frame":"gold","imageVersion":null},"title":null,"showcase":[],"tint":"tangerine","banner":"aurora","bio":"No hints"}"#
+        server.on("PUT", "/v1/me/avatar", .json(200, #"{"profile":\#(uploadedProfile)}"#))
+        server.on("DELETE", "/v1/me/avatar", .json(200, #"{"profile":\#(deletedProfile)}"#))
+
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10])
+        let updated = try await account.uploadAvatar(jpeg)
+        #expect(updated.avatar.imageVersion == "v123")
+        #expect(updated.look.avatarFrame == .gold)
+        #expect(updated.look.banner == .aurora)
+        #expect(updated.look.bio == "No hints")
+        #expect(account.avatarURL(username: "ada", version: "v123")?.absoluteString.hasSuffix("/v1/users/ada/avatar?v=v123") == true)
+        #expect(account.avatarURL(username: "ada", version: nil) == nil)
+
+        let cleared = try await account.deleteAvatar()
+        #expect(cleared.avatar.imageVersion == nil)
     }
 }
 

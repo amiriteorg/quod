@@ -1,20 +1,101 @@
 import Foundation
 import Observation
 
+/// A decorative ring or border around a player's avatar.
+public enum AvatarFrame: String, CaseIterable, Codable, Sendable, Identifiable {
+    case none, ring, double, gold, holo, pixel
+
+    public var id: String { rawValue }
+
+    public var name: String {
+        switch self {
+        case .none: "Clean"
+        case .ring: "Ring"
+        case .double: "Double"
+        case .gold: "Gold"
+        case .holo: "Holo"
+        case .pixel: "Pixel"
+        }
+    }
+}
+
+/// Backdrop style behind a player's profile card.
+public enum ProfileBanner: String, CaseIterable, Codable, Sendable, Identifiable {
+    case wash, grid, dots, stripes, sunset, aurora
+
+    public var id: String { rawValue }
+
+    public var name: String {
+        switch self {
+        case .wash: "Wash"
+        case .grid: "Grid"
+        case .dots: "Dots"
+        case .stripes: "Stripes"
+        case .sunset: "Sunset"
+        case .aurora: "Aurora"
+        }
+    }
+}
+
 /// How you look to other players, and what you have collected. Shared by every game.
 public struct ProfileLook: Codable, Equatable, Sendable {
     public var avatarSticker: String
     public var avatarColor: Tint
+    public var avatarFrame: AvatarFrame
+    public var avatarImageVersion: String?
     public var title: String?
     public var showcase: [String]
+    public var banner: ProfileBanner
+    public var bio: String?
 
     public static let `default` = ProfileLook(avatarSticker: "pencil", avatarColor: .tangerine, title: nil, showcase: [])
 
-    public init(avatarSticker: String, avatarColor: Tint, title: String?, showcase: [String]) {
+    public init(
+        avatarSticker: String,
+        avatarColor: Tint,
+        avatarFrame: AvatarFrame = .none,
+        avatarImageVersion: String? = nil,
+        title: String?,
+        showcase: [String],
+        banner: ProfileBanner = .wash,
+        bio: String? = nil
+    ) {
         self.avatarSticker = avatarSticker
         self.avatarColor = avatarColor
+        self.avatarFrame = avatarFrame
+        self.avatarImageVersion = avatarImageVersion
         self.title = title
         self.showcase = showcase
+        self.banner = banner
+        self.bio = bio
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case avatarSticker, avatarColor, avatarFrame, avatarImageVersion, title, showcase, banner, bio
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        avatarSticker = try c.decodeIfPresent(String.self, forKey: .avatarSticker) ?? "pencil"
+        avatarColor = try c.decodeIfPresent(Tint.self, forKey: .avatarColor) ?? .tangerine
+        avatarFrame = try c.decodeIfPresent(AvatarFrame.self, forKey: .avatarFrame) ?? .none
+        avatarImageVersion = try c.decodeIfPresent(String.self, forKey: .avatarImageVersion)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        showcase = try c.decodeIfPresent([String].self, forKey: .showcase) ?? []
+        banner = try c.decodeIfPresent(ProfileBanner.self, forKey: .banner) ?? .wash
+        bio = try c.decodeIfPresent(String.self, forKey: .bio)
+    }
+
+    /// Normalize a bio string to a clean single line up to 80 characters, or nil when blank.
+    public static func cleanBio(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let collapsed = raw
+            .components(separatedBy: .newlines)
+            .joined(separator: " ")
+            .replacingOccurrences(of: "\t", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !collapsed.isEmpty else { return nil }
+        return String(collapsed.prefix(80))
     }
 }
 
@@ -25,6 +106,8 @@ public final class ProfileStore {
     public static let shared = ProfileStore(root: LaunchOptions.storageRoot)
 
     public private(set) var look: ProfileLook
+    /// Locally stored uploaded photo so your own avatar renders immediately offline too.
+    public private(set) var localAvatarData: Data?
     /// Sticker id → when it was unlocked.
     public private(set) var stickers: [String: Date]
     public private(set) var titles: [String: Date]
@@ -32,6 +115,7 @@ public final class ProfileStore {
     public private(set) var unseen: Set<String>
 
     @ObservationIgnored private let file: JSONStore<Saved>
+    @ObservationIgnored private let avatarFileURL: URL
 
     struct Saved: Codable {
         var look: ProfileLook
@@ -42,13 +126,25 @@ public final class ProfileStore {
 
     public init(root: URL? = nil) {
         file = JSONStore(namespace: "quod", name: "profile", root: root)
+        avatarFileURL = file.url.deletingLastPathComponent().appendingPathComponent("avatar.jpg")
         let saved = file.load()
         look = saved?.look ?? .default
         stickers = saved?.stickers ?? [:]
         titles = saved?.titles ?? [:]
         unseen = saved?.unseen ?? []
+        localAvatarData = try? Data(contentsOf: avatarFileURL)
         for starter in StickerCatalog.starters where stickers[starter] == nil {
             stickers[starter] = Date(timeIntervalSince1970: 0)
+        }
+    }
+
+    public func saveLocalAvatar(_ data: Data?) {
+        localAvatarData = data
+        if let data {
+            try? FileManager.default.createDirectory(at: avatarFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: avatarFileURL, options: [.atomic])
+        } else {
+            try? FileManager.default.removeItem(at: avatarFileURL)
         }
     }
 
@@ -90,6 +186,7 @@ public final class ProfileStore {
         if let title = next.title, titles[title] == nil { next.title = look.title }
         var seen = Set<String>()
         next.showcase = next.showcase.filter { hasSticker($0) && seen.insert($0).inserted }.prefix(3).map { $0 }
+        next.bio = ProfileLook.cleanBio(next.bio)
         guard next != look else { return }
         look = next
         save()

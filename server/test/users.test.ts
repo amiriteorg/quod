@@ -25,7 +25,17 @@ describe('GET /users/:username', () => {
     const reply = await h.call('GET', '/v1/users/BOB', { token: ada.token })
     expect(reply.status).toBe(200)
     expect(reply.body.profile.username).toBe('bob')
-    expect(Object.keys(reply.body.profile).sort()).toEqual(['avatar', 'joined', 'showcase', 'stats', 'tint', 'title', 'username'])
+    expect(Object.keys(reply.body.profile).sort()).toEqual([
+      'avatar',
+      'banner',
+      'bio',
+      'joined',
+      'showcase',
+      'stats',
+      'tint',
+      'title',
+      'username',
+    ])
   })
 
   test('404 when missing or when they blocked me', async () => {

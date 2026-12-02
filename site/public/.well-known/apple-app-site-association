@@ -1,1 +1,7 @@
-{"applinks":{"details":[{"appIDs":["XKA8CGC2AB.app.quod.games"],"components":[{"/":"/u/*"}]}]}}
+{
+  "webcredentials": {
+    "apps": [
+      "XKA8CGC2AB.app.quod.games"
+    ]
+  }
+}

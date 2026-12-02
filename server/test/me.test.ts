@@ -31,30 +31,46 @@ describe('PATCH /me/profile', () => {
     const { token } = await h.register('ada')
     const reply = await h.call('PATCH', '/v1/me/profile', {
       token,
-      body: { avatar: { sticker: 'flame', color: 'ocean' }, title: 'purist', showcase: ['flame', 'crown'], tint: 'ocean' },
+      body: {
+        avatar: { sticker: 'flame', color: 'ocean', frame: 'gold' },
+        title: 'purist',
+        showcase: ['flame', 'crown'],
+        tint: 'ocean',
+        banner: 'aurora',
+        bio: 'No hints,\never.  ',
+      },
     })
     expect(reply.status).toBe(200)
     expect(reply.body.profile).toMatchObject({
-      avatar: { sticker: 'flame', color: 'ocean' },
+      avatar: { sticker: 'flame', color: 'ocean', frame: 'gold', imageVersion: null },
       title: 'purist',
       showcase: ['flame', 'crown'],
       tint: 'ocean',
+      banner: 'aurora',
+      bio: 'No hints, ever.',
     })
-    const cleared = await h.call('PATCH', '/v1/me/profile', { token, body: { title: null } })
+    const cleared = await h.call('PATCH', '/v1/me/profile', { token, body: { title: null, bio: '   ' } })
     expect(cleared.body.profile.title).toBeNull()
+    expect(cleared.body.profile.bio).toBeNull()
     expect(cleared.body.profile.tint).toBe('ocean')
+    expect(cleared.body.profile.banner).toBe('aurora')
+    expect(cleared.body.profile.avatar.frame).toBe('gold')
     const unchanged = await h.call('PATCH', '/v1/me/profile', { token, body: {} })
     expect(unchanged.body.profile).toEqual(cleared.body.profile)
   })
 
-  test('refuses bad ids and more than 3 showcase stickers', async () => {
+  test('refuses bad ids, overly long bio and more than 3 showcase stickers', async () => {
     const h = setup()
     const { token } = await h.register('ada')
     const bad = [
       { tint: 'Ocean' },
       { tint: 'x'.repeat(33) },
       { title: 'has space' },
+      { banner: 'Bad Banner' },
+      { bio: 'a'.repeat(81) },
+      { bio: 42 },
       { avatar: { sticker: 'flame' } },
+      { avatar: { sticker: 'flame', color: 'ocean', frame: 'BAD' } },
       { avatar: 'flame' },
       { showcase: ['a', 'b', 'c', 'd'] },
       { showcase: 'flame' },
@@ -63,6 +79,68 @@ describe('PATCH /me/profile', () => {
     for (const body of bad) expectError(await h.call('PATCH', '/v1/me/profile', { token, body }), 400, 'invalid_profile')
     const me = await h.call('GET', '/v1/me', { token })
     expect(me.body.profile.tint).toBe('tangerine')
+  })
+})
+
+describe('PUT/DELETE /me/avatar & GET /users/:username/avatar', () => {
+  const TINY_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9])
+
+  test('uploads, serves with immutable cache for versioned URL, and deletes an avatar', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+
+    const missing = await h.app(new Request('http://test/v1/users/ada/avatar'))
+    expect(missing.status).toBe(404)
+
+    const upload = await h.app(
+      new Request('http://test/v1/me/avatar', {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg' },
+        body: TINY_JPEG,
+      }),
+    )
+    expect(upload.status).toBe(200)
+    const uploaded = (await upload.json()) as { profile: { avatar: { imageVersion: string | null } } }
+    const version = uploaded.profile.avatar.imageVersion
+    expect(typeof version).toBe('string')
+    expect((version ?? '').length).toBeGreaterThan(4)
+
+    const fetched = await h.app(new Request(`http://test/v1/users/ada/avatar?v=${version}`))
+    expect(fetched.status).toBe(200)
+    expect(fetched.headers.get('content-type')).toBe('image/jpeg')
+    expect(fetched.headers.get('cache-control')).toContain('immutable')
+    expect(new Uint8Array(await fetched.arrayBuffer())).toEqual(TINY_JPEG)
+
+    const removed = await h.call('DELETE', '/v1/me/avatar', { token })
+    expect(removed.status).toBe(200)
+    expect(removed.body.profile.avatar.imageVersion).toBeNull()
+
+    const gone = await h.app(new Request('http://test/v1/users/ada/avatar'))
+    expect(gone.status).toBe(404)
+  })
+
+  test('rejects non-image payloads and oversized uploads', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    const notImage = await h.app(
+      new Request('http://test/v1/me/avatar', {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg' },
+        body: new TextEncoder().encode('<html>not a jpeg at all</html>'),
+      }),
+    )
+    expect(notImage.status).toBe(400)
+
+    const huge = new Uint8Array(260 * 1024)
+    huge.set([0xff, 0xd8, 0xff, 0xe0])
+    const tooBig = await h.app(
+      new Request('http://test/v1/me/avatar', {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg' },
+        body: huge,
+      }),
+    )
+    expect(tooBig.status).toBe(413)
   })
 })
 

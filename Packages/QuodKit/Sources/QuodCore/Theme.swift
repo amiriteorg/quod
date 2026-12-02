@@ -47,19 +47,24 @@ public enum Appearance: String, CaseIterable, Codable, Sendable, Identifiable {
 
 /// The accent: selection, highlights, the streak flame.
 public enum Tint: String, CaseIterable, Codable, Sendable, Identifiable {
-    case tangerine, ocean, iris, rose, mint, graphite
+    case tangerine, amber, coral, rose, iris, ocean, mint, graphite
 
     public var id: String { rawValue }
 
     public var name: String { rawValue.capitalized }
 
-    /// The accents offered in pickers. Mint stays decodable for saved data but is no longer offered.
+    /// The accents offered in app-look pickers (each has its own home-screen icon).
     public static let selectable: [Tint] = [.tangerine, .ocean, .iris, .rose, .graphite]
+
+    /// Richer palette for profile avatars and banners.
+    public static let profileColors: [Tint] = [.tangerine, .amber, .coral, .rose, .iris, .ocean, .mint, .graphite]
 
     /// Accent and pen colors for light and dark.
     var swatch: (accentLight: UInt32, accentDark: UInt32, penLight: UInt32, penDark: UInt32) {
         switch self {
         case .tangerine: (0xF0782A, 0xFF9B48, 0x2465C9, 0x76AEFF)
+        case .amber: (0xD99400, 0xF5BE38, 0x2465C9, 0x76AEFF)
+        case .coral: (0xE04F3E, 0xFF7B6B, 0x9C2F3A, 0xFFA29A)
         case .ocean: (0x1F7AE0, 0x4AA3FF, 0x1A56A8, 0x8CC4FF)
         case .iris: (0x6A55D6, 0x9D8BFF, 0x4E3BB0, 0xB9ACFF)
         case .rose: (0xE0457B, 0xFF6F9F, 0x9C2F66, 0xFF9FC4)
@@ -73,6 +78,8 @@ public enum Tint: String, CaseIterable, Codable, Sendable, Identifiable {
     public var voxel: (front: Color, top: Color, side: Color) {
         let hex: (UInt32, UInt32, UInt32) = switch self {
         case .tangerine: (0xF58A35, 0xFFC089, 0xB8520F)
+        case .amber: (0xE8A817, 0xFFE082, 0x9E6B00)
+        case .coral: (0xEA5B4A, 0xFFA397, 0xA62D21)
         case .ocean: (0x3B8EF0, 0x9CCBFF, 0x1A56A8)
         case .iris: (0x7F6AF0, 0xC2B7FF, 0x4A37A8)
         case .rose: (0xF0588C, 0xFFB0CB, 0x9C2F66)
@@ -83,10 +90,10 @@ public enum Tint: String, CaseIterable, Codable, Sendable, Identifiable {
     }
 
     /// The home-screen icon in this tint, as named in the asset catalog. Nil is the primary icon,
-    /// tangerine; mint has no icon of its own and keeps the primary.
+    /// tangerine; colors without their own icon keep the primary.
     public var appIconName: String? {
         switch self {
-        case .tangerine, .mint: nil
+        case .tangerine, .amber, .coral, .mint: nil
         case .ocean, .iris, .rose, .graphite: "AppIcon-\(name)"
         }
     }

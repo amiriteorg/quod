@@ -185,11 +185,8 @@ final class QuodUITests: XCTestCase {
 
         app.buttons["Edit profile"].tap()
         XCTAssertTrue(app.navigationBars["Edit profile"].waitForExistence(timeout: 5))
-        // The second Spark is in the showcase picker (the first is the avatar picker). Once picked
-        // it carries its place number, so match on the start of the label.
-        let sparks = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Spark sticker'"))
-        XCTAssertTrue(waitUntil { sparks.count == 2 }, "Expected the avatar and showcase pickers")
-        let showcaseSpark = sparks.element(boundBy: 1)
+        let showcaseSpark = app.buttons["showcase.spark"]
+        scrollTo(showcaseSpark, in: app)
         showcaseSpark.tap()
         XCTAssertTrue(waitUntil { showcaseSpark.isSelected })
         app.buttons["Save"].tap()
@@ -266,7 +263,8 @@ final class QuodUITests: XCTestCase {
 
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
         var swipes = 0
-        while !(element.exists && element.isHittable) && swipes < 8 {
+        let safeBottom = app.frame.maxY - 80
+        while !(element.exists && element.isHittable && element.frame.midY < safeBottom) && swipes < 8 {
             app.swipeUp()
             swipes += 1
         }

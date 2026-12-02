@@ -24,17 +24,26 @@ export type Route = {
   auth: boolean
   /** Counts against the per-IP auth limit. */
   authLimited: boolean
+  /** Overrides the default 16 KB body cap for binary uploads. */
+  maxBodyBytes?: number
   run(ctx: Ctx): Result
 }
 
-type RouteOptions = { authLimited?: boolean }
+type RouteOptions = { authLimited?: boolean; maxBodyBytes?: number }
 
 function split(path: string): string[] {
   return path.split('/').slice(1)
 }
 
 export function publicRoute(method: Method, path: string, handler: (ctx: Ctx) => Result, options: RouteOptions = {}): Route {
-  return { method, segments: split(path), auth: false, authLimited: options.authLimited ?? false, run: handler }
+  return {
+    method,
+    segments: split(path),
+    auth: false,
+    authLimited: options.authLimited ?? false,
+    maxBodyBytes: options.maxBodyBytes,
+    run: handler,
+  }
 }
 
 export function userRoute(method: Method, path: string, handler: (ctx: UserCtx) => Result, options: RouteOptions = {}): Route {
@@ -43,6 +52,7 @@ export function userRoute(method: Method, path: string, handler: (ctx: UserCtx) 
     segments: split(path),
     auth: true,
     authLimited: options.authLimited ?? false,
+    maxBodyBytes: options.maxBodyBytes,
     run(ctx) {
       const { session } = ctx
       if (!session) throw new HttpError('unauthorized')

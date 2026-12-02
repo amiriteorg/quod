@@ -12,6 +12,7 @@ public final class Account {
 
     public private(set) var profile: RemoteProfile?
     public private(set) var blocked: Set<String> = []
+    public private(set) var incomingRequests = 0
     public var isSignedIn: Bool { profile != nil }
     public var username: String? { profile?.username }
 
@@ -42,9 +43,11 @@ public final class Account {
             let me: MeResponse = try await api.send("GET", "me")
             setProfile(me.profile)
             blocked = Set(me.blocked)
+            if let incoming = me.incomingRequests { incomingRequests = incoming }
         } catch let error as APIError where error.code == "unauthorized" {
             tokens.write(nil)
             setProfile(nil)
+            incomingRequests = 0
         } catch {
             // Offline: keep the cached profile.
         }
@@ -71,6 +74,7 @@ public final class Account {
         tokens.write(nil)
         setProfile(nil)
         blocked = []
+        incomingRequests = 0
     }
 
     public func changePassword(current: String, new: String) async throws {
@@ -83,16 +87,47 @@ public final class Account {
         tokens.write(nil)
         setProfile(nil)
         blocked = []
+        incomingRequests = 0
     }
 
     // MARK: Profile
 
     public func updateLook(_ look: ProfileLook) async throws {
         guard isSignedIn else { return }
-        let patch = ProfilePatch(avatar: .init(sticker: look.avatarSticker, color: look.avatarColor.rawValue),
-                                 title: look.title, showcase: look.showcase, tint: look.avatarColor.rawValue)
+        let patch = ProfilePatch(
+            avatar: .init(sticker: look.avatarSticker, color: look.avatarColor.rawValue, frame: look.avatarFrame.rawValue),
+            title: look.title,
+            showcase: look.showcase,
+            tint: look.avatarColor.rawValue,
+            banner: look.banner.rawValue,
+            bio: ProfileLook.cleanBio(look.bio)
+        )
         let response: ProfileResponse = try await api.send("PATCH", "me/profile", body: patch)
         setProfile(response.profile)
+    }
+
+    /// Upload a compressed avatar photo (JPEG/PNG/WebP up to 256 KB) and return the updated profile.
+    @discardableResult
+    public func uploadAvatar(_ data: Data, contentType: String = "image/jpeg") async throws -> RemoteProfile {
+        let response: ProfileResponse = try await api.sendBinary("PUT", "me/avatar", data: data, contentType: contentType)
+        setProfile(response.profile)
+        return response.profile
+    }
+
+    /// Remove the uploaded avatar photo, returning to a sticker avatar.
+    @discardableResult
+    public func deleteAvatar() async throws -> RemoteProfile {
+        let response: ProfileResponse = try await api.send("DELETE", "me/avatar")
+        setProfile(response.profile)
+        return response.profile
+    }
+
+    /// Public cacheable URL for a player's uploaded avatar photo, or nil when they use a sticker.
+    public func avatarURL(username: String, version: String?) -> URL? {
+        guard let version, !version.isEmpty else { return nil }
+        let root = api.base.absoluteString.hasSuffix("/") ? String(api.base.absoluteString.dropLast()) : api.base.absoluteString
+        let v = version.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? version
+        return URL(string: "\(root)/users/\(username.pathSegment)/avatar?v=\(v)")
     }
 
     public func pushStats(_ stats: RemoteProfile.Stats) async {
@@ -117,14 +152,17 @@ public final class Account {
     }
 
     public func search(_ prefix: String) async throws -> [RemoteProfile] {
-        let q = prefix.lowercased().addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        let trimmed = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        let q = trimmed.lowercased().addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         guard !q.isEmpty else { return [] }
         let response: UsersResponse = try await api.send("GET", "users?q=\(q)")
         return response.users
     }
 
     public func friends() async throws -> FriendsList {
-        try await api.send("GET", "friends")
+        let list: FriendsList = try await api.send("GET", "friends")
+        incomingRequests = list.incoming.count
+        return list
     }
 
     @discardableResult

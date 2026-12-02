@@ -8,8 +8,12 @@ import SwiftUI
 struct MeView: View {
     @Environment(\.theme) private var theme
     @State private var selectedTrophy: Trophy?
+    @State private var selectedAccomplishment: Accomplishment?
+    @State private var selectedSticker: Sticker?
     @State private var editing = false
     @State private var signingIn = false
+    @State private var showBlocked = false
+    @State private var confirmSignOut = false
     @State private var accountAction: AccountAction?
     private let store: SudokuStore = .shared
     private let account: Account = .shared
@@ -26,8 +30,12 @@ struct MeView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     ProfileHeader(look: profile.look,
                                   name: account.username ?? "Guest",
+                                  username: account.username,
+                                  localAvatarData: profile.localAvatarData,
                                   subtitle: account.isSignedIn ? nil : "Sign in to keep a name and play with friends",
-                                  onEdit: { editing = true })
+                                  copyableHandle: account.username,
+                                  onEdit: { editing = true },
+                                  onSelectSticker: { selectedSticker = $0 })
                         .padding(.top, 8)
                     accomplishments
                     stickers
@@ -41,6 +49,11 @@ struct MeView: View {
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
             }
+            .refreshable {
+                guard account.isSignedIn else { return }
+                await account.refresh()
+                await account.pushStats(store.remoteStats)
+            }
             .scrollIndicators(.hidden)
             .background(ThemedBackground())
             .navigationTitle("Me")
@@ -48,10 +61,22 @@ struct MeView: View {
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $editing) { ProfileEditor(profile: profile, account: account) }
             .sheet(isPresented: $signingIn) { SignInView(account: account, profile: profile, stats: store.remoteStats) }
+            .sheet(isPresented: $showBlocked) { BlockedAccountsSheet(account: account) }
             .sheet(item: $accountAction) { action in
                 AccountActionSheet(action: action, account: account)
             }
-            .navigationDestination(for: String.self) { _ in StickerBookView(profile: profile) }
+            .sheet(item: $selectedAccomplishment) { item in
+                AccomplishmentDetailSheet(accomplishment: item, value: Accomplishments.value(item, in: store.summary))
+            }
+            .sheet(item: $selectedSticker) { sticker in
+                StickerDetailSheet(sticker: sticker, profile: profile, account: account, allowEquip: true)
+            }
+            .confirmationDialog("Sign out of \(account.username ?? "Quod")?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                Button("Sign out", role: .destructive) { Task { await account.logout() } }
+            } message: {
+                Text("Your local puzzles, stats and stickers stay on this phone.")
+            }
+            .navigationDestination(for: String.self) { _ in StickerBookView(profile: profile, account: account) }
         }
     }
 
@@ -70,7 +95,12 @@ struct MeView: View {
             }
             VStack(spacing: 4) {
                 ForEach(Accomplishments.all) { a in
-                    AccomplishmentRow(accomplishment: a, value: Accomplishments.value(a, in: summary))
+                    AccomplishmentRow(accomplishment: a, value: Accomplishments.value(a, in: summary)) {
+                        selectedAccomplishment = a
+                    }
+                    if a.id != Accomplishments.all.last?.id {
+                        Rectangle().fill(theme.palette.hairline).frame(height: 0.5).padding(.leading, 58)
+                    }
                 }
             }
             .card(padding: 14)
@@ -93,10 +123,13 @@ struct MeView: View {
                     .foregroundStyle(theme.palette.accent)
                 }
             }
-            NavigationLink(value: "stickers") {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 16) {
-                        ForEach(profile.unlockedStickers.sorted { (profile.stickers[$0.id] ?? .distantPast) > (profile.stickers[$1.id] ?? .distantPast) }) { sticker in
+            ScrollView(.horizontal) {
+                HStack(spacing: 16) {
+                    ForEach(profile.unlockedStickers.sorted { (profile.stickers[$0.id] ?? .distantPast) > (profile.stickers[$1.id] ?? .distantPast) }) { sticker in
+                        Button {
+                            Haptics.shared.play(.tick)
+                            selectedSticker = sticker
+                        } label: {
                             StickerView(sticker, size: 58)
                                 .overlay(alignment: .topTrailing) {
                                     if profile.unseen.contains(sticker.id) {
@@ -104,13 +137,13 @@ struct MeView: View {
                                     }
                                 }
                         }
+                        .buttonStyle(.press(scale: 0.94, haptic: nil))
                     }
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, 4)
                 }
-                .scrollIndicators(.hidden)
+                .padding(.vertical, 10)
+                .padding(.horizontal, 4)
             }
-            .buttonStyle(.plain)
+            .scrollIndicators(.hidden)
         }
     }
 
@@ -124,9 +157,13 @@ struct MeView: View {
                     row("Signed in as \(account.username ?? "")", symbol: "person.crop.circle", tint: theme.palette.ink) {}
                         .disabled(true)
                     divider
+                    if !account.blocked.isEmpty {
+                        row("Blocked accounts (\(account.blocked.count))", symbol: "hand.raised") { showBlocked = true }
+                        divider
+                    }
                     row("Change password", symbol: "key") { accountAction = .password }
                     divider
-                    row("Sign out", symbol: "rectangle.portrait.and.arrow.right") { Task { await account.logout() } }
+                    row("Sign out", symbol: "rectangle.portrait.and.arrow.right") { confirmSignOut = true }
                     divider
                     row("Delete account", symbol: "trash", tint: theme.palette.error) { accountAction = .delete }
                 } else {

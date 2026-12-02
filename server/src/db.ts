@@ -84,6 +84,14 @@ const MIGRATIONS: readonly string[] = [
   CREATE INDEX reports_reporter ON reports(reporter_id);
   CREATE INDEX reports_reported ON reports(reported_id);
   `,
+  `
+  ALTER TABLE users ADD COLUMN avatar_image BLOB;
+  ALTER TABLE users ADD COLUMN avatar_image_type TEXT;
+  ALTER TABLE users ADD COLUMN avatar_version TEXT;
+  ALTER TABLE users ADD COLUMN avatar_frame TEXT NOT NULL DEFAULT 'none';
+  ALTER TABLE users ADD COLUMN banner TEXT NOT NULL DEFAULT 'wash';
+  ALTER TABLE users ADD COLUMN bio TEXT;
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

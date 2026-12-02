@@ -1,5 +1,8 @@
 import Observation
 import SwiftUI
+#if os(iOS) && canImport(WidgetKit)
+import WidgetKit
+#endif
 
 /// App-wide preferences shared by every game: look and feel.
 @MainActor
@@ -9,13 +12,19 @@ public final class QuodSettings {
 
     @ObservationIgnored private let defaults: UserDefaults
 
-    public var style: BoardStyle { didSet { defaults.set(style.rawValue, forKey: Keys.style) } }
+    public var style: BoardStyle {
+        didSet {
+            defaults.set(style.rawValue, forKey: Keys.style)
+            syncWidgetLook()
+        }
+    }
     public var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: Keys.appearance) } }
     /// The accent. The home-screen icon follows it, so the whole app changes color as one.
     public var tint: Tint {
         didSet {
             defaults.set(tint.rawValue, forKey: Keys.tint)
             AppIcon.match(tint)
+            syncWidgetLook()
         }
     }
     public var haptics: Bool {
@@ -52,6 +61,16 @@ public final class QuodSettings {
         case .light: .light
         case .dark, .night: .dark
         }
+    }
+
+    private func syncWidgetLook() {
+        guard var snap = WidgetSnapshot.load() else { return }
+        snap.tint = tint
+        snap.style = style
+        WidgetSnapshot.save(snap)
+        #if os(iOS) && canImport(WidgetKit)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
     }
 
     private enum Keys {

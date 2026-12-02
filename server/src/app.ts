@@ -61,8 +61,8 @@ export function createApp(options: AppOptions): FetchHandler {
       if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { Allow: allow } })
       throw new HttpError('method_not_allowed', undefined, { Allow: allow })
     }
-    assertDeclaredSize(req)
     const { route, params } = match
+    assertDeclaredSize(req, route.maxBodyBytes)
     const ip = clientIp(req, server, trustProxy)
     if (route.authLimited) spend(deps.limits.authByIp, ip)
     const session = route.auth ? deps.sessions.authenticate(req.headers.get('authorization')) : null

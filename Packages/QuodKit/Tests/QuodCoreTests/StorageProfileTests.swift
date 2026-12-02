@@ -143,4 +143,28 @@ private struct Sample: Codable, Equatable {
         #expect(second.unseen == ["solver", "owl"])
         #expect(second.stickers["solver"] == first.stickers["solver"])
     }
+
+    @Test func frameBannerBioAndLocalAvatarPersist() {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ProfileStore(root: root)
+        store.update {
+            $0.avatarColor = .amber
+            $0.avatarFrame = .holo
+            $0.banner = .aurora
+            $0.bio = "  No hints,\n  ever.  "
+        }
+        let sample = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        store.saveLocalAvatar(sample)
+
+        let reloaded = ProfileStore(root: root)
+        #expect(reloaded.look.avatarColor == .amber)
+        #expect(reloaded.look.avatarFrame == .holo)
+        #expect(reloaded.look.banner == .aurora)
+        #expect(reloaded.look.bio == "No hints,   ever.")
+        #expect(reloaded.localAvatarData == sample)
+
+        reloaded.saveLocalAvatar(nil)
+        #expect(ProfileStore(root: root).localAvatarData == nil)
+    }
 }

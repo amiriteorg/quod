@@ -1,7 +1,16 @@
 #if os(iOS)
 import QuodCore
 import QuodOnline
+import SudokuEngine
 import SwiftUI
+
+/// Deep-link target from Home/Lock Screen widgets (e.g. `quod://daily/medium`, `quod://streak`).
+@MainActor
+@Observable
+public final class DeepLinkRouter {
+    public static let shared = DeepLinkRouter()
+    public var pendingDaily: Difficulty?
+}
 
 /// Sudoku as a Quod game.
 public struct SudokuModule: QuodGame {
@@ -15,10 +24,12 @@ public struct SudokuModule: QuodGame {
     public func makeRootView() -> AnyView { AnyView(SudokuRootView()) }
 }
 
-/// Today, Archive and Progress.
+/// Today, Archive, Friends and Me.
 public struct SudokuRootView: View {
     @Environment(\.theme) private var theme
     @State private var tab = 0
+    private let account: Account = .shared
+    private let store: SudokuStore = .shared
 
     public init() {}
 
@@ -32,6 +43,7 @@ public struct SudokuRootView: View {
                 .tag(1)
             SocialView()
                 .tabItem { Label("Friends", systemImage: "person.2") }
+                .badge(account.incomingRequests)
                 .tag(2)
             MeView()
                 .tabItem { Label("Me", systemImage: "person.crop.circle") }
@@ -39,8 +51,35 @@ public struct SudokuRootView: View {
                 .tag(3)
         }
         .onChange(of: tab) { Haptics.shared.play(.tick) }
-        .onAppear { DigitFace.register() }
-        .task { await Account.shared.refresh() }
+        .onAppear {
+            DigitFace.register()
+            store.publishWidgetSnapshot()
+        }
+        .onOpenURL { url in
+            guard url.scheme == "quod" else { return }
+            switch url.host {
+            case "daily":
+                tab = 0
+                if let diff = Difficulty(rawValue: url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))) {
+                    DeepLinkRouter.shared.pendingDaily = diff
+                }
+            case "streak":
+                tab = 3
+            case "friends", "leaderboard":
+                tab = 2
+            default:
+                tab = 0
+            }
+        }
+        .task {
+            await account.refresh()
+            if account.isSignedIn {
+                await account.pushStats(store.remoteStats)
+                if let remote = account.profile {
+                    store.profile.update { $0.avatarImageVersion = remote.avatar.imageVersion }
+                }
+            }
+        }
     }
 }
 #endif

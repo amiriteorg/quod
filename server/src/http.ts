@@ -1,12 +1,14 @@
 /** Error codes, their HTTP statuses, JSON responses and bounded body reading. */
 
 export const MAX_BODY_BYTES = 16 * 1024
+export const MAX_AVATAR_BYTES = 256 * 1024
 
 const ERRORS = {
   bad_request: [400, 'The request is malformed.'],
   invalid_username: [400, 'Usernames are 3 to 20 characters: letters, digits, _ and . (not at either end).'],
   weak_password: [400, 'Passwords are 8 to 128 characters.'],
-  invalid_profile: [400, 'Ids are 1 to 32 characters of a-z, 0-9 and -, with at most 3 showcase stickers.'],
+  invalid_profile: [400, 'Ids are 1 to 32 characters of a-z, 0-9 and -, with at most 3 showcase stickers and an 80-character bio.'],
+  invalid_image: [400, 'Avatars must be a JPEG, PNG or WebP image up to 256 KB.'],
   self: [400, 'You cannot do that to yourself.'],
   invalid_solution: [400, 'That grid does not solve the puzzle.'],
   implausible_time: [400, 'That time is not plausible.'],
@@ -57,12 +59,12 @@ export function errorResponse(error: HttpError): Response {
 }
 
 /** Reject early when the declared length is already over the limit. */
-export function assertDeclaredSize(req: Request): void {
+export function assertDeclaredSize(req: Request, maxBytes: number = MAX_BODY_BYTES): void {
   const declared = req.headers.get('content-length')
-  if (declared !== null && Number(declared) > MAX_BODY_BYTES) throw new HttpError('payload_too_large')
+  if (declared !== null && Number(declared) > maxBytes) throw new HttpError('payload_too_large')
 }
 
-async function readCapped(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+async function readCapped(body: ReadableStream<Uint8Array>, maxBytes: number = MAX_BODY_BYTES): Promise<Uint8Array> {
   const reader = body.getReader()
   const chunks: Uint8Array[] = []
   let size = 0
@@ -70,7 +72,7 @@ async function readCapped(body: ReadableStream<Uint8Array>): Promise<Uint8Array>
     const { done, value } = await reader.read()
     if (done) break
     size += value.byteLength
-    if (size > MAX_BODY_BYTES) {
+    if (size > maxBytes) {
       await reader.cancel()
       throw new HttpError('payload_too_large')
     }
@@ -83,6 +85,13 @@ async function readCapped(body: ReadableStream<Uint8Array>): Promise<Uint8Array>
     offset += chunk.byteLength
   }
   return out
+}
+
+/** Read raw binary request bytes, enforcing `maxBytes` even without Content-Length. */
+export async function readBinary(req: Request, maxBytes: number): Promise<Uint8Array> {
+  assertDeclaredSize(req, maxBytes)
+  if (!req.body) throw new HttpError('bad_request', 'A request body is required.')
+  return readCapped(req.body, maxBytes)
 }
 
 /** Read the body as a JSON object, enforcing the size cap even without a Content-Length. */

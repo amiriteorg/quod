@@ -1,10 +1,11 @@
-/** GET /me, PATCH /me/profile, PUT /me/stats, DELETE /me */
+/** GET /me, PATCH /me/profile, PUT /me/avatar, DELETE /me/avatar, PUT /me/stats, DELETE /me */
 
+import { randomBytes } from 'node:crypto'
 import type { Deps } from '../deps.ts'
-import { empty, HttpError, json, readObject } from '../http.ts'
+import { empty, HttpError, json, MAX_AVATAR_BYTES, readBinary, readObject } from '../http.ts'
 import { toProfile } from '../profiles.ts'
 import { userRoute, type Route, type UserCtx } from '../router.ts'
-import { parseProfilePatch, parseStats } from '../validation.ts'
+import { detectImageType, parseProfilePatch, parseStats } from '../validation.ts'
 import { accountOf, confirmPassword, viewerRow } from './common.ts'
 
 function getMe(deps: Deps, ctx: UserCtx): Response {
@@ -15,7 +16,9 @@ function getMe(deps: Deps, ctx: UserCtx): Response {
     )
     .all(row.id)
     .map((entry) => entry.username)
-  return json(200, { profile: toProfile(row), blocked })
+  const incomingRequests =
+    deps.db.query<{ count: number }, [number]>('SELECT COUNT(*) AS count FROM friend_requests WHERE to_id = ?').get(row.id)?.count ?? 0
+  return json(200, { profile: toProfile(row), blocked, incomingRequests })
 }
 
 async function patchProfile(deps: Deps, ctx: UserCtx): Promise<Response> {
@@ -23,19 +26,42 @@ async function patchProfile(deps: Deps, ctx: UserCtx): Promise<Response> {
   if (!patch) throw new HttpError('invalid_profile')
   const current = toProfile(viewerRow(deps, ctx))
   const avatar = patch.avatar ?? current.avatar
+  const frame = patch.avatar?.frame ?? current.avatar.frame ?? 'none'
   deps.db
     .query(
-      `UPDATE users SET avatar_sticker = $sticker, avatar_color = $color, title = $title, showcase = $showcase, tint = $tint
+      `UPDATE users SET avatar_sticker = $sticker, avatar_color = $color, avatar_frame = $frame,
+                        title = $title, showcase = $showcase, tint = $tint, banner = $banner, bio = $bio
        WHERE id = $id`,
     )
     .run({
       sticker: avatar.sticker,
       color: avatar.color,
+      frame,
       title: patch.title === undefined ? current.title : patch.title,
       showcase: JSON.stringify(patch.showcase ?? current.showcase),
       tint: patch.tint ?? current.tint,
+      banner: patch.banner ?? current.banner,
+      bio: patch.bio === undefined ? current.bio : patch.bio,
       id: ctx.session.userId,
     })
+  return json(200, { profile: toProfile(viewerRow(deps, ctx)) })
+}
+
+async function putAvatar(deps: Deps, ctx: UserCtx): Promise<Response> {
+  const bytes = await readBinary(ctx.req, MAX_AVATAR_BYTES)
+  const type = detectImageType(bytes)
+  if (!type) throw new HttpError('invalid_image')
+  const version = randomBytes(6).toString('base64url')
+  deps.db
+    .query('UPDATE users SET avatar_image = ?, avatar_image_type = ?, avatar_version = ? WHERE id = ?')
+    .run(bytes, type, version, ctx.session.userId)
+  return json(200, { profile: toProfile(viewerRow(deps, ctx)) })
+}
+
+function deleteAvatar(deps: Deps, ctx: UserCtx): Response {
+  deps.db
+    .query('UPDATE users SET avatar_image = NULL, avatar_image_type = NULL, avatar_version = NULL WHERE id = ?')
+    .run(ctx.session.userId)
   return json(200, { profile: toProfile(viewerRow(deps, ctx)) })
 }
 
@@ -61,6 +87,8 @@ export function meRoutes(deps: Deps): Route[] {
   return [
     userRoute('GET', '/v1/me', (ctx) => getMe(deps, ctx)),
     userRoute('PATCH', '/v1/me/profile', (ctx) => patchProfile(deps, ctx)),
+    userRoute('PUT', '/v1/me/avatar', (ctx) => putAvatar(deps, ctx), { maxBodyBytes: MAX_AVATAR_BYTES }),
+    userRoute('DELETE', '/v1/me/avatar', (ctx) => deleteAvatar(deps, ctx)),
     userRoute('PUT', '/v1/me/stats', (ctx) => putStats(deps, ctx)),
     userRoute('DELETE', '/v1/me', (ctx) => deleteMe(deps, ctx)),
   ]

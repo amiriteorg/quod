@@ -35,11 +35,29 @@
     <h1>Logic puzzles, made properly.<svg class="qed" viewBox="0 0 13.15 13.15" aria-hidden="true" focusable="false"><path class="tail-t" d="M0 3.15h10l3.15 -3.15h-10z"/><path class="tail-r" d="M10 3.15l3.15 -3.15v10l-3.15 3.15z"/><path class="tail-f" d="M0 3.15h10v10h-10z"/></svg></h1>
     <p>Daily puzzles for iPhone, graded by the reasoning they take rather than the clues they leave out. Sudoku first. More on the way.</p>
     <p class="facts">Free, with no ads and no tracking. Coming to the App Store.</p>
+
+    <section class="lb" id="live-board" aria-labelledby="lb-heading">
+      <div class="lb-head">
+        <h2 id="lb-heading"><span class="lb-dot" aria-hidden="true"></span>Live leaderboard</h2>
+        <button class="lb-refresh" type="button">Refresh</button>
+      </div>
+      <div class="lb-tabs" role="tablist" aria-label="Leaderboard view">
+        <button type="button" role="tab" data-board="players" aria-selected="true" class="is-active">Players</button>
+        <button type="button" role="tab" data-board="easy" aria-selected="false">Easy</button>
+        <button type="button" role="tab" data-board="medium" aria-selected="false">Medium</button>
+        <button type="button" role="tab" data-board="hard" aria-selected="false">Hard</button>
+      </div>
+      <ol class="lb-list" aria-live="polite">
+        <li class="lb-empty">Loading…</li>
+      </ol>
+      <p class="lb-meta"></p>
+    </section>
   </main>
   <footer class="foot">
     <a href="mailto:hello@quod.app">hello@quod.app</a>
     <nav aria-label="Site"><a href="/privacy/">Privacy</a><a href="/support/">Support</a></nav>
   </footer>
 </div>
+<script src="/assets/js/leaderboard.js" defer></script>
 </body>
 </html>

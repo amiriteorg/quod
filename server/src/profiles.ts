@@ -9,6 +9,8 @@ export type Profile = {
   title: string | null
   showcase: string[]
   tint: string
+  banner: string
+  bio: string | null
   stats: Stats
   joined: string
 }
@@ -21,20 +23,26 @@ export type UserRow = {
   joined: string
   avatar_sticker: string
   avatar_color: string
+  avatar_frame: string
+  avatar_version: string | null
   title: string | null
   showcase: string
   tint: string
+  banner: string
+  bio: string | null
   stats: string
 }
 
 /** Select list matching `UserRow` for a `users` table aliased as `u`. */
 export const USER_COLUMNS =
-  'u.id, u.username, u.joined, u.avatar_sticker, u.avatar_color, u.title, u.showcase, u.tint, u.stats'
+  'u.id, u.username, u.joined, u.avatar_sticker, u.avatar_color, u.avatar_frame, u.avatar_version, u.title, u.showcase, u.tint, u.banner, u.bio, u.stats'
 
 /** What a new account looks like until the player customises it. */
 export const DEFAULT_LOOK = {
-  avatar: { sticker: 'pencil', color: 'tangerine' },
+  avatar: { sticker: 'pencil', color: 'tangerine', frame: 'none', imageVersion: null as string | null },
   tint: 'tangerine',
+  banner: 'wash',
+  bio: null as string | null,
   showcase: [] as string[],
   stats: EMPTY_STATS,
 }
@@ -42,11 +50,18 @@ export const DEFAULT_LOOK = {
 export function toProfile(row: UserRow): Profile {
   return {
     username: row.username,
-    avatar: { sticker: row.avatar_sticker, color: row.avatar_color },
+    avatar: {
+      sticker: row.avatar_sticker,
+      color: row.avatar_color,
+      frame: row.avatar_frame,
+      imageVersion: row.avatar_version,
+    },
     title: row.title,
     // Both columns are only ever written from validated values (see validation.ts).
     showcase: JSON.parse(row.showcase) as string[],
     tint: row.tint,
+    banner: row.banner,
+    bio: row.bio,
     stats: JSON.parse(row.stats) as Stats,
     joined: row.joined,
   }

@@ -34,7 +34,8 @@ describe('leaderboards', () => {
     expect(reply.body.entries[0]).toEqual({
       rank: 1,
       username: 'eve',
-      avatar: { sticker: 'pencil', color: 'tangerine' },
+      avatar: { sticker: 'pencil', color: 'tangerine', frame: 'none', imageVersion: null },
+      title: null,
       tint: 'tangerine',
       seconds: 250,
       mistakes: 5,
@@ -128,5 +129,27 @@ describe('leaderboards', () => {
     const reply = await h.call('GET', `${BOARD}?limit=1000`, { token: tokens[0] })
     expect(reply.body.entries).toHaveLength(100)
     expect(reply.body.total).toBe(101)
+  })
+
+  test('public leaderboard and players endpoints work without auth', async () => {
+    const h = setup()
+    const ada = await h.register('ada')
+    const bob = await h.register('bob')
+    await h.call('PUT', '/v1/me/stats', {
+      token: ada.token,
+      body: { solved: 12, streak: 4, longestStreak: 4, best: { easy: 80, medium: 190, hard: null }, trophies: 3, stickers: 5 },
+    })
+    await submit(h, bob.token, 180, 0)
+
+    const pubBoard = await h.call('GET', '/v1/public/leaderboards/today/medium')
+    expect(pubBoard.status).toBe(200)
+    expect(pubBoard.body.date).toBe(TODAY)
+    expect(pubBoard.body.total).toBe(1)
+    expect(usernames(pubBoard.body.entries)).toEqual(['bob'])
+
+    const pubPlayers = await h.call('GET', '/v1/public/players')
+    expect(pubPlayers.status).toBe(200)
+    expect(pubPlayers.body.total).toBe(2)
+    expect(pubPlayers.body.players.map((p: { username: string }) => p.username)).toEqual(['ada', 'bob'])
   })
 })

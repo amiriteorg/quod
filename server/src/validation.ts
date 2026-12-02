@@ -85,20 +85,28 @@ export function isPlainObject(input: unknown): input is Record<string, unknown> 
   return typeof input === 'object' && input !== null && !Array.isArray(input)
 }
 
-export type Avatar = { sticker: string; color: string }
+export type Avatar = {
+  sticker: string
+  color: string
+  frame?: string
+  imageVersion?: string | null
+}
 
 export type ProfilePatch = {
-  avatar?: Avatar
+  avatar?: { sticker: string; color: string; frame?: string }
   title?: string | null
   showcase?: string[]
   tint?: string
+  banner?: string
+  bio?: string | null
 }
 
-function parseAvatar(input: unknown): Avatar | null {
+function parseAvatar(input: unknown): { sticker: string; color: string; frame?: string } | null {
   if (!isPlainObject(input)) return null
-  const { sticker, color } = input
+  const { sticker, color, frame } = input
   if (!isCosmeticId(sticker) || !isCosmeticId(color)) return null
-  return { sticker, color }
+  if (frame !== undefined && !isCosmeticId(frame)) return null
+  return frame === undefined ? { sticker, color } : { sticker, color, frame }
 }
 
 function parseShowcase(input: unknown): string[] | null {
@@ -106,6 +114,48 @@ function parseShowcase(input: unknown): string[] | null {
   if (!input.every(isCosmeticId)) return null
   if (new Set(input).size !== input.length) return null
   return input.slice()
+}
+
+function parseBio(input: unknown): string | null | undefined {
+  if (input === null) return null
+  if (typeof input !== 'string') return undefined
+  const clean = input.replace(/[\r\n\t]+/g, ' ').trim()
+  if ([...clean].length > 80) return undefined
+  return clean.length === 0 ? null : clean
+}
+
+/** Detect a valid JPEG, PNG or WebP image by its magic bytes, never trusting Content-Type alone. */
+export function detectImageType(bytes: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+  if (bytes.byteLength < 12) return null
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png'
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp'
+  }
+  return null
 }
 
 /** Validate a PATCH /me/profile body. Unknown keys are ignored; any bad known key fails the patch. */
@@ -128,6 +178,15 @@ export function parseProfilePatch(body: Record<string, unknown>): ProfilePatch |
   if ('tint' in body) {
     if (!isCosmeticId(body.tint)) return null
     patch.tint = body.tint
+  }
+  if ('banner' in body) {
+    if (!isCosmeticId(body.banner)) return null
+    patch.banner = body.banner
+  }
+  if ('bio' in body) {
+    const bio = parseBio(body.bio)
+    if (bio === undefined) return null
+    patch.bio = bio
   }
   return patch
 }

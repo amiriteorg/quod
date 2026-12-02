@@ -15,6 +15,7 @@ export type LeaderboardEntry = {
   rank: number
   username: string
   avatar: Avatar
+  title: string | null
   tint: string
   seconds: number
   mistakes: number
@@ -27,6 +28,9 @@ type EntryRow = {
   username: string
   avatar_sticker: string
   avatar_color: string
+  avatar_frame: string
+  avatar_version: string | null
+  title: string | null
   tint: string
   seconds: number
   mistakes: number
@@ -47,7 +51,8 @@ function boardCte(scope: Scope): string {
   )`
 }
 
-const ENTRY_COLUMNS = 'u.username, u.avatar_sticker, u.avatar_color, u.tint, b.seconds, b.mistakes'
+const ENTRY_COLUMNS =
+  'u.username, u.avatar_sticker, u.avatar_color, u.avatar_frame, u.avatar_version, u.title, u.tint, b.seconds, b.mistakes'
 
 function params({ viewer, date, difficulty }: BoardQuery): BoardParams {
   return { viewer, date, difficulty }
@@ -57,7 +62,13 @@ function toEntry(row: EntryRow): LeaderboardEntry {
   return {
     rank: row.rank,
     username: row.username,
-    avatar: { sticker: row.avatar_sticker, color: row.avatar_color },
+    avatar: {
+      sticker: row.avatar_sticker,
+      color: row.avatar_color,
+      frame: row.avatar_frame,
+      imageVersion: row.avatar_version,
+    },
+    title: row.title,
     tint: row.tint,
     seconds: row.seconds,
     mistakes: row.mistakes,
@@ -75,6 +86,28 @@ export function boardEntries(db: Database, query: BoardQuery, limit: number): Le
 export function boardTotal(db: Database, query: BoardQuery): number {
   const sql = `${boardCte(query.scope)} SELECT COUNT(*) AS total FROM board`
   return db.query<{ total: number }, BoardParams>(sql).get(params(query))?.total ?? 0
+}
+
+export function publicBoardEntries(db: Database, date: string, difficulty: Difficulty, limit: number): LeaderboardEntry[] {
+  const sql = `WITH board AS (
+    SELECT s.user_id, s.seconds, s.mistakes, s.submitted_at
+    FROM scores s
+    WHERE s.date = $date AND s.difficulty = $difficulty AND s.ranked = 1
+  )
+  SELECT ROW_NUMBER() OVER (ORDER BY b.seconds, b.mistakes, b.submitted_at, b.user_id) AS rank, ${ENTRY_COLUMNS}
+  FROM board b JOIN users u ON u.id = b.user_id
+  ORDER BY rank LIMIT ${Math.trunc(limit)}`
+  return db.query<EntryRow, { date: string; difficulty: Difficulty }>(sql).all({ date, difficulty }).map(toEntry)
+}
+
+export function publicBoardTotal(db: Database, date: string, difficulty: Difficulty): number {
+  return (
+    db
+      .query<{ total: number }, { date: string; difficulty: Difficulty }>(
+        'SELECT COUNT(*) AS total FROM scores WHERE date = $date AND difficulty = $difficulty AND ranked = 1',
+      )
+      .get({ date, difficulty })?.total ?? 0
+  )
 }
 
 /** The viewer's own entry, wherever it falls on the board, or null without a ranked score. */

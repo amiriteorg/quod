@@ -58,6 +58,12 @@ struct TodayView: View {
                 preview[difficulty] = await PuzzleFactory.shared.puzzle(.daily(today), difficulty)
             }
         }
+        .onChange(of: DeepLinkRouter.shared.pendingDaily, initial: true) { _, target in
+            guard let target else { return }
+            DeepLinkRouter.shared.pendingDaily = nil
+            selected = target
+            router.open { await store.daily(store.currentDay, target) }
+        }
     }
 
     // MARK: Header

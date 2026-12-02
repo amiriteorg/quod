@@ -10,10 +10,12 @@ describe('register', () => {
     expect(reply.body.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(reply.body.profile).toEqual({
       username: 'ada',
-      avatar: { sticker: 'pencil', color: 'tangerine' },
+      avatar: { sticker: 'pencil', color: 'tangerine', frame: 'none', imageVersion: null },
       title: null,
       showcase: [],
       tint: 'tangerine',
+      banner: 'wash',
+      bio: null,
       stats: {
         solved: 0,
         streak: 0,
