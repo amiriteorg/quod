@@ -40,6 +40,7 @@ public struct CellSnapshot: Codable, Sendable, Equatable {
     public var index: Int
     public var value: Int
     public var notes: UInt16
+    public var autoHidden: UInt16?
 }
 
 public struct Move: Codable, Sendable {
@@ -56,6 +57,10 @@ public struct SavedGame: Codable, Sendable, Identifiable {
     /// Digits the player wrote (0 = empty). Givens are not copied here.
     public var values: [Int]
     public var notes: [UInt16]
+    /// Auto-note candidates explicitly removed by the player while Auto notes is on.
+    public var autoNotesHidden: [UInt16]?
+    /// Marks games using live overlay auto-notes (so older saves that wrote auto-notes into `notes` can clear cleanly).
+    public var autoNotesOverlay: Bool?
     public var elapsed: TimeInterval
     public var mistakes: Int
     public var hintsUsed: Int
@@ -74,6 +79,8 @@ public struct SavedGame: Codable, Sendable, Identifiable {
         solution = puzzle.solution
         values = Array(repeating: 0, count: 81)
         notes = Array(repeating: 0, count: 81)
+        autoNotesHidden = nil
+        autoNotesOverlay = true
         elapsed = 0
         mistakes = 0
         hintsUsed = 0
@@ -116,6 +123,20 @@ public struct SavedGame: Codable, Sendable, Identifiable {
             if d != 0 { used |= Board.bit(d) }
         }
         return Board.all & ~used
+    }
+
+    /// Auto-note candidates for a cell: shown only when 2 or more legal options remain.
+    public func autoCandidates(at index: Int) -> UInt16 {
+        let mask = candidates(at: index)
+        return mask.nonzeroBitCount >= 2 ? mask : 0
+    }
+
+    /// Notes actually shown in a cell: manual notes, plus live 2+-option auto notes when enabled.
+    public func displayedNotes(at index: Int) -> UInt16 {
+        guard digit(at: index) == 0 else { return 0 }
+        guard autoNotes else { return notes[index] }
+        let hidden = autoNotesHidden?[index] ?? 0
+        return (autoCandidates(at: index) & ~hidden) | notes[index]
     }
 
     /// How many times each digit appears, indexed 1...9.

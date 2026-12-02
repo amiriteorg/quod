@@ -75,12 +75,47 @@ final class Recorder {
         #expect(session.game.notes[peer] & Board.bit(digit) != 0)
     }
 
-    @Test func autoNotesFillCandidates() {
+    @Test func autoNotesToggleOnOffAndOnlyShowTwoOrMoreOptions() throws {
         let (session, _) = makeSession()
+        // Place one manual note first to verify toggling auto-notes preserves it.
+        let manualCell = try #require((0..<81).first { session.game.digit(at: $0) == 0 && session.game.candidates(at: $0).nonzeroBitCount == 1 })
+        let manualDigit = session.game.solution[manualCell]
+        session.mode = .pencil
+        session.select(manualCell)
+        session.enter(manualDigit)
+        #expect(session.game.displayedNotes(at: manualCell) == Board.bit(manualDigit))
+
+        // Turn Auto notes ON: cells with 2+ candidates show them; 1-option cells do not get auto notes.
         session.setAutoNotes(true)
+        var sawSingle = false
+        var sawMulti = false
         for index in 0..<81 where session.game.digit(at: index) == 0 {
-            #expect(session.game.notes[index] == session.game.candidates(at: index))
-            #expect(session.game.notes[index] & Board.bit(session.game.solution[index]) != 0)
+            let candidates = session.game.candidates(at: index)
+            if candidates.nonzeroBitCount >= 2 {
+                sawMulti = true
+                #expect(session.game.autoCandidates(at: index) == candidates)
+                #expect(session.game.displayedNotes(at: index) == (candidates | session.game.notes[index]))
+            } else {
+                sawSingle = true
+                #expect(session.game.autoCandidates(at: index) == 0)
+                #expect(session.game.displayedNotes(at: index) == session.game.notes[index])
+            }
+        }
+        #expect(sawSingle && sawMulti)
+
+        // Manually toggling off one auto candidate hides it, and undo brings it back.
+        let multiCell = try #require((0..<81).first { session.game.digit(at: $0) == 0 && session.game.candidates(at: $0).nonzeroBitCount >= 2 })
+        let cand = try #require(Board.digits(in: session.game.autoCandidates(at: multiCell)).first)
+        session.select(multiCell)
+        session.enter(cand)
+        #expect(session.game.displayedNotes(at: multiCell) & Board.bit(cand) == 0)
+        session.undo()
+        #expect(session.game.displayedNotes(at: multiCell) & Board.bit(cand) != 0)
+
+        // Turn Auto notes OFF: all auto notes vanish, manual note stays.
+        session.setAutoNotes(false)
+        for index in 0..<81 where session.game.digit(at: index) == 0 {
+            #expect(session.game.displayedNotes(at: index) == (index == manualCell ? Board.bit(manualDigit) : 0))
         }
     }
 

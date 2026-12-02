@@ -51,6 +51,10 @@ public final class GameSession {
     public private(set) var pulse = Pulse.none
     /// Bumped to shake a wrong digit.
     public private(set) var shake: (cell: Int, id: Int) = (-1, 0)
+    /// Per-cell monotonic triggers so only the affected cells run entry, pulse or shake animations.
+    public private(set) var cellEntry: [Int] = Array(repeating: 0, count: 81)
+    public private(set) var cellPulse: [Int] = Array(repeating: 0, count: 81)
+    public private(set) var cellShake: [Int] = Array(repeating: 0, count: 81)
     /// Bumped when the grid is full but not right (with mistake marks off).
     public private(set) var notQuite = 0
     public private(set) var hint: Hint?
@@ -168,7 +172,25 @@ public final class GameSession {
     private func toggleNote(_ digit: Int, at cell: Int) {
         guard game.digit(at: cell) == 0 else { feedback(.deny); return }
         remember([cell])
-        game.notes[cell] ^= Board.bit(digit)
+        let bit = Board.bit(digit)
+        if game.autoNotes {
+            let isAuto = game.autoCandidates(at: cell) & bit != 0
+            let isShown = game.displayedNotes(at: cell) & bit != 0
+            var hidden = game.autoNotesHidden ?? Array(repeating: 0, count: 81)
+            if isShown {
+                if isAuto { hidden[cell] |= bit }
+                game.notes[cell] &= ~bit
+            } else {
+                if isAuto {
+                    hidden[cell] &= ~bit
+                } else {
+                    game.notes[cell] |= bit
+                }
+            }
+            game.autoNotesHidden = hidden.contains { $0 != 0 } ? hidden : nil
+        } else {
+            game.notes[cell] ^= bit
+        }
         game.usedNotes = true
         feedback(.note)
         commit()
@@ -183,20 +205,27 @@ public final class GameSession {
         remember([cell] + touchedPeers)
         game.values[cell] = digit
         game.notes[cell] = 0
+        game.autoNotesHidden?[cell] = 0
         for peer in touchedPeers { game.notes[peer] &= ~bit }
 
         if wrong && !fromHint { game.mistakes += 1 }
 
+        let pulseBefore = pulse.id
         if game.isSolved {
             solve(lastCell: cell)
         } else if wrong && prefs.checkMistakes {
             shake = (cell, shake.id + 1)
+            cellShake[cell] += 1
             feedback(.mistake)
         } else if game.filledCount == 81 {
             notQuite += 1
             feedback(.mistake)
         } else {
             celebrate(after: cell, digit: digit)
+        }
+        // Pop the written digit unless a completion pulse is already animating this cell on the same frame.
+        if pulse.id == pulseBefore || pulse.delays[cell] == nil {
+            cellEntry[cell] += 1
         }
         commit()
     }
@@ -234,6 +263,9 @@ public final class GameSession {
 
     private func emitPulse(_ delays: [Int: Double], strength: Double) {
         pulse = Pulse(id: pulse.id + 1, delays: delays, strength: strength)
+        for index in delays.keys {
+            cellPulse[index] += 1
+        }
     }
 
     private func distance(_ a: Int, _ b: Int) -> Double {
@@ -247,9 +279,14 @@ public final class GameSession {
         if game.values[cell] != 0 {
             remember([cell])
             game.values[cell] = 0
-        } else if game.notes[cell] != 0 {
+        } else if game.displayedNotes(at: cell) != 0 {
             remember([cell])
             game.notes[cell] = 0
+            if game.autoNotes {
+                var hidden = game.autoNotesHidden ?? Array(repeating: 0, count: 81)
+                hidden[cell] |= game.autoCandidates(at: cell)
+                game.autoNotesHidden = hidden
+            }
         } else {
             feedback(.deny)
             return
@@ -263,6 +300,11 @@ public final class GameSession {
         for snap in move.cells {
             game.values[snap.index] = snap.value
             game.notes[snap.index] = snap.notes
+            if let autoHidden = snap.autoHidden {
+                var hidden = game.autoNotesHidden ?? Array(repeating: 0, count: 81)
+                hidden[snap.index] = autoHidden
+                game.autoNotesHidden = hidden.contains { $0 != 0 } ? hidden : nil
+            }
         }
         game.selected = move.cells.first?.index ?? game.selected
         hint = nil
@@ -272,15 +314,27 @@ public final class GameSession {
 
     public var canUndo: Bool { !game.history.isEmpty }
 
-    /// Fill every open cell with its candidates, and keep them tidy as digits go in.
+    /// Toggle live auto-notes on or off. When on, every open cell with 2+ options shows its candidates;
+    /// turning it off removes all auto-notes while keeping the player's own manual notes.
     public func setAutoNotes(_ on: Bool) {
-        guard canPlay else { return }
-        game.autoNotes = on
+        guard canPlay, game.autoNotes != on else { return }
         if on {
-            let open = (0..<81).filter { game.digit(at: $0) == 0 }
-            remember(open)
-            for index in open { game.notes[index] = game.candidates(at: index) }
+            game.autoNotes = true
+            game.autoNotesOverlay = true
+            game.autoNotesHidden = nil
             game.usedNotes = true
+        } else {
+            // Legacy saves (before overlay auto-notes) wrote auto-candidates directly into `notes`.
+            if game.autoNotesOverlay != true {
+                let open = (0..<81).filter { game.digit(at: $0) == 0 && game.notes[$0] != 0 }
+                if !open.isEmpty {
+                    remember(open)
+                    for index in open { game.notes[index] = 0 }
+                }
+                game.autoNotesOverlay = true
+            }
+            game.autoNotes = false
+            game.autoNotesHidden = nil
         }
         feedback(.toggle)
         commit()
@@ -367,7 +421,9 @@ public final class GameSession {
     // MARK: Plumbing
 
     private func remember(_ cells: [Int]) {
-        game.history.append(Move(cells: cells.map { CellSnapshot(index: $0, value: game.values[$0], notes: game.notes[$0]) }))
+        game.history.append(Move(cells: cells.map {
+            CellSnapshot(index: $0, value: game.values[$0], notes: game.notes[$0], autoHidden: game.autoNotesHidden?[$0] ?? 0)
+        }))
         if game.history.count > Self.historyCap { game.history.removeFirst(game.history.count - Self.historyCap) }
     }
 

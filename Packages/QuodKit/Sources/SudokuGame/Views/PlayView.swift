@@ -196,9 +196,11 @@ struct PlayView: View {
                 Text("Paused")
                     .font(theme.uiFont(17, weight: .semibold))
                     .foregroundStyle(theme.palette.ink)
-                Text(Clock.format(session.elapsed()))
-                    .font(theme.clockFont(15))
-                    .foregroundStyle(theme.palette.inkSoft)
+                if prefs.showTimer {
+                    Text(Clock.format(session.elapsed()))
+                        .font(theme.clockFont(15))
+                        .foregroundStyle(theme.palette.inkSoft)
+                }
             }
             .padding(28)
         }

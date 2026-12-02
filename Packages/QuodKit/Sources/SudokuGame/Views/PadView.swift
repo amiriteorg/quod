@@ -4,7 +4,7 @@ import SudokuEngine
 import SwiftUI
 
 /// Tools above, then two rows of keys like a phone keypad: 1–5, then 6–9 and erase.
-/// In pencil mode each number slides to its pencil-mark corner.
+/// Every numeral stays centered in its key; in pencil mode it steps down to note scale.
 struct PadView: View {
     @Environment(\.theme) private var theme
     let session: GameSession
@@ -39,7 +39,8 @@ struct PadView: View {
         func key(_ digit: Int) -> some View {
             NumberKey(
                 digit: digit,
-                remaining: max(0, 9 - counts[digit]),
+                placed: counts[digit],
+                countMode: prefs.keyCount,
                 isPencil: session.mode == .pencil,
                 isFinished: finished.contains(digit),
                 isFocus: session.focusDigit == digit
@@ -130,58 +131,83 @@ private struct EraseKey: View {
 private struct NumberKey: View {
     @Environment(\.theme) private var theme
     let digit: Int
-    let remaining: Int
+    let placed: Int
+    let countMode: KeyCount
     let isPencil: Bool
     let isFinished: Bool
     let isFocus: Bool
     let action: () -> Void
 
+    private var remaining: Int { max(0, 9 - placed) }
+
+    private var countText: String? {
+        guard !isPencil else { return nil }
+        switch countMode {
+        case .remaining: return remaining == 0 ? nil : "\(remaining)"
+        case .placed: return "\(placed)"
+        case .off: return nil
+        }
+    }
+
+    private var reservesCountSlot: Bool {
+        !isPencil && countMode != .off
+    }
+
+    private var accessibilityHintText: String {
+        if isPencil { return "Toggles a pencil mark" }
+        switch countMode {
+        case .remaining: return "\(remaining) left"
+        case .placed: return "\(placed) placed"
+        case .off: return ""
+        }
+    }
+
     var body: some View {
         Button(action: action) {
-            GeometryReader { proxy in
-                let w = proxy.size.width, h = proxy.size.height
-                ZStack {
-                    keyShape.fill(theme.palette.surface)
-                    keyShape.strokeBorder(isFocus ? theme.palette.accent : theme.palette.hairline,
-                                          lineWidth: isFocus ? 1.5 : (theme.isPixel ? 2 : 0.5))
-                    label(width: w, height: h)
-                }
+            ZStack {
+                keyShape.fill(theme.palette.surface)
+                keyShape.strokeBorder(isFocus ? theme.palette.accent : theme.palette.hairline,
+                                      lineWidth: isFocus ? 1.5 : (theme.isPixel ? 2 : 0.5))
+                label
             }
             .opacity(isFinished ? 0.28 : 1)
             .animation(.easeOut(duration: 0.25), value: isFinished)
         }
         .buttonStyle(.press(scale: 0.94, haptic: nil))
         .accessibilityLabel("\(digit)")
-        .accessibilityHint(isPencil ? "Toggles a pencil mark" : "\(remaining) left")
+        .accessibilityHint(accessibilityHintText)
     }
 
     private var keyShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: theme.isPixel ? 2 : 12, style: .continuous)
     }
 
-    /// In pencil mode the numeral shrinks into its corner, like the mark it will make.
-    @ViewBuilder
-    private func label(width: CGFloat, height: CGFloat) -> some View {
-        let col = CGFloat((digit - 1) % 3), row = CGFloat((digit - 1) / 3)
-        let pencilOffset = CGSize(width: (col - 1) * width * 0.28, height: (row - 1) * height * 0.26 - 2)
-        VStack(spacing: 2) {
+    /// Numerals stay centered in every key; in pencil mode they step down to note scale and soften.
+    private var label: some View {
+        ZStack {
             Group {
                 if theme.isPixel {
-                    PixelText("\(digit)", pixel: isPencil ? 1.5 : 3, color: theme.palette.ink)
+                    PixelText("\(digit)", pixel: isPencil ? 2 : 3, color: isPencil ? theme.palette.noteInk : theme.palette.ink)
                 } else {
                     Text("\(digit)")
                         .font(DigitFace.key(for: theme.style, size: 27))
-                        .foregroundStyle(theme.palette.ink)
-                        .scaleEffect(isPencil ? 0.52 : 1)
+                        .foregroundStyle(isPencil ? theme.palette.noteInk : theme.palette.ink)
+                        .scaleEffect(isPencil ? 0.68 : 1)
                 }
             }
-            .offset(isPencil ? pencilOffset : .zero)
-            Text(remaining == 0 ? " " : "\(remaining)")
-                .font(theme.clockFont(10, weight: .medium))
-                .foregroundStyle(theme.palette.inkFaint)
-                .opacity(isPencil ? 0 : 1)
+            .offset(y: reservesCountSlot ? -5 : 0)
+
+            VStack {
+                Spacer(minLength: 0)
+                Text(countText ?? " ")
+                    .font(theme.clockFont(10, weight: .medium))
+                    .foregroundStyle(theme.palette.inkFaint)
+                    .opacity(countText == nil ? 0 : 1)
+                    .padding(.bottom, 5)
+            }
         }
-        .animation(.spring(response: 0.34, dampingFraction: 0.72), value: isPencil)
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: isPencil)
+        .animation(.easeOut(duration: 0.2), value: countMode)
     }
 }
 

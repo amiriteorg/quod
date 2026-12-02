@@ -264,4 +264,54 @@ private struct Harness {
         h.session.setActive(true)
         #expect(h.session.isClockRunning)
     }
+
+    @Test func keyCountPreferenceDefaultsAndPersists() {
+        let suite = "keycount-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let prefs = SudokuPreferences(defaults: defaults)
+        #expect(prefs.keyCount == .remaining)
+        prefs.keyCount = .placed
+        #expect(SudokuPreferences(defaults: defaults).keyCount == .placed)
+        prefs.keyCount = .off
+        #expect(SudokuPreferences(defaults: defaults).keyCount == .off)
+    }
+
+    @Test func animationTriggersAreScopedPerCell() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let row = try #require(Board.rows.filter { $0.contains { h.game.givens[$0] == 0 } }
+            .min { $0.filter { h.game.givens[$0] == 0 }.count < $1.filter { h.game.givens[$0] == 0 }.count })
+        let gaps = row.filter { h.game.givens[$0] == 0 }
+        let first = try #require(gaps.first)
+        let other = try #require(h.openCells.first { !row.contains($0) })
+
+        // A wrong digit shakes only its own cell; another mistake does not reset the first.
+        h.write(h.wrongDigit(for: first), at: first)
+        #expect(h.session.cellShake[first] == 1)
+        #expect(h.session.cellEntry[first] == 1)
+        h.write(h.wrongDigit(for: other), at: other)
+        #expect(h.session.cellShake[first] == 1)
+        #expect(h.session.cellShake[other] == 1)
+
+        // Erase and undo do not pop the cell.
+        let entryBefore = h.session.cellEntry[other]
+        h.session.erase()
+        #expect(h.session.cellEntry[other] == entryBefore)
+        h.session.undo()
+        h.session.undo()
+        #expect(h.session.cellEntry[other] == entryBefore)
+
+        // Closing a row pulses only the pulsing cells and skips cellEntry on the closing cell.
+        for cell in gaps.dropLast() { h.write(h.game.solution[cell], at: cell) }
+        let last = try #require(gaps.last)
+        let lastEntryBefore = h.session.cellEntry[last]
+        let outsidePulseBefore = h.session.cellPulse[other]
+        h.write(h.game.solution[last], at: last)
+        #expect(h.session.cellPulse[last] > 0)
+        #expect(h.session.cellEntry[last] == lastEntryBefore, "Completion pulse owns scale on the closing cell")
+        if !h.session.pulse.delays.keys.contains(other) {
+            #expect(h.session.cellPulse[other] == outsidePulseBefore)
+        }
+    }
 }

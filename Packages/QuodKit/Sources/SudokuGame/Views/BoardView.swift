@@ -52,8 +52,8 @@ struct BoardView: View {
         return CellGrid { index in
             CellBackground(
                 fill: background(index, game: game, selected: selected, focus: focus),
-                pulseID: session.pulse.id,
-                pulseDelay: session.pulse.delays[index],
+                pulseTrigger: session.cellPulse[index],
+                pulseDelay: session.pulse.delays[index] ?? 0,
                 pulseStrength: session.pulse.strength,
                 reduceMotion: reduceMotion)
                 .frame(width: cell, height: cell)
@@ -109,15 +109,16 @@ struct BoardView: View {
             CellContent(
                 index: index,
                 digit: game.digit(at: index),
-                notes: game.notes[index],
+                notes: game.displayedNotes(at: index),
                 isGiven: game.isGiven(index),
                 isSelected: index == selected,
                 isWrong: prefs.checkMistakes && game.isWrong(index),
                 focusDigit: focus,
                 size: cell,
-                pulseID: session.pulse.id,
-                pulseDelay: session.pulse.delays[index],
-                shakeID: session.shake.cell == index ? session.shake.id : 0,
+                entryTrigger: session.cellEntry[index],
+                pulseTrigger: session.cellPulse[index],
+                pulseDelay: session.pulse.delays[index] ?? 0,
+                shakeTrigger: session.cellShake[index],
                 reduceMotion: reduceMotion)
                 .frame(width: cell, height: cell)
                 .accessibilityAction { session.select(index) }
@@ -164,16 +165,11 @@ private struct CellGrid<Cell: View>: View {
     }
 }
 
-private struct PulseValue {
-    var glow: Double = 0
-    var scale: Double = 1
-}
-
 private struct CellBackground: View {
     @Environment(\.theme) private var theme
     let fill: Color
-    let pulseID: Int
-    let pulseDelay: Double?
+    let pulseTrigger: Int
+    let pulseDelay: Double
     let pulseStrength: Double
     let reduceMotion: Bool
 
@@ -182,14 +178,21 @@ private struct CellBackground: View {
         Rectangle()
             .fill(fill)
             .animation(.easeOut(duration: 0.12), value: fill)
-            .keyframeAnimator(initialValue: PulseValue(), trigger: pulseID) { content, value in
-                content.overlay(accent.opacity(value.glow))
+            .keyframeAnimator(initialValue: 0.0, trigger: pulseTrigger) { content, glow in
+                content.overlay(accent.opacity(glow))
             } keyframes: { _ in
-                let strength = (pulseDelay == nil || reduceMotion) ? 0 : pulseStrength
-                KeyframeTrack(\.glow) {
-                    LinearKeyframe(0, duration: max(pulseDelay ?? 0, 0.001))
-                    CubicKeyframe(strength, duration: 0.14)
-                    CubicKeyframe(0, duration: 0.5)
+                KeyframeTrack {
+                    if pulseTrigger > 0 && !reduceMotion && pulseStrength > 0 {
+                        if pulseDelay > 0 {
+                            LinearKeyframe(0, duration: pulseDelay)
+                        } else {
+                            MoveKeyframe(0)
+                        }
+                        CubicKeyframe(pulseStrength, duration: 0.14)
+                        CubicKeyframe(0, duration: 0.5)
+                    } else {
+                        MoveKeyframe(0)
+                    }
                 }
             }
     }
@@ -205,58 +208,65 @@ private struct CellContent: View {
     let isWrong: Bool
     let focusDigit: Int?
     let size: CGFloat
-    let pulseID: Int
-    let pulseDelay: Double?
-    let shakeID: Int
+    let entryTrigger: Int
+    let pulseTrigger: Int
+    let pulseDelay: Double
+    let shakeTrigger: Int
     let reduceMotion: Bool
 
     var body: some View {
         ZStack {
             if digit != 0 {
                 DigitGlyph(digit: digit, size: size, isGiven: isGiven, color: ink)
+                    .animation(.easeOut(duration: 0.12), value: isSelected)
+                    .animation(.easeOut(duration: 0.12), value: isWrong)
             } else if notes != 0 {
                 NotesGrid(notes: notes, size: size, focusDigit: focusDigit, isSelected: isSelected)
             }
         }
-        // A written digit pops in. This is a keyframe on the digit value rather than an insertion
-        // transition: a transition started in the same frame as a completion pulse could be dropped
-        // part-way and leave the new digit invisible (the last digit of a finished box vanished).
-        .keyframeAnimator(initialValue: 1.0, trigger: digit) { content, scale in
+        // Pop in when a digit is written. MoveKeyframe starts directly at 0.84 on frame 0 so the
+        // numeral never flashes at full size before shrinking, and the per-cell trigger only fires
+        // on writes that do not already pulse this cell.
+        .keyframeAnimator(initialValue: 1.0, trigger: entryTrigger) { content, scale in
             content.scaleEffect(scale)
         } keyframes: { _ in
             KeyframeTrack {
-                if digit != 0 && !reduceMotion {
-                    LinearKeyframe(0.86, duration: 0.001)
-                    SpringKeyframe(1, duration: 0.24, spring: .init(response: 0.2, dampingRatio: 0.86))
+                if entryTrigger > 0 && digit != 0 && !reduceMotion {
+                    MoveKeyframe(0.84)
+                    SpringKeyframe(1, duration: 0.22, spring: .init(response: 0.2, dampingRatio: 0.86))
                 } else {
-                    LinearKeyframe(1, duration: 0.001)
+                    MoveKeyframe(1)
                 }
             }
         }
-        .keyframeAnimator(initialValue: PulseValue(), trigger: pulseID) { content, value in
-            content.scaleEffect(value.scale)
+        .keyframeAnimator(initialValue: 1.0, trigger: pulseTrigger) { content, scale in
+            content.scaleEffect(scale)
         } keyframes: { _ in
-            KeyframeTrack(\.scale) {
-                if let pulseDelay, !reduceMotion, digit != 0 {
-                    LinearKeyframe(1, duration: max(pulseDelay, 0.001))
+            KeyframeTrack {
+                if pulseTrigger > 0 && !reduceMotion && digit != 0 {
+                    if pulseDelay > 0 {
+                        LinearKeyframe(1, duration: pulseDelay)
+                    } else {
+                        MoveKeyframe(0.88)
+                    }
                     CubicKeyframe(1.06, duration: 0.16)
                     SpringKeyframe(1, duration: 0.34, spring: .init(response: 0.3, dampingRatio: 0.9))
                 } else {
-                    LinearKeyframe(1, duration: 0.01)
+                    MoveKeyframe(1)
                 }
             }
         }
-        .keyframeAnimator(initialValue: 0.0, trigger: shakeID) { content, x in
+        .keyframeAnimator(initialValue: 0.0, trigger: shakeTrigger) { content, x in
             content.offset(x: x)
         } keyframes: { _ in
             KeyframeTrack {
-                if shakeID != 0 && !reduceMotion {
+                if shakeTrigger > 0 && !reduceMotion {
                     LinearKeyframe(-2.5, duration: 0.05)
                     LinearKeyframe(2.5, duration: 0.07)
                     LinearKeyframe(-1.2, duration: 0.06)
                     SpringKeyframe(0, duration: 0.18)
                 } else {
-                    LinearKeyframe(0, duration: 0.01)
+                    MoveKeyframe(0)
                 }
             }
         }
@@ -320,9 +330,9 @@ private struct NotesGrid: View {
                     .foregroundStyle(isSelected ? theme.palette.accentInk : isFocus ? theme.palette.accentInk : theme.palette.noteInk)
                     .frame(width: third * 0.78, height: third * 0.78)
                     .background {
-                        if isFocus && !isSelected {
-                            Circle().fill(theme.palette.accent).transition(.scale)
-                        }
+                        Circle()
+                            .fill(theme.palette.accent)
+                            .opacity(isFocus && !isSelected ? 1 : 0)
                     }
                     .frame(width: third, height: third)
                     .offset(x: CGFloat((digit - 1) % 3) * third, y: CGFloat((digit - 1) / 3) * third)

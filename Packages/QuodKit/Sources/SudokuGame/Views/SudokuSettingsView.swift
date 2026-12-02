@@ -37,6 +37,16 @@ struct SudokuSettingsView: View {
                     SettingToggle("Highlight matching numbers", detail: "Including pencil marks", isOn: $prefs.highlightSame)
                     SettingToggle("Tidy notes", detail: "Writing a digit removes it from notes it can see", isOn: $prefs.autoCleanNotes)
                     SettingToggle("Fade finished numbers", isOn: $prefs.dimFinishedDigits)
+                    Picker(selection: $prefs.keyCount) {
+                        ForEach(KeyCount.allCases) { mode in
+                            Text(mode.name).tag(mode)
+                        }
+                    } label: {
+                        Text("Number count")
+                            .font(theme.uiFont(16, weight: .regular))
+                            .foregroundStyle(theme.palette.ink)
+                    }
+                    .onChange(of: prefs.keyCount) { Haptics.shared.play(.toggle) }
                 }
                 .listRowBackground(theme.palette.surface)
 

@@ -1,6 +1,21 @@
 import Foundation
 import Observation
 
+/// What the small counter under each number key shows.
+public enum KeyCount: String, CaseIterable, Codable, Sendable, Identifiable {
+    case remaining, placed, off
+
+    public var id: String { rawValue }
+
+    public var name: String {
+        switch self {
+        case .remaining: "Remaining"
+        case .placed: "Placed"
+        case .off: "Off"
+        }
+    }
+}
+
 /// Sudoku-specific play settings.
 @MainActor
 @Observable
@@ -20,6 +35,8 @@ public final class SudokuPreferences {
     public var autoCleanNotes: Bool { didSet { defaults.set(autoCleanNotes, forKey: "sudoku.autoCleanNotes") } }
     /// Dim a number key once all nine are placed.
     public var dimFinishedDigits: Bool { didSet { defaults.set(dimFinishedDigits, forKey: "sudoku.dimFinishedDigits") } }
+    /// Whether the number keys count remaining, placed, or nothing.
+    public var keyCount: KeyCount { didSet { defaults.set(keyCount.rawValue, forKey: "sudoku.keyCount") } }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -30,5 +47,6 @@ public final class SudokuPreferences {
         highlightSame = flag("sudoku.highlightSame", true)
         autoCleanNotes = flag("sudoku.autoCleanNotes", true)
         dimFinishedDigits = flag("sudoku.dimFinishedDigits", true)
+        keyCount = defaults.string(forKey: "sudoku.keyCount").flatMap(KeyCount.init) ?? .remaining
     }
 }
