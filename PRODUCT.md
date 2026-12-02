@@ -9,7 +9,7 @@ ios
 ## Stack
 
 - App: native SwiftUI (iOS 17+), Swift package `Packages/QuodKit`, XcodeGen project. Distributed through TestFlight, then the App Store as **Quod Games** (`app.quod.games`).
-- Website `quod.app`: static HTML/CSS/JS (owner's choice), deployed on Cloudflare with Wrangler.
+- Website `quod.app`: static HTML and CSS with no JavaScript, deployed on Cloudflare with Wrangler.
 - API `api.quod.app`: Bun + TypeScript + SQLite on the owner's server (optimus) behind Traefik and Cloudflare.
 
 ## Users
@@ -52,6 +52,9 @@ A free, open-source collection of logic puzzles that feels better than the categ
 - References the owner made binding: **Flighty** (polish, dark-first, bold numerals, vivid accent used sparingly) and the owner's own **1Pod** app; **LessWrong** for tone and clarity (minimal, clean, functional). Voice: high-minded but tongue in cheek.
 - No green accent. Tangerine is the working default until the icon is settled.
 - Interface icons are SF Symbols ("real icons"), not a custom set.
+- Wordmark (decided 2026-12-02): **"Quod" in flat pixels**: the icon's 6-row Q, a narrow 4-row lowercase "uod", and only the Q's diagonal tail as 3D voxel cubes in the accent. App: `QuodWordmark` in `Brand.swift`; site: `site/scripts/marks.ts`. Rejected: lowercase Inter "quod" with a flat square ("ugly"), all caps, all voxel.
+- Website (decided 2026-12-02): **ultra minimal with a few voxel accents**. One column; the voxel Q landing cube by cube; the end-of-proof square as one tangerine cube; no games shelf, no essay, no playable board. The previous expressive editorial site was rejected ("Hate the website").
+- Voxels are an accent, used sparingly and with purpose, in the app, on the site and in new games.
 - App icon (decided 2026-12-02): a **voxel Q** — the pixel Q from Quod's 5×7 Pixel face built from ivory cubes, seen straight on with a sliver of depth, its diagonal tail in tangerine, on a near-black ground (`scripts/make-icon.swift`). Rejected before it: tile grids, letter tiles, crossword close-ups, abstract symbols, wordmarks, a pencil, puzzle pieces, an isometric view.
 
 ## Evidence on Hand
