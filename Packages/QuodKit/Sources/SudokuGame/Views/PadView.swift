@@ -3,14 +3,15 @@ import QuodCore
 import SudokuEngine
 import SwiftUI
 
-/// Tools above, nine keys below. In pencil mode each number slides to its pencil-mark corner.
+/// Tools above, then two rows of keys like a phone keypad: 1–5, then 6–9 and erase.
+/// In pencil mode each number slides to its pencil-mark corner.
 struct PadView: View {
     @Environment(\.theme) private var theme
     let session: GameSession
     let prefs: SudokuPreferences
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             tools
             keys
             autoNotes
@@ -22,11 +23,10 @@ struct PadView: View {
     private var tools: some View {
         HStack(spacing: 0) {
             ToolButton(symbol: "arrow.uturn.backward", title: "Undo", enabled: session.canUndo) { session.undo() }
-            ToolButton(symbol: "eraser", title: "Erase") { session.erase() }
             ToolButton(symbol: session.mode == .pencil ? "pencil.circle.fill" : "pencil.circle",
-                       title: "Notes", isOn: session.mode == .pencil) { session.toggleMode() }
+                       title: session.mode == .pencil ? "Notes on" : "Notes", isOn: session.mode == .pencil) { session.toggleMode() }
             ToolButton(symbol: session.hint == nil ? "lightbulb" : "lightbulb.fill", title: "Hint", isOn: session.hint != nil) {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.requestHint() }
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) { session.requestHint() }
             }
         }
     }
@@ -36,20 +36,25 @@ struct PadView: View {
     private var keys: some View {
         let counts = session.game.digitCounts
         let finished = prefs.dimFinishedDigits ? session.finishedDigits : []
-        return HStack(spacing: 6) {
-            ForEach(1...9, id: \.self) { digit in
-                NumberKey(
-                    digit: digit,
-                    remaining: max(0, 9 - counts[digit]),
-                    isPencil: session.mode == .pencil,
-                    isFinished: finished.contains(digit),
-                    isFocus: session.focusDigit == digit
-                ) {
-                    session.enter(digit)
-                }
+        func key(_ digit: Int) -> some View {
+            NumberKey(
+                digit: digit,
+                remaining: max(0, 9 - counts[digit]),
+                isPencil: session.mode == .pencil,
+                isFinished: finished.contains(digit),
+                isFocus: session.focusDigit == digit
+            ) {
+                session.enter(digit)
             }
         }
-        .frame(height: 72)
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) { ForEach(1...5, id: \.self) { key($0) } }
+            HStack(spacing: 8) {
+                ForEach(6...9, id: \.self) { key($0) }
+                EraseKey { session.erase() }
+            }
+        }
+        .frame(height: 124)
     }
 
     private var autoNotes: some View {
@@ -102,6 +107,26 @@ private struct ToolButton: View {
     }
 }
 
+private struct EraseKey: View {
+    @Environment(\.theme) private var theme
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                RoundedRectangle(cornerRadius: theme.isPixel ? 2 : 12, style: .continuous).fill(theme.palette.surface)
+                RoundedRectangle(cornerRadius: theme.isPixel ? 2 : 12, style: .continuous)
+                    .strokeBorder(theme.palette.hairline, lineWidth: theme.isPixel ? 2 : 0.5)
+                Image(systemName: "delete.left")
+                    .font(.system(size: 22, weight: .regular))
+                    .foregroundStyle(theme.palette.ink)
+            }
+        }
+        .buttonStyle(.press(scale: 0.94, haptic: nil))
+        .accessibilityLabel("Erase")
+    }
+}
+
 private struct NumberKey: View {
     @Environment(\.theme) private var theme
     let digit: Int
@@ -125,27 +150,27 @@ private struct NumberKey: View {
             .opacity(isFinished ? 0.28 : 1)
             .animation(.easeOut(duration: 0.25), value: isFinished)
         }
-        .buttonStyle(.press(scale: 0.9, haptic: nil))
+        .buttonStyle(.press(scale: 0.94, haptic: nil))
         .accessibilityLabel("\(digit)")
         .accessibilityHint(isPencil ? "Toggles a pencil mark" : "\(remaining) left")
     }
 
     private var keyShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: theme.isPixel ? 2 : 10, style: .continuous)
+        RoundedRectangle(cornerRadius: theme.isPixel ? 2 : 12, style: .continuous)
     }
 
     /// In pencil mode the numeral shrinks into its corner, like the mark it will make.
     @ViewBuilder
     private func label(width: CGFloat, height: CGFloat) -> some View {
         let col = CGFloat((digit - 1) % 3), row = CGFloat((digit - 1) / 3)
-        let pencilOffset = CGSize(width: (col - 1) * width * 0.27, height: (row - 1) * height * 0.24 - 3)
+        let pencilOffset = CGSize(width: (col - 1) * width * 0.28, height: (row - 1) * height * 0.26 - 2)
         VStack(spacing: 2) {
             Group {
                 if theme.isPixel {
                     PixelText("\(digit)", pixel: isPencil ? 1.5 : 3, color: theme.palette.ink)
                 } else {
                     Text("\(digit)")
-                        .font(DigitFace.key(for: theme.style, size: 28))
+                        .font(DigitFace.key(for: theme.style, size: 27))
                         .foregroundStyle(theme.palette.ink)
                         .scaleEffect(isPencil ? 0.52 : 1)
                 }

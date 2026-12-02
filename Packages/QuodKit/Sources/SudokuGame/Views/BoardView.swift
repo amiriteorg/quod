@@ -82,7 +82,7 @@ struct BoardView: View {
                 .animation(.easeOut(duration: 0.15), value: wrong)
                 .frame(width: cell - inset * 2, height: cell - inset * 2)
                 .offset(x: CGFloat(Board.col(s)) * cell + inset, y: CGFloat(Board.row(s)) * cell + inset)
-                .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82), value: s)
+                .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.92), value: s)
                 .allowsHitTesting(false)
         }
     }
@@ -181,15 +181,15 @@ private struct CellBackground: View {
         let accent = theme.palette.accent
         Rectangle()
             .fill(fill)
-            .animation(.easeOut(duration: 0.16), value: fill)
+            .animation(.easeOut(duration: 0.12), value: fill)
             .keyframeAnimator(initialValue: PulseValue(), trigger: pulseID) { content, value in
                 content.overlay(accent.opacity(value.glow))
             } keyframes: { _ in
                 let strength = (pulseDelay == nil || reduceMotion) ? 0 : pulseStrength
                 KeyframeTrack(\.glow) {
                     LinearKeyframe(0, duration: max(pulseDelay ?? 0, 0.001))
-                    CubicKeyframe(strength, duration: 0.12)
-                    CubicKeyframe(0, duration: 0.65)
+                    CubicKeyframe(strength, duration: 0.14)
+                    CubicKeyframe(0, duration: 0.5)
                 }
             }
     }
@@ -226,8 +226,8 @@ private struct CellContent: View {
         } keyframes: { _ in
             KeyframeTrack {
                 if digit != 0 && !reduceMotion {
-                    LinearKeyframe(0.45, duration: 0.001)
-                    SpringKeyframe(1, duration: 0.42, spring: .init(response: 0.3, dampingRatio: 0.55))
+                    LinearKeyframe(0.86, duration: 0.001)
+                    SpringKeyframe(1, duration: 0.24, spring: .init(response: 0.2, dampingRatio: 0.86))
                 } else {
                     LinearKeyframe(1, duration: 0.001)
                 }
@@ -239,8 +239,8 @@ private struct CellContent: View {
             KeyframeTrack(\.scale) {
                 if let pulseDelay, !reduceMotion, digit != 0 {
                     LinearKeyframe(1, duration: max(pulseDelay, 0.001))
-                    SpringKeyframe(1.14, duration: 0.14, spring: .snappy)
-                    SpringKeyframe(1, duration: 0.45, spring: .bouncy)
+                    CubicKeyframe(1.06, duration: 0.16)
+                    SpringKeyframe(1, duration: 0.34, spring: .init(response: 0.3, dampingRatio: 0.9))
                 } else {
                     LinearKeyframe(1, duration: 0.01)
                 }
@@ -251,10 +251,10 @@ private struct CellContent: View {
         } keyframes: { _ in
             KeyframeTrack {
                 if shakeID != 0 && !reduceMotion {
-                    LinearKeyframe(-3.5, duration: 0.05)
-                    LinearKeyframe(3.5, duration: 0.07)
-                    LinearKeyframe(-2, duration: 0.06)
-                    SpringKeyframe(0, duration: 0.2)
+                    LinearKeyframe(-2.5, duration: 0.05)
+                    LinearKeyframe(2.5, duration: 0.07)
+                    LinearKeyframe(-1.2, duration: 0.06)
+                    SpringKeyframe(0, duration: 0.18)
                 } else {
                     LinearKeyframe(0, duration: 0.01)
                 }

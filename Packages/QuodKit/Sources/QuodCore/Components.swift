@@ -17,8 +17,8 @@ public struct PressStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? scale : 1)
             .brightness(configuration.isPressed ? -0.03 : 0)
             .animation(configuration.isPressed
-                ? .spring(response: 0.18, dampingFraction: 0.9)
-                : .spring(response: 0.32, dampingFraction: 0.55), value: configuration.isPressed)
+                ? .spring(response: 0.16, dampingFraction: 0.9)
+                : .spring(response: 0.28, dampingFraction: 0.72), value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed, let haptic { Haptics.shared.play(haptic) }
             }

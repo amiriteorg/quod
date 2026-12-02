@@ -160,13 +160,8 @@ public final class GameSession {
         guard canPlay, let cell = game.selected else { return }
         if game.isGiven(cell) { feedback(.deny); return }
         if mode == .pencil { toggleNote(digit, at: cell); return }
-        if game.values[cell] == digit {
-            remember([cell])
-            game.values[cell] = 0
-            feedback(.erase)
-            commit()
-            return
-        }
+        // Writing the digit a cell already holds does nothing; a double tap must not erase it.
+        if game.values[cell] == digit { return }
         write(digit, at: cell)
     }
 
@@ -181,14 +176,15 @@ public final class GameSession {
 
     private func write(_ digit: Int, at cell: Int, fromHint: Bool = false) {
         let bit = Board.bit(digit)
-        let clean = prefs.autoCleanNotes || game.autoNotes
+        let wrong = digit != game.solution[cell]
+        // A wrong digit shown as wrong must not wipe pencil marks that may still be right.
+        let clean = (prefs.autoCleanNotes || game.autoNotes) && (!wrong || !prefs.checkMistakes)
         let touchedPeers = clean ? Board.peers[cell].filter { game.notes[$0] & bit != 0 } : []
         remember([cell] + touchedPeers)
         game.values[cell] = digit
         game.notes[cell] = 0
         for peer in touchedPeers { game.notes[peer] &= ~bit }
 
-        let wrong = digit != game.solution[cell]
         if wrong && !fromHint { game.mistakes += 1 }
 
         if game.isSolved {
@@ -215,11 +211,11 @@ public final class GameSession {
         if !closed.isEmpty {
             var delays: [Int: Double] = [:]
             for unit in closed { for index in unit { delays[index] = distance(cell, index) * 0.045 } }
-            emitPulse(delays, strength: 0.42)
+            emitPulse(delays, strength: 0.3)
             feedback(.unitComplete)
         } else if finishedDigits.contains(digit) {
             let cells = (0..<81).filter { game.digit(at: $0) == digit }
-            emitPulse(Dictionary(uniqueKeysWithValues: cells.map { ($0, distance(cell, $0) * 0.03) }), strength: 0.34)
+            emitPulse(Dictionary(uniqueKeysWithValues: cells.map { ($0, distance(cell, $0) * 0.03) }), strength: 0.24)
             feedback(.digitComplete)
         } else {
             feedback(.place)
@@ -231,7 +227,7 @@ public final class GameSession {
         hint = nil
         game.completed = true
         game.selected = nil
-        emitPulse(Dictionary(uniqueKeysWithValues: (0..<81).map { ($0, distance(lastCell, $0) * 0.055) }), strength: 0.6)
+        emitPulse(Dictionary(uniqueKeysWithValues: (0..<81).map { ($0, distance(lastCell, $0) * 0.045) }), strength: 0.45)
         feedback(.solved)
         syncClock()
     }
@@ -290,9 +286,14 @@ public final class GameSession {
         commit()
     }
 
+    /// Clear the grid. The clock, mistakes and hints carry on, so restarting never buys a better time.
     public func restart() {
-        let fresh = SavedGame(kind: game.kind, puzzle: Puzzle(
+        var fresh = SavedGame(kind: game.kind, puzzle: Puzzle(
             givens: game.givens, solution: game.solution, difficulty: game.difficulty, hardest: nil, seed: ""))
+        fresh.elapsed = elapsed()
+        fresh.mistakes = game.mistakes
+        fresh.hintsUsed = game.hintsUsed
+        fresh.usedNotes = game.usedNotes
         game = fresh
         resumedAt = nil
         isPaused = false
