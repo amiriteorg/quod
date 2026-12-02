@@ -3,12 +3,22 @@
 #
 # Usage: scripts/testflight.sh [build-number]
 # The build number defaults to the UTC date and time (YYYYMMDD.HHMM), so each upload is unique.
-# Needs Xcode signed in to the team in scripts/ExportOptions.plist, and an App Store Connect
-# app record for app.quod.games (create it once, or upload the first build from Xcode's Organizer).
+# Auth: set ASC_KEY_ID and ASC_ISSUER_ID (and optionally ASC_KEY_PATH) to use an App Store Connect
+# API key with the Developer or App Manager role; otherwise the Apple account signed into Xcode is used.
+# The App Store Connect app record for app.quod.games must already exist (it does).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 BUILD="${1:-$(date -u +%Y%m%d.%H%M)}"
+
+# With an App Store Connect API key, signing and upload need no Xcode account and no UI.
+# Keep the .p8 outside the repo, e.g. ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8.
+AUTH=()
+if [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" ]]; then
+  KEY_PATH="${ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8}"
+  [[ -f "$KEY_PATH" ]] || { echo "No API key at $KEY_PATH" >&2; exit 1; }
+  AUTH=(-authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+fi
 
 xcodegen generate
 rm -rf build/Quod.xcarchive build/export
@@ -17,13 +27,13 @@ xcodebuild archive \
   -project Quod.xcodeproj -scheme Quod -configuration Release \
   -destination 'generic/platform=iOS' \
   -archivePath build/Quod.xcarchive \
-  -allowProvisioningUpdates \
+  -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} \
   CURRENT_PROJECT_VERSION="$BUILD"
 
 xcodebuild -exportArchive \
   -archivePath build/Quod.xcarchive \
   -exportOptionsPlist scripts/ExportOptions.plist \
   -exportPath build/export \
-  -allowProvisioningUpdates
+  -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"}
 
 echo "Uploaded Quod build $BUILD. It appears in TestFlight after Apple finishes processing."

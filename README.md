@@ -48,6 +48,13 @@ To run on a device, set your team under Signing & Capabilities. The bundle ident
 scripts/testflight.sh            # archive, sign and upload; build number defaults to the UTC time
 ```
 
+To run it without the Xcode account (for example in CI), use an App Store Connect API key with the Developer or App Manager role. Keep the `.p8` outside the repository:
+
+```bash
+ASC_KEY_ID=ABC123DEFG ASC_ISSUER_ID=<issuer-uuid> scripts/testflight.sh
+# reads ~/.appstoreconnect/private_keys/AuthKey_ABC123DEFG.p8 unless ASC_KEY_PATH is set
+```
+
 The first upload needs an App Store Connect app record for `app.quod.games`. Create it in App Store Connect, or upload the first archive from Xcode's Organizer (Distribute App, then App Store Connect), which offers to create it.
 
 Tests run without Xcode's UI:
