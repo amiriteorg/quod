@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import QuodCore
+import QuodOnline
 import SudokuEngine
 
 /// Composes puzzles off the main thread and remembers them for the session.
@@ -29,7 +30,8 @@ public actor PuzzleFactory {
 @MainActor
 @Observable
 public final class SudokuStore {
-    public static let shared = SudokuStore()
+    public static let shared = SudokuStore(root: LaunchOptions.storageRoot, today: { LaunchOptions.today ?? Day.today() },
+                                           profile: .shared)
 
     public private(set) var games: [String: SavedGame]
     public private(set) var records: [SolveRecord]
@@ -40,13 +42,15 @@ public final class SudokuStore {
     @ObservationIgnored private let recordsFile: JSONStore<[SolveRecord]>
     @ObservationIgnored private let metaFile: JSONStore<Meta>
     @ObservationIgnored private let today: () -> Day
+    @ObservationIgnored public let profile: ProfileStore
 
     struct Meta: Codable {
         var trophies: [String: Date]
         var nextPractice: [String: Int]
     }
 
-    public init(root: URL? = nil, today: @escaping () -> Day = { Day.today() }) {
+    public init(root: URL? = nil, today: @escaping () -> Day = { Day.today() }, profile: ProfileStore? = nil) {
+        self.profile = profile ?? ProfileStore(root: root)
         gamesFile = JSONStore(namespace: "sudoku", name: "games", root: root)
         recordsFile = JSONStore(namespace: "sudoku", name: "records", root: root)
         metaFile = JSONStore(namespace: "sudoku", name: "meta", root: root)
@@ -56,6 +60,24 @@ public final class SudokuStore {
         let meta = metaFile.load() ?? Meta(trophies: [:], nextPractice: [:])
         trophies = meta.trophies
         nextPractice = meta.nextPractice
+        reconcileRewards()
+    }
+
+    /// Grant any stickers and titles already earned, for example by solves made before stickers existed.
+    public func reconcileRewards() {
+        let owed = Accomplishments.rewards(for: summary)
+        let trophyStickers = trophies.keys.compactMap { StickerCatalog.trophyStickers[$0] }
+        profile.unlock(stickers: owed.stickers + trophyStickers, titles: owed.titles)
+    }
+
+    public var summary: SolveSummary { SolveSummary(records: records, longestStreak: longestStreak) }
+
+    /// What the server shows on your profile.
+    public var remoteStats: RemoteProfile.Stats {
+        RemoteProfile.Stats(
+            solved: records.count, streak: currentStreak, longestStreak: longestStreak,
+            best: .init(easy: best(.easy).map { Int($0) }, medium: best(.medium).map { Int($0) }, hard: best(.hard).map { Int($0) }),
+            trophies: trophies.count, stickers: profile.stickers.count)
     }
 
     public var currentDay: Day { today() }
@@ -153,11 +175,15 @@ public final class SudokuStore {
         public var streak: Int
         public var streakGrew: Bool
         public var earned: [Trophy]
+        public var stickers: [Sticker]
+        public var titles: [String]
+        public var levelUps: [Accomplishments.LevelUp]
     }
 
     /// Record a solve and work out what it earned.
     public func finish(_ game: SavedGame, style: BoardStyle, appearance: Appearance) -> Result {
         let streakBefore = currentStreak
+        let summaryBefore = summary
         let previousBest = best(game.difficulty)
         let record = SolveRecord(
             id: game.id, kind: game.kind, difficulty: game.difficulty,
@@ -182,8 +208,20 @@ public final class SudokuStore {
             owned: Set(trophies.keys))
         for trophy in earned { trophies[trophy.id] = Date() }
         saveMeta()
+
+        let summaryAfter = summary
+        let levelUps = Accomplishments.levelUps(from: summaryBefore, to: summaryAfter)
+        var stickerIDs = earned.compactMap { StickerCatalog.trophyStickers[$0.id] }
+        var titleIDs: [String] = []
+        for up in levelUps {
+            let r = up.accomplishment.rewards(tier: up.tier)
+            stickerIDs += r.stickers
+            titleIDs += r.titles
+        }
+        let fresh = profile.unlock(stickers: stickerIDs, titles: titleIDs)
         return Result(record: record, previousBest: previousBest, isNewBest: isNewBest,
-                      streak: streak, streakGrew: streak > streakBefore, earned: earned)
+                      streak: streak, streakGrew: streak > streakBefore, earned: earned,
+                      stickers: fresh, titles: titleIDs, levelUps: levelUps)
     }
 
     private func saveMeta() {

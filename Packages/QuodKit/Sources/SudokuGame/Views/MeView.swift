@@ -1,23 +1,40 @@
 #if os(iOS)
 import QuodCore
+import QuodOnline
 import SudokuEngine
 import SwiftUI
 
-/// Streaks, personal bests and trophies.
-struct StatsView: View {
+/// You: profile, accomplishments, stickers, streak, bests, trophies and account.
+struct MeView: View {
     @Environment(\.theme) private var theme
     @State private var selectedTrophy: Trophy?
+    @State private var editing = false
+    @State private var signingIn = false
+    @State private var accountAction: AccountAction?
     private let store: SudokuStore = .shared
+    private let account: Account = .shared
+    private var profile: ProfileStore { store.profile }
+
+    enum AccountAction: String, Identifiable {
+        case password, delete
+        var id: String { rawValue }
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    ThemedTitle("Progress", size: 40)
-                        .padding(.top, 4)
+                    ProfileHeader(look: profile.look,
+                                  name: account.username ?? "Guest",
+                                  subtitle: account.isSignedIn ? nil : "Sign in to keep a name and play with friends",
+                                  onEdit: { editing = true })
+                        .padding(.top, 8)
+                    accomplishments
+                    stickers
                     streakCard
                     bests
                     trophies
+                    accountSection
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
@@ -26,7 +43,126 @@ struct StatsView: View {
             }
             .scrollIndicators(.hidden)
             .background(ThemedBackground())
+            .navigationTitle("Me")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $editing) { ProfileEditor(profile: profile, account: account) }
+            .sheet(isPresented: $signingIn) { SignInView(account: account, profile: profile, stats: store.remoteStats) }
+            .sheet(item: $accountAction) { action in
+                AccountActionSheet(action: action, account: account)
+            }
+            .navigationDestination(for: String.self) { _ in StickerBookView(profile: profile) }
         }
+    }
+
+    // MARK: Accomplishments
+
+    private var accomplishments: some View {
+        let summary = store.summary
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                SectionLabel("Accomplishments")
+                Spacer()
+                let reached = Accomplishments.all.reduce(0) { $0 + $1.tier(for: Accomplishments.value($1, in: summary)) }
+                Text("\(reached) of \(Accomplishments.all.count * 3)")
+                    .font(theme.clockFont(13, weight: .medium))
+                    .foregroundStyle(theme.palette.inkSoft)
+            }
+            VStack(spacing: 4) {
+                ForEach(Accomplishments.all) { a in
+                    AccomplishmentRow(accomplishment: a, value: Accomplishments.value(a, in: summary))
+                }
+            }
+            .card(padding: 14)
+        }
+    }
+
+    // MARK: Stickers
+
+    private var stickers: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                SectionLabel("Stickers")
+                Spacer()
+                NavigationLink(value: "stickers") {
+                    HStack(spacing: 4) {
+                        Text("\(profile.stickers.count) of \(StickerCatalog.all.count)")
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
+                    }
+                    .font(theme.uiFont(13, weight: .semibold))
+                    .foregroundStyle(theme.palette.accent)
+                }
+            }
+            NavigationLink(value: "stickers") {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 16) {
+                        ForEach(profile.unlockedStickers.sorted { (profile.stickers[$0.id] ?? .distantPast) > (profile.stickers[$1.id] ?? .distantPast) }) { sticker in
+                            StickerView(sticker, size: 58)
+                                .overlay(alignment: .topTrailing) {
+                                    if profile.unseen.contains(sticker.id) {
+                                        Circle().fill(theme.palette.accent).frame(width: 10, height: 10)
+                                    }
+                                }
+                        }
+                    }
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 4)
+                }
+                .scrollIndicators(.hidden)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: Account
+
+    private var accountSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionLabel("Account")
+            VStack(spacing: 0) {
+                if account.isSignedIn {
+                    row("Signed in as \(account.username ?? "")", symbol: "person.crop.circle", tint: theme.palette.ink) {}
+                        .disabled(true)
+                    divider
+                    row("Change password", symbol: "key") { accountAction = .password }
+                    divider
+                    row("Sign out", symbol: "rectangle.portrait.and.arrow.right") { Task { await account.logout() } }
+                    divider
+                    row("Delete account", symbol: "trash", tint: theme.palette.error) { accountAction = .delete }
+                } else {
+                    row("Sign in or create an account", symbol: "person.crop.circle.badge.plus", tint: theme.palette.accent) {
+                        signingIn = true
+                    }
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : theme.cornerRadius + 8, style: .continuous).fill(theme.palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : theme.cornerRadius + 8, style: .continuous)
+                .strokeBorder(theme.palette.hairline, lineWidth: theme.isPixel ? 2 : 0.5))
+            Text("Your username, look, stats and daily times are stored on api.quod.app. Puzzles, notes and progress stay on this device.")
+                .font(theme.uiFont(12))
+                .foregroundStyle(theme.palette.inkFaint)
+                .padding(.leading, 4)
+        }
+    }
+
+    private var divider: some View {
+        Rectangle().fill(theme.palette.hairline).frame(height: 0.5).padding(.leading, 48)
+    }
+
+    private func row(_ title: String, symbol: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).frame(width: 22)
+                Text(title)
+                Spacer()
+            }
+            .font(theme.uiFont(16))
+            .foregroundStyle(tint ?? theme.palette.ink)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 50)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press(scale: 0.98))
     }
 
     // MARK: Streak

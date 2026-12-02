@@ -1,5 +1,6 @@
 #if os(iOS)
 import QuodCore
+import QuodOnline
 import SwiftUI
 
 /// Sudoku as a Quod game.
@@ -29,12 +30,17 @@ public struct SudokuRootView: View {
             ArchiveView()
                 .tabItem { Label("Archive", systemImage: "calendar") }
                 .tag(1)
-            StatsView()
-                .tabItem { Label("Progress", systemImage: "trophy") }
+            SocialView()
+                .tabItem { Label("Friends", systemImage: "person.2") }
                 .tag(2)
+            MeView()
+                .tabItem { Label("Me", systemImage: "person.crop.circle") }
+                .badge(ProfileStore.shared.unseen.count)
+                .tag(3)
         }
         .onChange(of: tab) { Haptics.shared.play(.tick) }
         .onAppear { DigitFace.register() }
+        .task { await Account.shared.refresh() }
     }
 }
 #endif

@@ -1,5 +1,6 @@
 #if os(iOS)
 import QuodCore
+import QuodOnline
 import SudokuEngine
 import SwiftUI
 
@@ -11,10 +12,12 @@ struct SolvedView: View {
     let result: SudokuStore.Result
     let game: SavedGame
     let store: SudokuStore
+    var rank: ScoreResult?
     let onNext: () -> Void
     let onDone: () -> Void
 
     @State private var stage = 0
+    @State private var stickersShown = false
     @State private var shownStreak = 0
     @State private var hardest: Technique?
 
@@ -31,6 +34,7 @@ struct SolvedView: View {
                 time
                 stats
                 if result.record.kind.isDaily { streak }
+                if !result.stickers.isEmpty { stickerReveal }
                 if !result.earned.isEmpty { trophies }
                 buttons
             }
@@ -74,7 +78,7 @@ struct SolvedView: View {
             Text(Clock.format(result.record.seconds))
                 .font(theme.clockFont(64, weight: .semibold))
                 .foregroundStyle(theme.palette.ink)
-                .scaleEffect(stage >= 2 ? 1 : 0.85)
+                .scaleEffect(stage >= 2 ? 1 : 0.94)
                 .opacity(stage >= 2 ? 1 : 0)
             Group {
                 if result.isNewBest {
@@ -93,7 +97,37 @@ struct SolvedView: View {
             }
             .font(theme.uiFont(13, weight: .semibold))
             .opacity(stage >= 3 ? 1 : 0)
-            .scaleEffect(stage >= 3 ? 1 : 0.8)
+            .scaleEffect(stage >= 3 ? 1 : 0.92)
+            if let rank, rank.ranked, let place = rank.rank, let total = rank.total {
+                Label("#\(place) of \(total) today", systemImage: "list.number")
+                    .font(theme.uiFont(13, weight: .semibold))
+                    .foregroundStyle(theme.palette.accent)
+                    .transition(.opacity.combined(with: .scale(scale: 0.95)))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: rank)
+    }
+
+    /// New stickers slide in one after another, each with a small tap.
+    private var stickerReveal: some View {
+        VStack(spacing: 10) {
+            Text(result.stickers.count == 1 ? "New sticker" : "New stickers")
+                .font(theme.uiFont(12, weight: .bold))
+                .tracking(1)
+                .foregroundStyle(theme.palette.inkSoft)
+            HStack(spacing: 14) {
+                ForEach(Array(result.stickers.prefix(4).enumerated()), id: \.element.id) { index, sticker in
+                    VStack(spacing: 6) {
+                        StickerView(sticker, size: 62)
+                        Text(sticker.name).font(theme.uiFont(11, weight: .medium)).foregroundStyle(theme.palette.ink).lineLimit(1)
+                    }
+                    .frame(maxWidth: 90)
+                    .scaleEffect(stickersShown ? 1 : 0.6)
+                    .rotationEffect(.degrees(stickersShown ? 0 : -14))
+                    .opacity(stickersShown ? 1 : 0)
+                    .animation(.spring(response: 0.42, dampingFraction: 0.78).delay(Double(index) * 0.12), value: stickersShown)
+                }
+            }
         }
     }
 
@@ -148,7 +182,7 @@ struct SolvedView: View {
 
     private var trophies: some View {
         VStack(spacing: 8) {
-            ForEach(Array(result.earned.enumerated()), id: \.element.id) { index, trophy in
+            ForEach(Array(result.earned.prefix(3).enumerated()), id: \.element.id) { index, trophy in
                 HStack(spacing: 12) {
                     Image(systemName: trophy.symbol)
                         .font(.system(size: 16, weight: .semibold))
@@ -229,21 +263,29 @@ struct SolvedView: View {
         let beat: Duration = reduceMotion ? .milliseconds(30) : .milliseconds(170)
         withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) { stage = 1 }
         try? await Task.sleep(for: beat * 2)
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.62)) { stage = 2 }
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { stage = 2 }
         Haptics.shared.play(.place)
         try? await Task.sleep(for: beat * 2)
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { stage = 3 }
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { stage = 3 }
         if result.isNewBest { Haptics.shared.play(.unitComplete) }
         try? await Task.sleep(for: beat * 2)
         withAnimation(.easeOut(duration: 0.3)) { stage = 4 }
         if result.streakGrew {
             try? await Task.sleep(for: beat)
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { shownStreak = result.streak }
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.85)) { shownStreak = result.streak }
             Haptics.shared.play(.digitComplete)
         }
-        for index in result.earned.indices {
+        if !result.stickers.isEmpty {
             try? await Task.sleep(for: beat * 2)
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { stage = 5 + index }
+            stickersShown = true
+            for _ in result.stickers.prefix(4) {
+                Haptics.shared.play(.tick)
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+        }
+        for index in result.earned.prefix(3).indices {
+            try? await Task.sleep(for: beat * 2)
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { stage = 5 + index }
             Haptics.shared.play(.tick)
         }
     }

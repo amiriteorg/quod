@@ -1,5 +1,6 @@
 #if os(iOS)
 import QuodCore
+import QuodOnline
 import SudokuEngine
 import SwiftUI
 
@@ -43,6 +44,7 @@ struct PlayView: View {
 
     @State private var session: GameSession
     @State private var result: SudokuStore.Result?
+    @State private var rank: ScoreResult?
     @State private var showSettings = false
     @State private var confirmRestart = false
     @State private var notQuiteVisible = false
@@ -86,7 +88,7 @@ struct PlayView: View {
         .overlay(alignment: .top) { notQuiteToast }
         .overlay {
             if let result {
-                SolvedView(result: result, game: session.game, store: store, onNext: next, onDone: { dismiss() })
+                SolvedView(result: result, game: session.game, store: store, rank: rank, onNext: next, onDone: { dismiss() })
                     .transition(.opacity)
             }
         }
@@ -221,10 +223,27 @@ struct PlayView: View {
     // MARK: Actions
 
     private func finish() {
+        let game = session.snapshot
+        let outcome = store.finish(game, style: settings.style, appearance: settings.appearance)
+        submitOnline(game, outcome.record)
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(reduceMotion ? 300 : 1350))
-            let outcome = store.finish(session.snapshot, style: settings.style, appearance: settings.appearance)
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 300 : 1150))
             withAnimation(.easeOut(duration: 0.3)) { result = outcome }
+        }
+    }
+
+    /// Post a daily solved on its own day, and refresh the stats on your profile.
+    private func submitOnline(_ game: SavedGame, _ record: SolveRecord) {
+        let account = Account.shared
+        guard account.isSignedIn else { return }
+        let stats = store.remoteStats
+        Task { await account.pushStats(stats) }
+        guard let day = game.kind.day, record.countsForStreak, day >= Day(year: 2026, month: 1, day: 1) else { return }
+        let score = ScoreSubmission(date: day.key, difficulty: game.difficulty.rawValue, seconds: Int(record.seconds),
+                                    mistakes: record.mistakes, hints: record.hints,
+                                    grid: Board.string(game.board), solvedOn: record.solvedOn.key)
+        Task { @MainActor in
+            rank = try? await account.submit(score)
         }
     }
 
