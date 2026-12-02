@@ -55,6 +55,8 @@ ASC_KEY_ID=ABC123DEFG ASC_ISSUER_ID=<issuer-uuid> scripts/testflight.sh
 # reads ~/.appstoreconnect/private_keys/AuthKey_ABC123DEFG.p8 unless ASC_KEY_PATH is set
 ```
 
+Or put `ASC_KEY_ID=…` and `ASC_ISSUER_ID=…` in `~/.appstoreconnect/quod.env` and the script picks them up.
+
 The first upload needs an App Store Connect app record for `app.quod.games`. Create it in App Store Connect, or upload the first archive from Xcode's Organizer (Distribute App, then App Store Connect), which offers to create it.
 
 Tests run without Xcode's UI:

@@ -13,6 +13,11 @@ BUILD="${1:-$(date -u +%Y%m%d.%H%M)}"
 
 # With an App Store Connect API key, signing and upload need no Xcode account and no UI.
 # Keep the .p8 outside the repo, e.g. ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8.
+# ASC_KEY_ID and ASC_ISSUER_ID can also live in ~/.appstoreconnect/quod.env (KEY=value lines).
+if [[ -z "${ASC_KEY_ID:-}" && -f "$HOME/.appstoreconnect/quod.env" ]]; then
+  # shellcheck disable=SC1091
+  set -a; source "$HOME/.appstoreconnect/quod.env"; set +a
+fi
 AUTH=()
 if [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" ]]; then
   KEY_PATH="${ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8}"
