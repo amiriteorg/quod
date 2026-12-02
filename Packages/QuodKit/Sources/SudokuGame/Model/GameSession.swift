@@ -15,29 +15,133 @@ public struct Pulse: Equatable, Sendable {
     static let none = Pulse(id: 0, delays: [:], strength: 0)
 }
 
-/// What the hint banner is showing.
+/// What the hint banner and board overlay are showing.
 public struct Hint: Equatable, Sendable {
+    /// Progressive reveal stage for a placement or fallback reveal.
+    public enum Stage: Equatable, Sendable {
+        /// Points where to look (house/cell & technique) without spoiling the answer yet.
+        case nudge
+        /// Shows the full visual proof and lets the player apply or place the digit.
+        case detail
+    }
+
     public enum Kind: Equatable, Sendable {
-        /// A written digit that does not belong.
-        case mistake(cell: Int)
-        /// A chain of named steps ending in a placement.
-        case steps([Step], index: Int)
+        /// One or more written digits that do not belong.
+        case mistake(cells: [Int])
+        /// A pruned chain of named steps ending in a placement.
+        case steps([Step], index: Int, stage: Stage)
         /// The techniques stall: reveal one cell.
-        case reveal(cell: Int, digit: Int)
+        case reveal(cell: Int, digit: Int, stage: Stage)
     }
 
     public var kind: Kind
 
+    public init(kind: Kind) {
+        self.kind = kind
+    }
+
     public var step: Step? {
-        if case let .steps(steps, index) = kind { return steps[index] }
+        if case let .steps(steps, index, _) = kind { return steps[index] }
         return nil
+    }
+
+    public var stage: Stage {
+        switch kind {
+        case .mistake: .detail
+        case let .steps(_, _, stage), let .reveal(_, _, stage): stage
+        }
+    }
+
+    public var canGoBack: Bool {
+        if case let .steps(_, index, _) = kind { return index > 0 }
+        return false
+    }
+
+    /// Cells in the framing row, column, or box for this hint step.
+    public var unitCells: Set<Int> {
+        switch kind {
+        case .mistake, .reveal: []
+        case let .steps(steps, index, _): Set(steps[index].unit)
+        }
+    }
+
+    /// The cell that will receive a digit (or be revealed), when visible at the current stage.
+    /// Hidden during a Hidden Single `.nudge` so the player can scan the highlighted unit first.
+    public var targetCell: Int? {
+        switch kind {
+        case .mistake: return nil
+        case let .reveal(cell, _, _): return cell
+        case let .steps(steps, index, stage):
+            let s = steps[index]
+            guard let p = s.placement else { return nil }
+            if stage == .nudge && s.technique == .hiddenSingle { return nil }
+            return p.cell
+        }
+    }
+
+    /// Ghost preview digit for `targetCell` once the player reveals full detail.
+    public var previewDigit: (cell: Int, digit: Int)? {
+        switch kind {
+        case .mistake: return nil
+        case let .reveal(cell, digit, stage): return stage == .detail ? (cell, digit) : nil
+        case let .steps(steps, index, stage):
+            guard stage == .detail, let p = steps[index].placement else { return nil }
+            return (p.cell, p.digit)
+        }
+    }
+
+    /// Pattern cells (for eliminations) or blocking proof digits (for singles in `.detail`).
+    public var patternCells: Set<Int> {
+        switch kind {
+        case .mistake, .reveal: return []
+        case let .steps(steps, index, stage):
+            let s = steps[index]
+            if s.placement != nil && stage == .nudge { return [] }
+            return Set(s.patternCells)
+        }
+    }
+
+    /// Cells losing candidates in an elimination step.
+    public var affectedCells: Set<Int> {
+        switch kind {
+        case .mistake, .reveal: []
+        case let .steps(steps, index, _): Set(steps[index].affectedCells)
+        }
+    }
+
+    /// Wrong cells flagged by a mistake hint.
+    public var mistakeCells: Set<Int> {
+        if case let .mistake(cells) = kind { return Set(cells) }
+        return []
+    }
+
+    /// Candidate bits to highlight inside a pattern cell for the active elimination step.
+    public func patternMask(at cell: Int) -> UInt16 {
+        guard case let .steps(steps, index, _) = kind else { return 0 }
+        let s = steps[index]
+        guard s.placement == nil else { return 0 }
+        return s.patternMarks[cell] ?? 0
+    }
+
+    /// Candidate bits struck out from `cell` by the active elimination step.
+    public func eliminatedMask(at cell: Int) -> UInt16 {
+        guard case let .steps(steps, index, _) = kind else { return 0 }
+        let s = steps[index]
+        guard s.placement == nil else { return 0 }
+        return s.eliminatedMask(at: cell)
     }
 
     /// Cells to outline on the board.
     public var cells: Set<Int> {
         switch kind {
-        case let .mistake(cell), let .reveal(cell, _): [cell]
-        case let .steps(steps, index): Set(steps[index].cells)
+        case let .mistake(cells): return Set(cells)
+        case let .reveal(cell, _, _): return [cell]
+        case let .steps(steps, index, stage):
+            let s = steps[index]
+            if stage == .nudge && s.technique == .hiddenSingle {
+                return Set(s.unit)
+            }
+            return Set(s.cells)
         }
     }
 }
@@ -209,6 +313,7 @@ public final class GameSession {
         for peer in touchedPeers { game.notes[peer] &= ~bit }
 
         if wrong && !fromHint { game.mistakes += 1 }
+        if !fromHint { hint = nil }
 
         let pulseBefore = pulse.id
         if game.isSolved {
@@ -279,6 +384,7 @@ public final class GameSession {
         if game.values[cell] != 0 {
             remember([cell])
             game.values[cell] = 0
+            hint = nil
         } else if game.displayedNotes(at: cell) != 0 {
             remember([cell])
             game.notes[cell] = 0
@@ -366,45 +472,84 @@ public final class GameSession {
         if hint != nil { hint = nil; return }
         game.hintsUsed += 1
         feedback(.press)
-        if let wrong = (0..<81).first(where: game.isWrong) {
-            hint = Hint(kind: .mistake(cell: wrong))
-            game.selected = wrong
+        var wrong = (0..<81).filter(game.isWrong)
+        if !wrong.isEmpty {
+            if let s = game.selected, let idx = wrong.firstIndex(of: s), idx > 0 {
+                wrong.swapAt(0, idx)
+            }
+            hint = Hint(kind: .mistake(cells: wrong))
+            game.selected = wrong[0]
         } else {
-            let steps = Grader.stepsToNextPlacement(game.board)
+            let steps = Grader.hintSteps(game.board, preferredCell: game.selected)
             if steps.isEmpty {
                 let cell = game.selected.flatMap { game.digit(at: $0) == 0 ? $0 : nil }
                     ?? (0..<81).first { game.digit(at: $0) == 0 } ?? 0
-                hint = Hint(kind: .reveal(cell: cell, digit: game.solution[cell]))
+                hint = Hint(kind: .reveal(cell: cell, digit: game.solution[cell], stage: .nudge))
                 game.selected = cell
+            } else if steps[0].placement != nil {
+                // Single-step placement opens with a gentle nudge so the player can spot the answer first.
+                hint = Hint(kind: .steps(steps, index: 0, stage: .nudge))
+                if steps[0].technique == .hiddenSingle {
+                    game.selected = nil
+                } else {
+                    game.selected = steps[0].placement?.cell
+                }
             } else {
-                hint = Hint(kind: .steps(steps, index: 0))
-                if let target = steps[0].placement?.cell ?? steps[0].cells.first { game.selected = target }
+                // Multi-step elimination chains open directly in detail with pattern & struck-out marks visible.
+                hint = Hint(kind: .steps(steps, index: 0, stage: .detail))
+                game.selected = nil
             }
         }
         commit()
     }
 
-    /// The banner's main button: next step, place the digit, or clear the mistake.
+    /// True when advancing an elimination step will visibly cross off at least one displayed note.
+    public func hintAffectsNotes(_ step: Step) -> Bool {
+        step.eliminations.contains { elim in
+            game.displayedNotes(at: elim.cell) & Board.bit(elim.digit) != 0
+        }
+    }
+
+    /// The banner's main button: reveal explanation, apply elimination & advance, place the digit, or clear mistakes.
     public func advanceHint() {
         guard canPlay, let current = hint else { return }
         switch current.kind {
-        case let .mistake(cell):
+        case let .mistake(cells):
             hint = nil
-            game.selected = cell
-            remember([cell])
-            game.values[cell] = 0
+            game.selected = cells.first
+            remember(cells)
+            for cell in cells { game.values[cell] = 0 }
             feedback(.erase)
             commit()
-        case let .reveal(cell, digit):
-            hint = nil
-            game.selected = cell
-            write(digit, at: cell, fromHint: true)
-        case let .steps(steps, index):
-            if index + 1 < steps.count {
-                hint = Hint(kind: .steps(steps, index: index + 1))
-                if let target = steps[index + 1].placement?.cell ?? steps[index + 1].cells.first { game.selected = target }
+
+        case let .reveal(cell, digit, stage):
+            if stage == .nudge {
+                hint = Hint(kind: .reveal(cell: cell, digit: digit, stage: .detail))
+                game.selected = cell
                 feedback(.tick)
-            } else if let placement = steps[index].placement {
+            } else {
+                hint = nil
+                game.selected = cell
+                write(digit, at: cell, fromHint: true)
+            }
+
+        case let .steps(steps, index, stage):
+            let currentStep = steps[index]
+            if currentStep.placement == nil {
+                applyEliminationsToNotes(currentStep.eliminations)
+                if index + 1 < steps.count {
+                    let nextStep = steps[index + 1]
+                    hint = Hint(kind: .steps(steps, index: index + 1, stage: .detail))
+                    game.selected = nextStep.placement?.cell
+                    feedback(.tick)
+                } else {
+                    hint = nil
+                }
+            } else if stage == .nudge {
+                hint = Hint(kind: .steps(steps, index: index, stage: .detail))
+                game.selected = currentStep.placement?.cell
+                feedback(.tick)
+            } else if let placement = currentStep.placement {
                 hint = nil
                 game.selected = placement.cell
                 write(placement.digit, at: placement.cell, fromHint: true)
@@ -414,8 +559,38 @@ public final class GameSession {
         }
     }
 
+    /// Step backward in a multi-step hint chain so the player can re-read an earlier elimination.
+    public func retreatHint() {
+        guard canPlay, case let .steps(steps, index, _) = hint?.kind, index > 0 else { return }
+        let prev = steps[index - 1]
+        hint = Hint(kind: .steps(steps, index: index - 1, stage: .detail))
+        game.selected = prev.placement?.cell
+        feedback(.tick)
+    }
+
     public func dismissHint() {
         hint = nil
+    }
+
+    private func applyEliminationsToNotes(_ eliminations: [Step.Elimination]) {
+        guard !eliminations.isEmpty else { return }
+        var seen: Set<Int> = []
+        let changedCells = eliminations.compactMap { elim -> Int? in
+            guard game.displayedNotes(at: elim.cell) & Board.bit(elim.digit) != 0 else { return nil }
+            return seen.insert(elim.cell).inserted ? elim.cell : nil
+        }
+        guard !changedCells.isEmpty else { return }
+        remember(changedCells)
+        for elim in eliminations {
+            let bit = Board.bit(elim.digit)
+            game.notes[elim.cell] &= ~bit
+            if game.autoNotes && game.autoCandidates(at: elim.cell) & bit != 0 {
+                var hidden = game.autoNotesHidden ?? Array(repeating: 0, count: 81)
+                hidden[elim.cell] |= bit
+                game.autoNotesHidden = hidden
+            }
+        }
+        commit()
     }
 
     // MARK: Plumbing

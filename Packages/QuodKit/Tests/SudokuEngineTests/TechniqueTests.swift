@@ -205,4 +205,37 @@ private struct Grid {
         #expect(grid.cand == before.cand)
         #expect(grid.values == before.values)
     }
+
+    @Test func structuredMetadataIsPopulatedForEliminationsAndSingles() throws {
+        // Naked pair populates unit, patternCells, patternMarks, digits, and exact eliminations.
+        var pairGrid = Grid()
+        let p1 = Grid.cell(1, 1), p2 = Grid.cell(1, 2)
+        pairGrid.set(p1, 1, 2)
+        pairGrid.set(p2, 1, 2)
+        let foundPair = pairGrid.apply(.nakedPair)
+        let pairStep = try #require(foundPair)
+        #expect(pairStep.unit == Board.rows[0])
+        #expect(pairStep.patternCells == [p1, p2])
+        #expect(pairStep.digits == [1, 2])
+        #expect(pairStep.patternMarks[p1] == (Board.bit(1) | Board.bit(2)))
+        #expect(pairStep.patternMarks[p2] == (Board.bit(1) | Board.bit(2)))
+        #expect(pairStep.affectedCells.count == 7)
+        #expect(pairStep.eliminations.count == 14)
+        #expect(pairStep.eliminationSummary == "Removes 1 and 2 from 7 cells")
+
+        // Y-Wing populates pivot+wings patternMarks and exact wing elimination.
+        var wingGrid = Grid()
+        let pivot = Grid.cell(1, 1), left = Grid.cell(1, 5), right = Grid.cell(5, 1), target = Grid.cell(5, 5)
+        wingGrid.set(pivot, 1, 2)
+        wingGrid.set(left, 1, 3)
+        wingGrid.set(right, 2, 3)
+        let foundWing = wingGrid.apply(.yWing)
+        let wingStep = try #require(foundWing)
+        #expect(wingStep.patternCells == [pivot, left, right])
+        #expect(wingStep.patternMarks[pivot] == (Board.bit(1) | Board.bit(2)))
+        #expect(wingStep.patternMarks[left] == (Board.bit(1) | Board.bit(3)))
+        #expect(wingStep.patternMarks[right] == (Board.bit(2) | Board.bit(3)))
+        #expect(wingStep.eliminations == [.init(cell: target, digit: 3)])
+        #expect(wingStep.eliminationSummary == "Removes 3 from 1 cell")
+    }
 }

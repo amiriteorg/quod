@@ -218,52 +218,95 @@ struct HintBanner: View {
     let session: GameSession
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(title)
-                        .font(theme.uiFont(15, weight: .semibold))
-                        .foregroundStyle(theme.palette.ink)
-                    if let progress {
-                        Text(progress)
-                            .font(theme.clockFont(12, weight: .medium))
-                            .foregroundStyle(theme.palette.inkFaint)
+        let corner: CGFloat = theme.isPixel ? 3 : 18
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: isMistake ? "exclamationmark.circle.fill" : "lightbulb.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isMistake ? theme.palette.error : theme.palette.accent)
+                Text(title)
+                    .font(theme.uiFont(14, weight: .semibold))
+                    .foregroundStyle(theme.palette.ink)
+                if let progress {
+                    stepDots(current: progress.current, total: progress.total)
+                }
+                Spacer(minLength: 4)
+                Button { withAnimation { session.dismissHint() } } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(theme.palette.inkSoft)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(theme.palette.surfaceHigh))
+                }
+                .buttonStyle(.press(haptic: nil))
+                .accessibilityLabel("Close hint")
+            }
+
+            HStack(alignment: .bottom, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(message)
+                        .font(theme.uiFont(14, weight: .regular))
+                        .foregroundStyle(theme.palette.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let caption = detailCaption {
+                        Text(caption)
+                            .font(theme.uiFont(12, weight: .medium))
+                            .foregroundStyle(theme.palette.error)
                     }
                 }
-                Text(message)
-                    .font(theme.uiFont(14, weight: .regular))
-                    .foregroundStyle(theme.palette.inkSoft)
-                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                HStack(spacing: 6) {
+                    if hint.canGoBack {
+                        Button {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.retreatHint() }
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(theme.palette.ink)
+                                .frame(width: 34, height: 34)
+                                .background(Circle().fill(theme.palette.surfaceHigh))
+                        }
+                        .buttonStyle(.press(scale: 0.92, haptic: nil))
+                        .accessibilityLabel("Previous hint step")
+                    }
+                    Button(actionTitle) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.advanceHint() }
+                    }
+                    .font(theme.uiFont(14, weight: .semibold))
+                    .foregroundStyle(isMistake ? Color.white : theme.palette.accentInk)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(isMistake ? theme.palette.error : theme.palette.accent))
+                    .buttonStyle(.press(scale: 0.94, haptic: nil))
+                }
             }
-            Spacer(minLength: 0)
-            Button(actionTitle) {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.advanceHint() }
-            }
-            .font(theme.uiFont(15, weight: .semibold))
-            .foregroundStyle(theme.palette.accentInk)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(Capsule().fill(theme.palette.accent))
-            .buttonStyle(.press(scale: 0.94))
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 10)
-        .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: theme.isPixel ? 3 : 18, style: .continuous).fill(theme.palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: theme.isPixel ? 3 : 18, style: .continuous)
-            .strokeBorder(theme.palette.hairline, lineWidth: 0.5))
-        .overlay(alignment: .topTrailing) {
-            Button { withAnimation { session.dismissHint() } } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(theme.palette.inkSoft)
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(theme.palette.surfaceHigh))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(theme.palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous)
+            .strokeBorder(isMistake ? theme.palette.error.opacity(0.35) : theme.palette.hairline, lineWidth: isMistake ? 1 : 0.5))
+    }
+
+    @ViewBuilder
+    private func stepDots(current: Int, total: Int) -> some View {
+        HStack(spacing: 4) {
+            if total <= 5 {
+                ForEach(0..<total, id: \.self) { i in
+                    Circle()
+                        .fill(i == current ? theme.palette.accent : theme.palette.inkFaint.opacity(0.35))
+                        .frame(width: i == current ? 6 : 4.5, height: i == current ? 6 : 4.5)
+                }
             }
-            .buttonStyle(.press(haptic: nil))
-            .offset(x: 6, y: -8)
-            .accessibilityLabel("Close hint")
+            Text("\(current + 1)/\(total)")
+                .font(theme.clockFont(11, weight: .medium))
+                .foregroundStyle(theme.palette.inkFaint)
         }
+    }
+
+    private var isMistake: Bool {
+        if case .mistake = hint.kind { return true }
+        return false
     }
 
     private var title: String {
@@ -274,25 +317,54 @@ struct HintBanner: View {
         }
     }
 
-    private var progress: String? {
-        if case let .steps(steps, index) = hint.kind, steps.count > 1 { return "\(index + 1)/\(steps.count)" }
+    private var progress: (current: Int, total: Int)? {
+        if case let .steps(steps, index, _) = hint.kind, steps.count > 1 { return (index, steps.count) }
         return nil
     }
 
     private var message: String {
         switch hint.kind {
-        case let .mistake(cell): "The digit in row \(Board.row(cell) + 1), column \(Board.col(cell) + 1) doesn’t belong."
-        case let .reveal(cell, _): "Row \(Board.row(cell) + 1), column \(Board.col(cell) + 1) can be filled in."
-        case .steps: hint.step?.text ?? ""
+        case let .mistake(cells):
+            guard let first = cells.first else { return "One or more digits don’t belong." }
+            let place = "row \(Board.row(first) + 1), column \(Board.col(first) + 1)"
+            if cells.count == 1 {
+                return "The digit in \(place) doesn’t belong."
+            }
+            return "\(cells.count) digits don’t belong, starting with \(place)."
+        case let .reveal(cell, digit, stage):
+            let place = "Row \(Board.row(cell) + 1), column \(Board.col(cell) + 1)"
+            return stage == .nudge ? "\(place) can be filled in." : "\(place) is \(digit)."
+        case let .steps(steps, index, stage):
+            let step = steps[index]
+            return stage == .nudge ? step.nudge : step.text
         }
+    }
+
+    private var detailCaption: String? {
+        guard case let .steps(steps, index, _) = hint.kind else { return nil }
+        let step = steps[index]
+        return step.placement == nil ? step.eliminationSummary : nil
     }
 
     private var actionTitle: String {
         switch hint.kind {
-        case .mistake: "Clear it"
-        case let .reveal(_, digit): "Place \(digit)"
-        case let .steps(steps, index):
-            if index + 1 < steps.count { "Next" } else if let p = steps[index].placement { "Place \(p.digit)" } else { "Done" }
+        case let .mistake(cells):
+            return cells.count == 1 ? "Clear it" : "Clear \(cells.count)"
+        case let .reveal(_, digit, stage):
+            return stage == .nudge ? "Reveal" : "Place \(digit)"
+        case let .steps(steps, index, stage):
+            let step = steps[index]
+            if step.placement == nil {
+                if index + 1 < steps.count {
+                    return session.hintAffectsNotes(step) ? "Apply & next" : "Next"
+                }
+                return "Done"
+            } else if stage == .nudge {
+                return step.technique == .hiddenSingle ? "Show cell" : "Reveal"
+            } else if let p = step.placement {
+                return "Place \(p.digit)"
+            }
+            return "Done"
         }
     }
 }

@@ -287,11 +287,17 @@ struct PlayView: View {
         case .rightArrow: session.moveSelection(rows: 0, cols: 1)
         case .delete, .deleteForward: session.erase()
         case .space: session.togglePause()
+        case .return:
+            guard session.hint != nil else { return .ignored }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.advanceHint() }
+        case .escape:
+            guard session.hint != nil else { return .ignored }
+            withAnimation { session.dismissHint() }
         default:
             switch press.characters.lowercased() {
             case "n": session.toggleMode()
             case "u", "z": session.undo()
-            case "h": session.requestHint()
+            case "h": withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) { session.requestHint() }
             default: return .ignored
             }
         }

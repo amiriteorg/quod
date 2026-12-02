@@ -103,5 +103,38 @@ private enum Corpus {
         board[8] = 3 // same row as cell 0
         #expect(Grader.stepsToNextPlacement(board).isEmpty)
         #expect(Grader.stepsToNextPlacement([1, 2, 3]).isEmpty)
+        #expect(Grader.hintSteps(board).isEmpty)
+    }
+
+    @Test(arguments: Difficulty.allCases)
+    func prunedHintChainsAreShorterSoundAndComplete(_ difficulty: Difficulty) throws {
+        var rawElimCount = 0
+        var prunedElimCount = 0
+        for (index, puzzle) in Corpus.puzzles(difficulty).prefix(10).enumerated() {
+            var board = puzzle.givens
+            while Board.clueCount(board) < 81 {
+                let raw = Grader.stepsToNextPlacement(board, limit: 81)
+                let pruned = Grader.hintSteps(board, limit: 81)
+                let placement = try #require(pruned.last?.placement,
+                                             "\(difficulty) #\(index): hintSteps stalled at \(Board.string(board))")
+                #expect(pruned.count <= raw.count)
+                #expect(placement.digit == puzzle.solution[placement.cell])
+                #expect(pruned.dropLast().allSatisfy { step in
+                    step.placement == nil && !step.eliminations.isEmpty && !step.patternCells.isEmpty && step.eliminationSummary != nil
+                })
+                #expect(!pruned.last!.nudge.isEmpty)
+                #expect(!pruned.last!.digits.isEmpty)
+                if pruned.last!.technique == .hiddenSingle {
+                    #expect(!pruned.last!.unit.isEmpty)
+                }
+                rawElimCount += max(0, raw.count - 1)
+                prunedElimCount += max(0, pruned.count - 1)
+                board[placement.cell] = placement.digit
+            }
+            #expect(board == puzzle.solution)
+        }
+        if difficulty == .hard {
+            #expect(prunedElimCount < rawElimCount, "Dependency pruning should trim unrelated eliminations on Hard puzzles")
+        }
     }
 }

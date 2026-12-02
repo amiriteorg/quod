@@ -140,9 +140,134 @@ final class Recorder {
         session.select(cell)
         session.enter((1...9).first { $0 != session.game.solution[cell] }!)
         session.requestHint()
-        #expect(session.hint?.kind == .mistake(cell: cell))
+        #expect(session.hint?.kind == .mistake(cells: [cell]))
         session.advanceHint()
         #expect(session.game.values[cell] == 0)
+    }
+
+    @Test func hintFindsAndClearsMultipleMistakesInOneUndoableMove() throws {
+        let (session, _) = makeSession()
+        let open = (0..<81).filter { session.game.givens[$0] == 0 }
+        let a = try #require(open.first)
+        let b = try #require(open.dropFirst().first)
+        let wrongA = (1...9).first { $0 != session.game.solution[a] }!
+        let wrongB = (1...9).first { $0 != session.game.solution[b] }!
+        session.select(a); session.enter(wrongA)
+        session.select(b); session.enter(wrongB)
+        session.requestHint()
+        // Selected cell b is prioritized first, and both wrong cells are flagged.
+        #expect(session.hint?.kind == .mistake(cells: [b, a]))
+        #expect(session.hint?.mistakeCells == Set([a, b]))
+        session.advanceHint()
+        #expect(session.hint == nil)
+        #expect(session.game.values[a] == 0 && session.game.values[b] == 0)
+        // One undo restores both cleared mistakes.
+        session.undo()
+        #expect(session.game.values[a] == wrongA && session.game.values[b] == wrongB)
+    }
+
+    @Test func singleStepHintOpensAsNudgeThenExplainsThenPlaces() throws {
+        let (session, _) = makeSession(.easy, seed: "nudge-flow")
+        session.requestHint()
+        let first = try #require(session.hint)
+        #expect(first.stage == .nudge)
+        #expect(first.previewDigit == nil, "Nudge must not spoil the digit yet")
+        if first.step?.technique == .hiddenSingle {
+            #expect(first.targetCell == nil, "Hidden single nudge keeps the target cell hidden")
+            #expect(session.selected == nil)
+            #expect(!first.unitCells.isEmpty)
+        }
+        // Advance once: reveals full explanation, target cell, and preview digit.
+        session.advanceHint()
+        let detail = try #require(session.hint)
+        #expect(detail.stage == .detail)
+        let preview = try #require(detail.previewDigit)
+        #expect(detail.targetCell == preview.cell)
+        #expect(session.selected == preview.cell)
+        #expect(session.game.values[preview.cell] == 0, "Explain stage previews without placing yet")
+        // Advance again: places the digit and dismisses the hint.
+        session.advanceHint()
+        #expect(session.hint == nil)
+        #expect(session.game.values[preview.cell] == preview.digit)
+    }
+
+    @Test func manualSolveDismissesHintWhileNotesKeepItOpen() throws {
+        let (session, _) = makeSession(.easy, seed: "manual-dismiss")
+        session.requestHint()
+        let step = try #require(session.hint?.step)
+        let placement = try #require(step.placement)
+
+        // Jotting a pencil note while reading a hint keeps the hint banner open.
+        session.mode = .pencil
+        session.select(placement.cell)
+        session.enter(placement.digit)
+        #expect(session.hint != nil)
+
+        // Writing the digit in pen dismisses the hint automatically.
+        session.mode = .pen
+        session.enter(placement.digit)
+        #expect(session.hint == nil)
+        #expect(session.game.values[placement.cell] == placement.digit)
+    }
+
+    @Test func hintPrioritizesSelectedCellWhenDirectlySolvable() throws {
+        let (session, _) = makeSession(.easy, seed: "selected-cell")
+        let candidates = try #require(Grader.candidates(session.game.board))
+        // Pick the last naked single on the board (not the first cell the default scanner would pick).
+        let singles = (0..<81).filter { session.game.digit(at: $0) == 0 && candidates[$0].nonzeroBitCount == 1 }
+        let chosen = try #require(singles.count >= 2 ? singles.last : singles.first)
+        session.select(chosen)
+        session.requestHint()
+        let placement = try #require(session.hint?.step?.placement)
+        #expect(placement.cell == chosen)
+    }
+
+    @Test func multiStepHintAppliesEliminationsToNotesAndSupportsBack() throws {
+        // Build a Hard puzzle state where an elimination step precedes a placement.
+        let puzzle = Generator.generate(seed: "hard-chain-notes", difficulty: .hard)
+        var board = puzzle.givens
+        var chain: [Step] = []
+        while Board.clueCount(board) < 81 {
+            let steps = Grader.hintSteps(board)
+            if steps.count >= 2 {
+                chain = steps
+                break
+            }
+            guard let p = steps.last?.placement else { break }
+            board[p.cell] = p.digit
+        }
+        let elimStep = try #require(chain.first)
+        let elim = try #require(elimStep.eliminations.first)
+
+        var game = SavedGame(kind: .practice(1), puzzle: puzzle)
+        for i in 0..<81 where game.givens[i] == 0 && board[i] != 0 {
+            game.values[i] = board[i]
+        }
+        let prefs = SudokuPreferences(defaults: UserDefaults(suiteName: "test-chain-\(UUID())")!)
+        let session = GameSession(game: game, prefs: prefs, feedback: { _ in }, persist: { _ in })
+        session.setAutoNotes(true)
+        #expect(session.game.displayedNotes(at: elim.cell) & Board.bit(elim.digit) != 0)
+
+        // Open hint at step 0 (elimination step starts in .detail with nil selection).
+        session.select(nil, haptic: false)
+        session.requestHint()
+        #expect(session.hint?.stage == .detail)
+        #expect(session.hint?.canGoBack == false)
+        #expect(session.hintAffectsNotes(elimStep))
+
+        // Advancing applies the elimination to auto-notes and moves to step 1.
+        session.advanceHint()
+        #expect(session.game.displayedNotes(at: elim.cell) & Board.bit(elim.digit) == 0)
+        #expect(session.hint?.canGoBack == true)
+
+        // Stepping back returns to step 0 without crashing or losing the chain.
+        session.retreatHint()
+        #expect(session.hint?.canGoBack == false)
+
+        // Undoing after dismissing restores the eliminated note.
+        session.dismissHint()
+        session.undo()
+        #expect(session.game.displayedNotes(at: elim.cell) & Board.bit(elim.digit) != 0)
     }
 
     @Test func solvingPulsesTheWholeBoard() {

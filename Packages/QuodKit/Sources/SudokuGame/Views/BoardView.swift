@@ -23,6 +23,7 @@ struct BoardView: View {
                 GridLines(theme: theme)
                     .allowsHitTesting(false)
                 hintOutline(cell: cell)
+                    .allowsHitTesting(false)
                 digits(cell: cell)
                     .opacity(hidden ? 0 : 1)
                     .blur(radius: hidden ? 8 : 0)
@@ -49,9 +50,10 @@ struct BoardView: View {
         let game = session.game
         let selected = game.selected
         let focus = prefs.highlightSame ? session.focusDigit : nil
+        let hint = session.hint
         return CellGrid { index in
             CellBackground(
-                fill: background(index, game: game, selected: selected, focus: focus),
+                fill: background(index, game: game, selected: selected, focus: focus, hint: hint),
                 pulseTrigger: session.cellPulse[index],
                 pulseDelay: session.pulse.delays[index] ?? 0,
                 pulseStrength: session.pulse.strength,
@@ -61,10 +63,16 @@ struct BoardView: View {
         .allowsHitTesting(false)
     }
 
-    private func background(_ index: Int, game: SavedGame, selected: Int?, focus: Int?) -> Color {
+    private func background(_ index: Int, game: SavedGame, selected: Int?, focus: Int?, hint: Hint?) -> Color {
         let p = theme.palette
         let base = game.isGiven(index) ? p.givenFill : p.cellFill
         if hidden { return base }
+        if let hint {
+            if hint.mistakeCells.contains(index) { return base.overlayed(p.errorWash) }
+            if hint.patternCells.contains(index) { return base.overlayed(p.sameWash) }
+            if hint.affectedCells.contains(index) { return base.overlayed(p.errorWash) }
+            if hint.unitCells.contains(index) { return base.overlayed(p.houseWash) }
+        }
         if prefs.checkMistakes && game.isWrong(index) { return base.overlayed(p.errorWash) }
         if let focus, game.digit(at: index) == focus { return base.overlayed(p.sameWash) }
         if prefs.highlightHouse, let s = selected, Board.sees(s, index) { return base.overlayed(p.houseWash) }
@@ -76,7 +84,8 @@ struct BoardView: View {
     private func selection(cell: CGFloat) -> some View {
         if let s = session.game.selected, !hidden {
             let inset: CGFloat = theme.isPixel ? 0 : 1.5
-            let wrong = prefs.checkMistakes && session.game.isWrong(s)
+            let wrong = (prefs.checkMistakes && session.game.isWrong(s))
+                || (session.hint?.mistakeCells.contains(s) ?? false)
             RoundedRectangle(cornerRadius: theme.isPixel ? 0 : 5, style: .continuous)
                 .fill(wrong ? theme.palette.error : theme.palette.accent)
                 .animation(.easeOut(duration: 0.15), value: wrong)
@@ -90,14 +99,66 @@ struct BoardView: View {
     @ViewBuilder
     private func hintOutline(cell: CGFloat) -> some View {
         if let hint = session.hint, !hidden {
-            ForEach(Array(hint.cells), id: \.self) { index in
-                RoundedRectangle(cornerRadius: theme.isPixel ? 0 : 6, style: .continuous)
-                    .strokeBorder(theme.palette.accent, style: StrokeStyle(lineWidth: 2, dash: index == session.game.selected ? [] : [4, 3]))
+            let corner: CGFloat = theme.isPixel ? 0 : 6
+            let game = session.game
+
+            // Framing house outline (row, column, or 3×3 box) as one crisp rectangle.
+            if !hint.unitCells.isEmpty {
+                let rows = hint.unitCells.map(Board.row)
+                let cols = hint.unitCells.map(Board.col)
+                if let minR = rows.min(), let maxR = rows.max(), let minC = cols.min(), let maxC = cols.max() {
+                    let inset: CGFloat = 1
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .strokeBorder(theme.palette.accent.opacity(0.55), lineWidth: 2)
+                        .frame(
+                            width: CGFloat(maxC - minC + 1) * cell - inset * 2,
+                            height: CGFloat(maxR - minR + 1) * cell - inset * 2
+                        )
+                        .offset(x: CGFloat(minC) * cell + inset, y: CGFloat(minR) * cell + inset)
+                        .transition(.opacity)
+                }
+            }
+
+            // Wrong cells flagged by a mistake hint.
+            ForEach(Array(hint.mistakeCells).sorted(), id: \.self) { index in
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .strokeBorder(theme.palette.error, lineWidth: 2.2)
                     .frame(width: cell - 3, height: cell - 3)
                     .offset(x: CGFloat(Board.col(index)) * cell + 1.5, y: CGFloat(Board.row(index)) * cell + 1.5)
                     .transition(.opacity)
             }
-            .allowsHitTesting(false)
+
+            // Pattern cells (solid accent) and blocking proof digits (soft accent).
+            ForEach(Array(hint.patternCells).sorted(), id: \.self) { index in
+                let isFilledProof = game.digit(at: index) != 0
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .strokeBorder(
+                        theme.palette.accent.opacity(isFilledProof ? 0.65 : 1.0),
+                        lineWidth: isFilledProof ? 1.5 : 2
+                    )
+                    .frame(width: cell - 3, height: cell - 3)
+                    .offset(x: CGFloat(Board.col(index)) * cell + 1.5, y: CGFloat(Board.row(index)) * cell + 1.5)
+                    .transition(.opacity)
+            }
+
+            // Affected elimination cells outside the pattern (dashed error border).
+            let pureAffected = hint.affectedCells.subtracting(hint.patternCells)
+            ForEach(Array(pureAffected).sorted(), id: \.self) { index in
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .strokeBorder(theme.palette.error.opacity(0.75), style: StrokeStyle(lineWidth: 1.75, dash: [4, 3]))
+                    .frame(width: cell - 3, height: cell - 3)
+                    .offset(x: CGFloat(Board.col(index)) * cell + 1.5, y: CGFloat(Board.row(index)) * cell + 1.5)
+                    .transition(.opacity)
+            }
+
+            // Primary placement / reveal target cell.
+            if let target = hint.targetCell {
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .strokeBorder(theme.palette.accent, lineWidth: 2.5)
+                    .frame(width: cell - 2.5, height: cell - 2.5)
+                    .offset(x: CGFloat(Board.col(target)) * cell + 1.25, y: CGFloat(Board.row(target)) * cell + 1.25)
+                    .transition(.opacity)
+            }
         }
     }
 
@@ -105,6 +166,8 @@ struct BoardView: View {
         let game = session.game
         let selected = game.selected
         let focus = prefs.highlightSame ? session.focusDigit : nil
+        let hint = session.hint
+        let preview = hint?.previewDigit
         return CellGrid { index in
             CellContent(
                 index: index,
@@ -112,8 +175,11 @@ struct BoardView: View {
                 notes: game.displayedNotes(at: index),
                 isGiven: game.isGiven(index),
                 isSelected: index == selected,
-                isWrong: prefs.checkMistakes && game.isWrong(index),
+                isWrong: (prefs.checkMistakes && game.isWrong(index)) || (hint?.mistakeCells.contains(index) ?? false),
                 focusDigit: focus,
+                hintPreviewDigit: preview?.cell == index ? preview?.digit : nil,
+                hintPatternMask: hint?.patternMask(at: index) ?? 0,
+                hintEliminatedMask: hint?.eliminatedMask(at: index) ?? 0,
                 size: cell,
                 entryTrigger: session.cellEntry[index],
                 pulseTrigger: session.cellPulse[index],
@@ -207,6 +273,9 @@ private struct CellContent: View {
     let isSelected: Bool
     let isWrong: Bool
     let focusDigit: Int?
+    let hintPreviewDigit: Int?
+    let hintPatternMask: UInt16
+    let hintEliminatedMask: UInt16
     let size: CGFloat
     let entryTrigger: Int
     let pulseTrigger: Int
@@ -215,13 +284,29 @@ private struct CellContent: View {
     let reduceMotion: Bool
 
     var body: some View {
+        let displayedNotes = notes | hintPatternMask | hintEliminatedMask
         ZStack {
             if digit != 0 {
                 DigitGlyph(digit: digit, size: size, isGiven: isGiven, color: ink)
                     .animation(.easeOut(duration: 0.12), value: isSelected)
                     .animation(.easeOut(duration: 0.12), value: isWrong)
-            } else if notes != 0 {
-                NotesGrid(notes: notes, size: size, focusDigit: focusDigit, isSelected: isSelected)
+            } else if let preview = hintPreviewDigit {
+                DigitGlyph(
+                    digit: preview,
+                    size: size,
+                    isGiven: false,
+                    color: (isSelected ? theme.palette.accentInk : theme.palette.accent).opacity(0.72)
+                )
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
+            } else if displayedNotes != 0 {
+                NotesGrid(
+                    notes: displayedNotes,
+                    size: size,
+                    focusDigit: focusDigit,
+                    isSelected: isSelected,
+                    hintPatternMask: hintPatternMask,
+                    hintEliminatedMask: hintEliminatedMask
+                )
             }
         }
         // Pop in when a digit is written. MoveKeyframe starts directly at 0.84 on frame 0 so the
@@ -318,21 +403,41 @@ private struct NotesGrid: View {
     let size: CGFloat
     let focusDigit: Int?
     let isSelected: Bool
+    var hintPatternMask: UInt16 = 0
+    var hintEliminatedMask: UInt16 = 0
 
     var body: some View {
         let third = size / 3
         let font = DigitFace.note(for: theme.style, size: size * 0.24)
         ZStack(alignment: .topLeading) {
             ForEach(Board.digits(in: notes), id: \.self) { digit in
-                let isFocus = digit == focusDigit
+                let bit = Board.bit(digit)
+                let isEliminated = hintEliminatedMask & bit != 0
+                let isPattern = !isEliminated && (hintPatternMask & bit != 0)
+                let isFocus = !isEliminated && !isPattern && digit == focusDigit
                 Text("\(digit)")
                     .font(font)
-                    .foregroundStyle(isSelected ? theme.palette.accentInk : isFocus ? theme.palette.accentInk : theme.palette.noteInk)
-                    .frame(width: third * 0.78, height: third * 0.78)
+                    .foregroundStyle(noteColor(isEliminated: isEliminated, isPattern: isPattern, isFocus: isFocus))
+                    .frame(width: third * 0.82, height: third * 0.82)
                     .background {
-                        Circle()
-                            .fill(theme.palette.accent)
-                            .opacity(isFocus && !isSelected ? 1 : 0)
+                        if isEliminated {
+                            Circle()
+                                .fill(theme.palette.error.opacity(isSelected ? 0.28 : 0.18))
+                        } else if isPattern {
+                            Circle()
+                                .fill(isSelected ? theme.palette.accentInk.opacity(0.22) : theme.palette.accent)
+                        } else if isFocus && !isSelected {
+                            Circle()
+                                .fill(theme.palette.accent)
+                        }
+                    }
+                    .overlay {
+                        if isEliminated {
+                            Capsule()
+                                .fill(theme.palette.error)
+                                .frame(width: third * 0.72, height: max(1.1, size * 0.032))
+                                .rotationEffect(.degrees(-45))
+                        }
                     }
                     .frame(width: third, height: third)
                     .offset(x: CGFloat((digit - 1) % 3) * third, y: CGFloat((digit - 1) / 3) * third)
@@ -340,6 +445,13 @@ private struct NotesGrid: View {
         }
         .frame(width: size, height: size, alignment: .topLeading)
         .padding(1)
+    }
+
+    private func noteColor(isEliminated: Bool, isPattern: Bool, isFocus: Bool) -> Color {
+        if isEliminated { return isSelected ? theme.palette.accentInk : theme.palette.error }
+        if isPattern { return theme.palette.accentInk }
+        if isSelected || isFocus { return theme.palette.accentInk }
+        return theme.palette.noteInk
     }
 }
 
