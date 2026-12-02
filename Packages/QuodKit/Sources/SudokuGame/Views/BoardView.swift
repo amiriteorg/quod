@@ -1,0 +1,364 @@
+#if os(iOS)
+import QuodCore
+import SudokuEngine
+import SwiftUI
+
+/// The 9×9 grid. Drag across it to move the selection, with a tick per cell.
+struct BoardView: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let session: GameSession
+    let prefs: SudokuPreferences
+    var hidden = false
+
+    @State private var dragCell: Int?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            let cell = side / 9
+            ZStack(alignment: .topLeading) {
+                cells(cell: cell)
+                selection(cell: cell)
+                GridLines(theme: theme)
+                    .allowsHitTesting(false)
+                hintOutline(cell: cell)
+                digits(cell: cell)
+                    .opacity(hidden ? 0 : 1)
+                    .blur(radius: hidden ? 8 : 0)
+            }
+            .frame(width: side, height: side)
+            .clipShape(boardShape)
+            .overlay(boardShape.strokeBorder(theme.palette.boxRule, lineWidth: theme.boxRuleWidth))
+            .contentShape(Rectangle())
+            .gesture(drag(cell: cell))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Sudoku grid")
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+
+    private var boardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: theme.style == .clean ? 10 : theme.isPixel ? 0 : 2, style: .continuous)
+    }
+
+    // MARK: Layers
+
+    private func cells(cell: CGFloat) -> some View {
+        let game = session.game
+        let selected = game.selected
+        let focus = prefs.highlightSame ? session.focusDigit : nil
+        return CellGrid { index in
+            CellBackground(
+                fill: background(index, game: game, selected: selected, focus: focus),
+                pulseID: session.pulse.id,
+                pulseDelay: session.pulse.delays[index],
+                pulseStrength: session.pulse.strength,
+                reduceMotion: reduceMotion)
+                .frame(width: cell, height: cell)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func background(_ index: Int, game: SavedGame, selected: Int?, focus: Int?) -> Color {
+        let p = theme.palette
+        let base = game.isGiven(index) ? p.givenFill : p.cellFill
+        if hidden { return base }
+        if prefs.checkMistakes && game.isWrong(index) { return base.overlayed(p.errorWash) }
+        if let focus, game.digit(at: index) == focus { return base.overlayed(p.sameWash) }
+        if prefs.highlightHouse, let s = selected, Board.sees(s, index) { return base.overlayed(p.houseWash) }
+        return base
+    }
+
+    /// The selection is one shape that glides between cells.
+    @ViewBuilder
+    private func selection(cell: CGFloat) -> some View {
+        if let s = session.game.selected, !hidden {
+            let inset: CGFloat = theme.isPixel ? 0 : 1.5
+            let wrong = prefs.checkMistakes && session.game.isWrong(s)
+            RoundedRectangle(cornerRadius: theme.isPixel ? 0 : 5, style: .continuous)
+                .fill(wrong ? theme.palette.error : theme.palette.accent)
+                .animation(.easeOut(duration: 0.15), value: wrong)
+                .frame(width: cell - inset * 2, height: cell - inset * 2)
+                .offset(x: CGFloat(Board.col(s)) * cell + inset, y: CGFloat(Board.row(s)) * cell + inset)
+                .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82), value: s)
+                .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder
+    private func hintOutline(cell: CGFloat) -> some View {
+        if let hint = session.hint, !hidden {
+            ForEach(Array(hint.cells), id: \.self) { index in
+                RoundedRectangle(cornerRadius: theme.isPixel ? 0 : 6, style: .continuous)
+                    .strokeBorder(theme.palette.accent, style: StrokeStyle(lineWidth: 2, dash: index == session.game.selected ? [] : [4, 3]))
+                    .frame(width: cell - 3, height: cell - 3)
+                    .offset(x: CGFloat(Board.col(index)) * cell + 1.5, y: CGFloat(Board.row(index)) * cell + 1.5)
+                    .transition(.opacity)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func digits(cell: CGFloat) -> some View {
+        let game = session.game
+        let selected = game.selected
+        let focus = prefs.highlightSame ? session.focusDigit : nil
+        return CellGrid { index in
+            CellContent(
+                index: index,
+                digit: game.digit(at: index),
+                notes: game.notes[index],
+                isGiven: game.isGiven(index),
+                isSelected: index == selected,
+                isWrong: prefs.checkMistakes && game.isWrong(index),
+                focusDigit: focus,
+                size: cell,
+                pulseID: session.pulse.id,
+                pulseDelay: session.pulse.delays[index],
+                shakeID: session.shake.cell == index ? session.shake.id : 0,
+                reduceMotion: reduceMotion)
+                .frame(width: cell, height: cell)
+                .accessibilityAction { session.select(index) }
+        }
+        .allowsHitTesting(false)
+    }
+
+    // MARK: Touch
+
+    private func drag(cell: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let index = cellIndex(at: value.location, cell: cell)
+                guard let index, index != dragCell else { return }
+                dragCell = index
+                session.select(index)
+            }
+            .onEnded { _ in dragCell = nil }
+    }
+
+    private func cellIndex(at point: CGPoint, cell: CGFloat) -> Int? {
+        let col = Int(point.x / cell), row = Int(point.y / cell)
+        guard (0..<9).contains(col), (0..<9).contains(row) else { return nil }
+        return row * 9 + col
+    }
+}
+
+// MARK: - Cell layers
+
+/// Nine rows of nine, laid out for real so each cell's frame (and VoiceOver focus) is where it is drawn.
+private struct CellGrid<Cell: View>: View {
+    @ViewBuilder let cell: (Int) -> Cell
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<9, id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(0..<9, id: \.self) { col in
+                        cell(row * 9 + col)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct PulseValue {
+    var glow: Double = 0
+    var scale: Double = 1
+}
+
+private struct CellBackground: View {
+    @Environment(\.theme) private var theme
+    let fill: Color
+    let pulseID: Int
+    let pulseDelay: Double?
+    let pulseStrength: Double
+    let reduceMotion: Bool
+
+    var body: some View {
+        let accent = theme.palette.accent
+        Rectangle()
+            .fill(fill)
+            .animation(.easeOut(duration: 0.16), value: fill)
+            .keyframeAnimator(initialValue: PulseValue(), trigger: pulseID) { content, value in
+                content.overlay(accent.opacity(value.glow))
+            } keyframes: { _ in
+                let strength = (pulseDelay == nil || reduceMotion) ? 0 : pulseStrength
+                KeyframeTrack(\.glow) {
+                    LinearKeyframe(0, duration: pulseDelay ?? 0)
+                    CubicKeyframe(strength, duration: 0.12)
+                    CubicKeyframe(0, duration: 0.65)
+                }
+            }
+    }
+}
+
+private struct CellContent: View {
+    @Environment(\.theme) private var theme
+    let index: Int
+    let digit: Int
+    let notes: UInt16
+    let isGiven: Bool
+    let isSelected: Bool
+    let isWrong: Bool
+    let focusDigit: Int?
+    let size: CGFloat
+    let pulseID: Int
+    let pulseDelay: Double?
+    let shakeID: Int
+    let reduceMotion: Bool
+
+    var body: some View {
+        ZStack {
+            if digit != 0 {
+                DigitGlyph(digit: digit, size: size, isGiven: isGiven, color: ink)
+                    .id(digit)
+                    .transition(reduceMotion ? .opacity : .asymmetric(
+                        insertion: .scale(scale: 0.4).combined(with: .opacity),
+                        removal: .scale(scale: 0.85).combined(with: .opacity)))
+            } else if notes != 0 {
+                NotesGrid(notes: notes, size: size, focusDigit: focusDigit, isSelected: isSelected)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.58), value: digit)
+        .animation(.easeOut(duration: 0.15), value: notes)
+        .keyframeAnimator(initialValue: PulseValue(), trigger: pulseID) { content, value in
+            content.scaleEffect(value.scale)
+        } keyframes: { _ in
+            KeyframeTrack(\.scale) {
+                if let pulseDelay, !reduceMotion, digit != 0 {
+                    LinearKeyframe(1, duration: pulseDelay)
+                    SpringKeyframe(1.14, duration: 0.14, spring: .snappy)
+                    SpringKeyframe(1, duration: 0.45, spring: .bouncy)
+                } else {
+                    LinearKeyframe(1, duration: 0.01)
+                }
+            }
+        }
+        .keyframeAnimator(initialValue: 0.0, trigger: shakeID) { content, x in
+            content.offset(x: x)
+        } keyframes: { _ in
+            KeyframeTrack {
+                if shakeID != 0 && !reduceMotion {
+                    LinearKeyframe(-3.5, duration: 0.05)
+                    LinearKeyframe(3.5, duration: 0.07)
+                    LinearKeyframe(-2, duration: 0.06)
+                    SpringKeyframe(0, duration: 0.2)
+                } else {
+                    LinearKeyframe(0, duration: 0.01)
+                }
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var ink: Color {
+        let p = theme.palette
+        if isSelected { return p.accentInk }
+        if isWrong { return p.error }
+        return isGiven ? p.givenInk : p.userInk
+    }
+
+    private var label: String {
+        let place = "Row \(Board.row(index) + 1), column \(Board.col(index) + 1)"
+        if digit != 0 { return "\(place), \(digit)\(isGiven ? ", given" : "")\(isWrong ? ", wrong" : "")" }
+        if notes != 0 { return "\(place), notes \(Board.digits(in: notes).map(String.init).joined(separator: " "))" }
+        return "\(place), empty"
+    }
+}
+
+/// A numeral in the board's face: Inter Display, Libre Baskerville, or the pixel bitmap.
+struct DigitGlyph: View {
+    @Environment(\.theme) private var theme
+    let digit: Int
+    let size: CGFloat
+    let isGiven: Bool
+    let color: Color
+
+    var body: some View {
+        if theme.isPixel {
+            let pixel = max(1, (size * 0.62 / 7).rounded(.down))
+            PixelText("\(digit)", pixel: pixel, color: color)
+        } else {
+            Text("\(digit)")
+                .font(DigitFace.digit(for: theme.style, size: size * (theme.style == .book ? 0.6 : 0.62), given: isGiven))
+                .foregroundStyle(color)
+                .offset(y: theme.style == .book ? size * 0.02 : 0)
+        }
+    }
+}
+
+/// Pencil marks parked in their keypad positions, 1 top-left to 9 bottom-right.
+private struct NotesGrid: View {
+    @Environment(\.theme) private var theme
+    let notes: UInt16
+    let size: CGFloat
+    let focusDigit: Int?
+    let isSelected: Bool
+
+    var body: some View {
+        let third = size / 3
+        let font = DigitFace.note(for: theme.style, size: size * 0.24)
+        ZStack(alignment: .topLeading) {
+            ForEach(Board.digits(in: notes), id: \.self) { digit in
+                let isFocus = digit == focusDigit
+                Text("\(digit)")
+                    .font(font)
+                    .foregroundStyle(isSelected ? theme.palette.accentInk : isFocus ? theme.palette.accentInk : theme.palette.noteInk)
+                    .frame(width: third * 0.78, height: third * 0.78)
+                    .background {
+                        if isFocus && !isSelected {
+                            Circle().fill(theme.palette.accent).transition(.scale)
+                        }
+                    }
+                    .frame(width: third, height: third)
+                    .offset(x: CGFloat((digit - 1) % 3) * third, y: CGFloat((digit - 1) / 3) * third)
+            }
+        }
+        .frame(width: size, height: size, alignment: .topLeading)
+        .padding(1)
+    }
+}
+
+/// Thin rules between cells, heavy rules between boxes.
+private struct GridLines: View {
+    let theme: Theme
+
+    var body: some View {
+        Canvas { context, size in
+            let cell = size.width / 9
+            var thin = Path()
+            var thick = Path()
+            for i in 1..<9 {
+                let p = CGFloat(i) * cell
+                var line = Path()
+                line.move(to: CGPoint(x: p, y: 0)); line.addLine(to: CGPoint(x: p, y: size.height))
+                line.move(to: CGPoint(x: 0, y: p)); line.addLine(to: CGPoint(x: size.width, y: p))
+                if i % 3 == 0 { thick.addPath(line) } else { thin.addPath(line) }
+            }
+            context.stroke(thin, with: .color(theme.palette.rule), lineWidth: theme.ruleWidth)
+            context.stroke(thick, with: .color(theme.palette.boxRule), lineWidth: theme.boxRuleWidth)
+        }
+    }
+}
+
+extension Color {
+    /// `self` with a translucent wash composited on top, as one opaque color so fills animate cleanly.
+    func overlayed(_ wash: Color) -> Color {
+        let env = EnvironmentValues()
+        let base = resolve(in: env)
+        let top = wash.resolve(in: env)
+        let a = top.opacity
+        return Color(.sRGB,
+                     red: Double(base.red * (1 - a) + top.red * a),
+                     green: Double(base.green * (1 - a) + top.green * a),
+                     blue: Double(base.blue * (1 - a) + top.blue * a),
+                     opacity: 1)
+    }
+}
+#endif

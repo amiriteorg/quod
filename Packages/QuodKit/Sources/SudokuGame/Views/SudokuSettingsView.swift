@@ -1,0 +1,171 @@
+#if os(iOS)
+import QuodCore
+import SudokuEngine
+import SwiftUI
+
+struct SudokuSettingsView: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    @Bindable private var settings = QuodSettings.shared
+    @Bindable private var prefs = SudokuPreferences.shared
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    styles
+                        .listRowInsets(EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14))
+                    Picker("Appearance", selection: $settings.appearance) {
+                        ForEach(Appearance.allCases) { appearance in
+                            Text(appearance.name).tag(appearance)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: settings.appearance) { Haptics.shared.play(.toggle) }
+                    tints
+                } header: {
+                    Text("Look")
+                } footer: {
+                    Text("Night is a low-glow dark for playing in bed.")
+                }
+                .listRowBackground(theme.palette.surface)
+
+                Section("Play") {
+                    SettingToggle("Show timer", isOn: $prefs.showTimer)
+                    SettingToggle("Mark mistakes", detail: "Show a wrong digit the moment it’s written", isOn: $prefs.checkMistakes)
+                    SettingToggle("Highlight row, column and box", isOn: $prefs.highlightHouse)
+                    SettingToggle("Highlight matching numbers", detail: "Including pencil marks", isOn: $prefs.highlightSame)
+                    SettingToggle("Tidy notes", detail: "Writing a digit removes it from notes it can see", isOn: $prefs.autoCleanNotes)
+                    SettingToggle("Fade finished numbers", isOn: $prefs.dimFinishedDigits)
+                }
+                .listRowBackground(theme.palette.surface)
+
+                Section("Feel") {
+                    SettingToggle("Haptics", detail: "Taps, ticks and a swell when you finish", isOn: $settings.haptics)
+                }
+                .listRowBackground(theme.palette.surface)
+
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Quod is free and open source under the MIT license. No ads, no tracking, no account. Everything stays on this device.")
+                        Text("Numerals are set in Inter Display by Rasmus Andersson and Libre Baskerville by Pablo Impallari, both under the SIL Open Font License.")
+                    }
+                    .font(theme.uiFont(13, weight: .regular))
+                    .foregroundStyle(theme.palette.inkSoft)
+                    .padding(.vertical, 4)
+                    HStack {
+                        Text("Version")
+                        Spacer()
+                        Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+                            .foregroundStyle(theme.palette.inkSoft)
+                    }
+                } header: {
+                    Text("About")
+                }
+                .listRowBackground(theme.palette.surface)
+            }
+            .scrollContentBackground(.hidden)
+            .background(ThemedBackground())
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationBackground(theme.palette.background)
+    }
+
+    private var styles: some View {
+        HStack(spacing: 10) {
+            ForEach(BoardStyle.allCases) { style in
+                let isOn = settings.style == style
+                Button {
+                    Haptics.shared.play(.tick)
+                    settings.style = style
+                } label: {
+                    VStack(spacing: 8) {
+                        StyleSwatch(style: style, tone: theme.tone, tint: settings.tint)
+                            .frame(height: 92)
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(isOn ? theme.palette.accent : theme.palette.hairline, lineWidth: isOn ? 2.5 : 0.5))
+                        Text(style.name)
+                            .font(theme.uiFont(13, weight: isOn ? .semibold : .medium))
+                            .foregroundStyle(isOn ? theme.palette.ink : theme.palette.inkSoft)
+                    }
+                }
+                .buttonStyle(.press(scale: 0.95, haptic: nil))
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+    }
+
+    private var tints: some View {
+        HStack {
+            Text("Accent")
+            Spacer()
+            HStack(spacing: 10) {
+                ForEach(Tint.allCases) { tint in
+                    let color = Theme(style: settings.style, tone: theme.tone, tint: tint).palette.accent
+                    Button {
+                        Haptics.shared.play(.tick)
+                        settings.tint = tint
+                    } label: {
+                        Circle()
+                            .fill(color)
+                            .frame(width: 26, height: 26)
+                            .overlay(Circle().strokeBorder(theme.palette.background, lineWidth: settings.tint == tint ? 2.5 : 0))
+                            .overlay(Circle().strokeBorder(color, lineWidth: settings.tint == tint ? 1.5 : 0).padding(-3))
+                    }
+                    .buttonStyle(.press(scale: 0.85, haptic: nil))
+                    .accessibilityLabel(tint.name)
+                    .accessibilityAddTraits(settings.tint == tint ? .isSelected : [])
+                }
+            }
+        }
+    }
+}
+
+/// A corner of a board drawn in a given style, for the picker.
+private struct StyleSwatch: View {
+    let style: BoardStyle
+    let tone: Theme.Tone
+    let tint: Tint
+
+    var body: some View {
+        let theme = Theme(style: style, tone: tone, tint: tint)
+        let digits = [5, 0, 3, 0, 7, 0, 9, 0, 1]
+        VStack(spacing: 0) {
+            ForEach(0..<3, id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(0..<3, id: \.self) { col in
+                        let i = row * 3 + col
+                        let isSelected = i == 4
+                        Rectangle()
+                            .fill(isSelected ? theme.palette.accent : digits[i] != 0 ? theme.palette.givenFill : theme.palette.cellFill)
+                            .overlay(Rectangle().strokeBorder(theme.palette.rule, lineWidth: 0.5))
+                            .overlay {
+                                if digits[i] != 0 {
+                                    GeometryReader { proxy in
+                                        DigitGlyph(digit: digits[i], size: proxy.size.width, isGiven: i != 4,
+                                                   color: isSelected ? theme.palette.accentInk : theme.palette.givenInk)
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    }
+                                }
+                            }
+                            .aspectRatio(1, contentMode: .fit)
+                    }
+                }
+            }
+        }
+        .overlay(Rectangle().strokeBorder(theme.palette.boxRule, lineWidth: theme.boxRuleWidth))
+        .aspectRatio(1, contentMode: .fit)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(8)
+        .background(theme.palette.background)
+        .environment(\.theme, theme)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+#endif

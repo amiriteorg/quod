@@ -1,0 +1,385 @@
+import Foundation
+import Observation
+import QuodCore
+import SudokuEngine
+
+public enum InputMode: Sendable { case pen, pencil }
+
+/// A wave of light across some cells: a closed row, a finished digit, the solved grid.
+public struct Pulse: Equatable, Sendable {
+    public var id: Int
+    /// Delay before each cell lights, in seconds.
+    public var delays: [Int: Double]
+    public var strength: Double
+
+    static let none = Pulse(id: 0, delays: [:], strength: 0)
+}
+
+/// What the hint banner is showing.
+public struct Hint: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        /// A written digit that does not belong.
+        case mistake(cell: Int)
+        /// A chain of named steps ending in a placement.
+        case steps([Step], index: Int)
+        /// The techniques stall: reveal one cell.
+        case reveal(cell: Int, digit: Int)
+    }
+
+    public var kind: Kind
+
+    public var step: Step? {
+        if case let .steps(steps, index) = kind { return steps[index] }
+        return nil
+    }
+
+    /// Cells to outline on the board.
+    public var cells: Set<Int> {
+        switch kind {
+        case let .mistake(cell), let .reveal(cell, _): [cell]
+        case let .steps(steps, index): Set(steps[index].cells)
+        }
+    }
+}
+
+/// One puzzle in play: input rules, undo, timer, hints, and the feel events that go with them.
+@MainActor
+@Observable
+public final class GameSession {
+    public private(set) var game: SavedGame
+    public var mode: InputMode = .pen
+    public private(set) var pulse = Pulse.none
+    /// Bumped to shake a wrong digit.
+    public private(set) var shake: (cell: Int, id: Int) = (-1, 0)
+    /// Bumped when the grid is full but not right (with mistake marks off).
+    public private(set) var notQuite = 0
+    public private(set) var hint: Hint?
+    public private(set) var isPaused = false
+    public private(set) var isSolved = false
+
+    @ObservationIgnored private let prefs: SudokuPreferences
+    @ObservationIgnored private let feedback: (Haptics.Event) -> Void
+    @ObservationIgnored private let persist: (SavedGame) -> Void
+    @ObservationIgnored private var resumedAt: Date?
+    @ObservationIgnored private var isActive = true
+
+    private static let historyCap = 400
+
+    public init(
+        game: SavedGame,
+        prefs: SudokuPreferences = .shared,
+        feedback: @escaping (Haptics.Event) -> Void = { Haptics.shared.play($0) },
+        persist: @escaping (SavedGame) -> Void = { SudokuStore.shared.save($0) }
+    ) {
+        self.game = game
+        self.prefs = prefs
+        self.feedback = feedback
+        self.persist = persist
+        isSolved = game.completed
+        syncClock()
+    }
+
+    // MARK: Reading
+
+    public var selected: Int? { game.selected }
+
+    /// The digit under the selection, which the board highlights everywhere.
+    public var focusDigit: Int? {
+        guard let s = game.selected else { return nil }
+        let d = game.digit(at: s)
+        return d == 0 ? nil : d
+    }
+
+    public func elapsed(at date: Date = Date()) -> TimeInterval {
+        game.elapsed + (resumedAt.map { date.timeIntervalSince($0) } ?? 0)
+    }
+
+    public var isClockRunning: Bool { resumedAt != nil }
+
+    private var canPlay: Bool { !isPaused && !isSolved }
+
+    /// Digits with all nine placed and none clashing.
+    public var finishedDigits: Set<Int> {
+        let counts = game.digitCounts
+        return Set((1...9).filter { d in
+            counts[d] == 9 && !(0..<81).contains { game.digit(at: $0) == d && game.conflicts($0) }
+        })
+    }
+
+    // MARK: Clock
+
+    /// Called with the scene phase: the clock never runs in the background.
+    public func setActive(_ active: Bool) {
+        isActive = active
+        syncClock()
+    }
+
+    public func togglePause() {
+        guard !isSolved else { return }
+        isPaused.toggle()
+        hint = nil
+        feedback(.toggle)
+        syncClock()
+    }
+
+    private func syncClock() {
+        let shouldRun = isActive && !isPaused && !isSolved
+        if shouldRun, resumedAt == nil {
+            resumedAt = Date()
+        } else if !shouldRun, let started = resumedAt {
+            game.elapsed += Date().timeIntervalSince(started)
+            resumedAt = nil
+            commit()
+        }
+    }
+
+    // MARK: Selection
+
+    public func select(_ index: Int?, haptic: Bool = true) {
+        guard canPlay, game.selected != index else { return }
+        game.selected = index
+        if haptic { feedback(.tick) }
+    }
+
+    public func moveSelection(rows: Int, cols: Int) {
+        let current = game.selected ?? 40
+        let r = (Board.row(current) + rows + 9) % 9
+        let c = (Board.col(current) + cols + 9) % 9
+        select(r * 9 + c)
+    }
+
+    public func toggleMode() {
+        mode = mode == .pen ? .pencil : .pen
+        feedback(.toggle)
+    }
+
+    // MARK: Input
+
+    /// A number key: writes in pen or toggles a pencil mark, by mode.
+    public func enter(_ digit: Int) {
+        guard canPlay, let cell = game.selected else { return }
+        if game.isGiven(cell) { feedback(.deny); return }
+        if mode == .pencil { toggleNote(digit, at: cell); return }
+        if game.values[cell] == digit {
+            remember([cell])
+            game.values[cell] = 0
+            feedback(.erase)
+            commit()
+            return
+        }
+        write(digit, at: cell)
+    }
+
+    private func toggleNote(_ digit: Int, at cell: Int) {
+        guard game.digit(at: cell) == 0 else { feedback(.deny); return }
+        remember([cell])
+        game.notes[cell] ^= Board.bit(digit)
+        game.usedNotes = true
+        feedback(.note)
+        commit()
+    }
+
+    private func write(_ digit: Int, at cell: Int, fromHint: Bool = false) {
+        let bit = Board.bit(digit)
+        let clean = prefs.autoCleanNotes || game.autoNotes
+        let touchedPeers = clean ? Board.peers[cell].filter { game.notes[$0] & bit != 0 } : []
+        remember([cell] + touchedPeers)
+        game.values[cell] = digit
+        game.notes[cell] = 0
+        for peer in touchedPeers { game.notes[peer] &= ~bit }
+
+        let wrong = digit != game.solution[cell]
+        if wrong && !fromHint { game.mistakes += 1 }
+
+        if game.isSolved {
+            solve(lastCell: cell)
+        } else if wrong && prefs.checkMistakes {
+            shake = (cell, shake.id + 1)
+            feedback(.mistake)
+        } else if game.filledCount == 81 {
+            notQuite += 1
+            feedback(.mistake)
+        } else {
+            celebrate(after: cell, digit: digit)
+        }
+        commit()
+    }
+
+    /// Light up rows, columns and boxes that just closed cleanly, and a digit with all nine placed.
+    private func celebrate(after cell: Int, digit: Int) {
+        let units = [Board.rows[Board.row(cell)], Board.cols[Board.col(cell)], Board.boxes[Board.box(cell)]]
+        let closed = units.filter { unit in
+            let digits = unit.map(game.digit(at:))
+            return !digits.contains(0) && Set(digits).count == 9
+        }
+        if !closed.isEmpty {
+            var delays: [Int: Double] = [:]
+            for unit in closed { for index in unit { delays[index] = distance(cell, index) * 0.045 } }
+            emitPulse(delays, strength: 0.42)
+            feedback(.unitComplete)
+        } else if finishedDigits.contains(digit) {
+            let cells = (0..<81).filter { game.digit(at: $0) == digit }
+            emitPulse(Dictionary(uniqueKeysWithValues: cells.map { ($0, distance(cell, $0) * 0.03) }), strength: 0.34)
+            feedback(.digitComplete)
+        } else {
+            feedback(.place)
+        }
+    }
+
+    private func solve(lastCell: Int) {
+        isSolved = true
+        hint = nil
+        game.completed = true
+        game.selected = nil
+        emitPulse(Dictionary(uniqueKeysWithValues: (0..<81).map { ($0, distance(lastCell, $0) * 0.055) }), strength: 0.6)
+        feedback(.solved)
+        syncClock()
+    }
+
+    private func emitPulse(_ delays: [Int: Double], strength: Double) {
+        pulse = Pulse(id: pulse.id + 1, delays: delays, strength: strength)
+    }
+
+    private func distance(_ a: Int, _ b: Int) -> Double {
+        let dr = Double(Board.row(a) - Board.row(b)), dc = Double(Board.col(a) - Board.col(b))
+        return (dr * dr + dc * dc).squareRoot()
+    }
+
+    public func erase() {
+        guard canPlay, let cell = game.selected else { return }
+        if game.isGiven(cell) { feedback(.deny); return }
+        if game.values[cell] != 0 {
+            remember([cell])
+            game.values[cell] = 0
+        } else if game.notes[cell] != 0 {
+            remember([cell])
+            game.notes[cell] = 0
+        } else {
+            feedback(.deny)
+            return
+        }
+        feedback(.erase)
+        commit()
+    }
+
+    public func undo() {
+        guard canPlay, let move = game.history.popLast() else { feedback(.deny); return }
+        for snap in move.cells {
+            game.values[snap.index] = snap.value
+            game.notes[snap.index] = snap.notes
+        }
+        game.selected = move.cells.first?.index ?? game.selected
+        hint = nil
+        feedback(.undo)
+        commit()
+    }
+
+    public var canUndo: Bool { !game.history.isEmpty }
+
+    /// Fill every open cell with its candidates, and keep them tidy as digits go in.
+    public func setAutoNotes(_ on: Bool) {
+        guard canPlay else { return }
+        game.autoNotes = on
+        if on {
+            let open = (0..<81).filter { game.digit(at: $0) == 0 }
+            remember(open)
+            for index in open { game.notes[index] = game.candidates(at: index) }
+            game.usedNotes = true
+        }
+        feedback(.toggle)
+        commit()
+    }
+
+    public func restart() {
+        let fresh = SavedGame(kind: game.kind, puzzle: Puzzle(
+            givens: game.givens, solution: game.solution, difficulty: game.difficulty, hardest: nil, seed: ""))
+        game = fresh
+        resumedAt = nil
+        isPaused = false
+        isSolved = false
+        hint = nil
+        mode = .pen
+        feedback(.undo)
+        syncClock()
+        commit()
+    }
+
+    // MARK: Hints
+
+    public func requestHint() {
+        guard canPlay else { return }
+        if hint != nil { hint = nil; return }
+        game.hintsUsed += 1
+        feedback(.press)
+        if let wrong = (0..<81).first(where: game.isWrong) {
+            hint = Hint(kind: .mistake(cell: wrong))
+            game.selected = wrong
+        } else {
+            let steps = Grader.stepsToNextPlacement(game.board)
+            if steps.isEmpty {
+                let cell = game.selected.flatMap { game.digit(at: $0) == 0 ? $0 : nil }
+                    ?? (0..<81).first { game.digit(at: $0) == 0 } ?? 0
+                hint = Hint(kind: .reveal(cell: cell, digit: game.solution[cell]))
+                game.selected = cell
+            } else {
+                hint = Hint(kind: .steps(steps, index: 0))
+                if let target = steps[0].placement?.cell ?? steps[0].cells.first { game.selected = target }
+            }
+        }
+        commit()
+    }
+
+    /// The banner's main button: next step, place the digit, or clear the mistake.
+    public func advanceHint() {
+        guard canPlay, let current = hint else { return }
+        switch current.kind {
+        case let .mistake(cell):
+            hint = nil
+            game.selected = cell
+            remember([cell])
+            game.values[cell] = 0
+            feedback(.erase)
+            commit()
+        case let .reveal(cell, digit):
+            hint = nil
+            game.selected = cell
+            write(digit, at: cell, fromHint: true)
+        case let .steps(steps, index):
+            if index + 1 < steps.count {
+                hint = Hint(kind: .steps(steps, index: index + 1))
+                if let target = steps[index + 1].placement?.cell ?? steps[index + 1].cells.first { game.selected = target }
+                feedback(.tick)
+            } else if let placement = steps[index].placement {
+                hint = nil
+                game.selected = placement.cell
+                write(placement.digit, at: placement.cell, fromHint: true)
+            } else {
+                hint = nil
+            }
+        }
+    }
+
+    public func dismissHint() {
+        hint = nil
+    }
+
+    // MARK: Plumbing
+
+    private func remember(_ cells: [Int]) {
+        game.history.append(Move(cells: cells.map { CellSnapshot(index: $0, value: game.values[$0], notes: game.notes[$0]) }))
+        if game.history.count > Self.historyCap { game.history.removeFirst(game.history.count - Self.historyCap) }
+    }
+
+    private func commit() {
+        var snapshot = game
+        snapshot.elapsed = elapsed()
+        persist(snapshot)
+    }
+
+    /// The game with the clock folded in, for saving or finishing.
+    public var snapshot: SavedGame {
+        var copy = game
+        copy.elapsed = elapsed()
+        return copy
+    }
+}

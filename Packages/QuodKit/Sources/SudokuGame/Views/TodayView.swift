@@ -1,0 +1,446 @@
+#if os(iOS)
+import QuodCore
+import SudokuEngine
+import SwiftUI
+
+/// Resolves a route to a game once, so the screen survives the store dropping a finished game.
+struct PlayHost: View {
+    @State private var game: SavedGame?
+
+    init(route: PlayRoute, store: SudokuStore = .shared) {
+        _game = State(initialValue: store.games[route.id])
+    }
+
+    var body: some View {
+        if let game { PlayView(game: game) } else { Color.clear }
+    }
+}
+
+struct TodayView: View {
+    @Environment(\.theme) private var theme
+    @State private var router = SudokuRouter()
+    @State private var selected: Difficulty = .easy
+    @State private var preview: [Difficulty: Puzzle] = [:]
+    @State private var showSettings = false
+    private let store: SudokuStore = .shared
+
+    var body: some View {
+        let today = store.currentDay
+        NavigationStack(path: $router.path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    header(today)
+                    dailyCard(today)
+                    if let open = store.latestInProgress, open.kind.day != today {
+                        continueCard(open)
+                    }
+                    practice
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 32)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+            .background(ThemedBackground())
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: PlayRoute.self) { route in
+                PlayHost(route: route).id(route.id)
+            }
+            .sheet(isPresented: $showSettings) { SudokuSettingsView() }
+            .overlay { if router.isLoading { LoadingVeil() } }
+        }
+        .environment(router)
+        .task(id: today) {
+            selected = Difficulty.allCases.first { !store.dailiesSolved(on: today).contains($0) } ?? .medium
+            store.prefetch(today)
+            for difficulty in Difficulty.allCases {
+                preview[difficulty] = await PuzzleFactory.shared.puzzle(.daily(today), difficulty)
+            }
+        }
+    }
+
+    // MARK: Header
+
+    private func header(_ today: Day) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(today.longTitle.uppercased())
+                    .font(theme.uiFont(13, weight: .semibold))
+                    .tracking(1)
+                    .foregroundStyle(theme.palette.inkSoft)
+                ThemedTitle("Today", size: 40)
+            }
+            Spacer()
+            HStack(spacing: 8) {
+                StreakBadge(count: store.currentStreak, doneToday: !store.dailiesSolved(on: today).isEmpty)
+                Button { showSettings = true } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(theme.palette.ink)
+                        .frame(width: 38, height: 38)
+                        .background(Circle().fill(theme.palette.surface))
+                        .overlay(Circle().strokeBorder(theme.palette.hairline, lineWidth: 0.5))
+                }
+                .buttonStyle(.press(scale: 0.9))
+                .accessibilityLabel("Settings")
+            }
+        }
+        .padding(.top, 12)
+    }
+
+    // MARK: Daily
+
+    private func dailyCard(_ today: Day) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                SectionLabel("Daily puzzles")
+                Spacer()
+                Text("Same grids for everyone")
+                    .font(theme.uiFont(12))
+                    .foregroundStyle(theme.palette.inkFaint)
+            }
+            DifficultyPicker(selected: $selected) { difficulty in
+                store.status(.daily(today), difficulty)
+            }
+            HStack(alignment: .center, spacing: 18) {
+                MiniGrid(givens: preview[selected]?.givens, game: store.games[PuzzleSeed.id(.daily(today), selected)],
+                         solved: isSolved(store.status(.daily(today), selected)))
+                    .frame(width: 128, height: 128)
+                    .id(selected)
+                    .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .opacity))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(selected.title)
+                        .font(theme.uiFont(22, weight: .semibold))
+                        .foregroundStyle(theme.palette.ink)
+                    Text(selected.summary)
+                        .font(theme.uiFont(14))
+                        .foregroundStyle(theme.palette.inkSoft)
+                    if let best = store.best(selected, dailyOnly: true) {
+                        Text("Daily best \(Clock.format(best))")
+                            .font(theme.clockFont(13, weight: .medium))
+                            .foregroundStyle(theme.palette.inkFaint)
+                    }
+                    Spacer(minLength: 6)
+                    PlayButton(status: store.status(.daily(today), selected)) {
+                        let difficulty = selected
+                        router.open { await store.daily(today, difficulty) }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .animation(.spring(response: 0.4, dampingFraction: 0.85), value: selected)
+        }
+        .card()
+    }
+
+    private func isSolved(_ status: SudokuStore.Status) -> Bool {
+        if case .solved = status { return true }
+        return false
+    }
+
+    private func continueCard(_ game: SavedGame) -> some View {
+        Button { router.open(game) } label: {
+            HStack(spacing: 14) {
+                ProgressRing(progress: game.progress)
+                    .frame(width: 36, height: 36)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Continue \(game.difficulty.title.lowercased())")
+                        .font(theme.uiFont(16, weight: .semibold))
+                        .foregroundStyle(theme.palette.ink)
+                    Text(continueDetail(game))
+                        .font(theme.clockFont(13, weight: .regular))
+                        .foregroundStyle(theme.palette.inkSoft)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(theme.palette.inkFaint)
+            }
+            .card(padding: 16)
+        }
+        .buttonStyle(.press(scale: 0.98))
+    }
+
+    private func continueDetail(_ game: SavedGame) -> String {
+        let place = switch game.kind {
+        case let .daily(day): "Daily \(day.shortTitle)"
+        case let .practice(n): "Practice #\(n)"
+        }
+        return "\(place) · \(Clock.format(game.elapsed))"
+    }
+
+    // MARK: Practice
+
+    private var practice: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionLabel("Practice")
+            VStack(spacing: 0) {
+                ForEach(Difficulty.allCases) { difficulty in
+                    PracticeRow(difficulty: difficulty, store: store) {
+                        router.open { await store.practice(difficulty) }
+                    }
+                    if difficulty != .hard {
+                        Rectangle().fill(theme.palette.hairline).frame(height: 0.5).padding(.leading, 16)
+                    }
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : theme.cornerRadius + 8, style: .continuous)
+                .fill(theme.palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : theme.cornerRadius + 8, style: .continuous)
+                .strokeBorder(theme.palette.hairline, lineWidth: theme.isPixel ? 2 : 0.5))
+            Text("Unlimited puzzles, graded by the techniques they need.")
+                .font(theme.uiFont(12))
+                .foregroundStyle(theme.palette.inkFaint)
+                .padding(.leading, 4)
+        }
+    }
+}
+
+// MARK: - Pieces
+
+struct StreakBadge: View {
+    @Environment(\.theme) private var theme
+    let count: Int
+    let doneToday: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: doneToday ? "flame.fill" : "flame")
+                .foregroundStyle(count > 0 ? theme.palette.accent : theme.palette.inkFaint)
+                .symbolEffect(.bounce, value: count)
+            Text("\(count)")
+                .font(theme.clockFont(17, weight: .semibold))
+                .foregroundStyle(theme.palette.ink)
+                .contentTransition(.numericText(value: Double(count)))
+        }
+        .font(.system(size: 17, weight: .semibold))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Capsule().fill(theme.palette.surface))
+        .overlay(Capsule().strokeBorder(theme.palette.hairline, lineWidth: 0.5))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(count) day streak")
+    }
+}
+
+/// Three levels with a small status mark each; the selection slides.
+struct DifficultyPicker: View {
+    @Environment(\.theme) private var theme
+    @Namespace private var thumb
+    @Binding var selected: Difficulty
+    let status: (Difficulty) -> SudokuStore.Status
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Difficulty.allCases) { difficulty in
+                let isOn = difficulty == selected
+                Button {
+                    guard !isOn else { return }
+                    Haptics.shared.play(.tick)
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { selected = difficulty }
+                } label: {
+                    HStack(spacing: 5) {
+                        StatusMark(status: status(difficulty), onAccent: isOn)
+                        Text(difficulty.title)
+                            .font(theme.uiFont(14, weight: .semibold))
+                    }
+                    .foregroundStyle(isOn ? theme.palette.accentInk : theme.palette.ink)
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .background {
+                        if isOn {
+                            Capsule().fill(theme.palette.accent)
+                                .matchedGeometryEffect(id: "thumb", in: thumb)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.press(scale: 0.96, haptic: nil))
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Capsule().fill(theme.palette.background.opacity(theme.isDark ? 0.8 : 0.7)))
+    }
+}
+
+struct StatusMark: View {
+    @Environment(\.theme) private var theme
+    let status: SudokuStore.Status
+    var onAccent = false
+
+    var body: some View {
+        let color = onAccent ? theme.palette.accentInk : theme.palette.accent
+        switch status {
+        case .solved:
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(color)
+        case let .playing(progress, _):
+            ProgressRing(progress: progress, lineWidth: 2, tint: color).frame(width: 12, height: 12)
+        case .fresh:
+            EmptyView()
+        }
+    }
+}
+
+struct ProgressRing: View {
+    @Environment(\.theme) private var theme
+    let progress: Double
+    var lineWidth: CGFloat = 3
+    var tint: Color?
+
+    var body: some View {
+        ZStack {
+            Circle().stroke((tint ?? theme.palette.accent).opacity(0.22), lineWidth: lineWidth)
+            Circle().trim(from: 0, to: max(0.02, progress))
+                .stroke(tint ?? theme.palette.accent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .animation(.easeOut(duration: 0.4), value: progress)
+    }
+}
+
+struct PlayButton: View {
+    @Environment(\.theme) private var theme
+    let status: SudokuStore.Status
+    let action: () -> Void
+
+    var body: some View {
+        switch status {
+        case let .solved(seconds):
+            Label("Solved in \(Clock.format(seconds))", systemImage: "checkmark")
+                .font(theme.uiFont(15, weight: .semibold))
+                .foregroundStyle(theme.palette.accent)
+                .padding(.vertical, 10)
+        default:
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    Image(systemName: "play.fill").font(.system(size: 12, weight: .bold))
+                    Text(title)
+                }
+                .font(theme.uiFont(16, weight: .semibold))
+                .foregroundStyle(theme.palette.accentInk)
+                .padding(.horizontal, 20)
+                .frame(height: 44)
+                .background(Capsule().fill(theme.palette.accent))
+            }
+            .buttonStyle(.press(scale: 0.94))
+        }
+    }
+
+    private var title: String {
+        if case let .playing(_, elapsed) = status { return "Resume · \(Clock.format(elapsed))" }
+        return "Play"
+    }
+}
+
+private struct PracticeRow: View {
+    @Environment(\.theme) private var theme
+    let difficulty: Difficulty
+    let store: SudokuStore
+    let action: () -> Void
+
+    var body: some View {
+        let open = store.practiceInProgress(difficulty)
+        Button(action: action) {
+            HStack(spacing: 14) {
+                DifficultyDots(difficulty: difficulty)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(difficulty.title)
+                        .font(theme.uiFont(17, weight: .semibold))
+                        .foregroundStyle(theme.palette.ink)
+                    Text(open.map { "In progress · \(Clock.format($0.elapsed))" } ?? difficulty.summary)
+                        .font(theme.uiFont(13))
+                        .foregroundStyle(open == nil ? theme.palette.inkSoft : theme.palette.accent)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(store.best(difficulty).map(Clock.format) ?? "—")
+                        .font(theme.clockFont(17, weight: .semibold))
+                        .foregroundStyle(theme.palette.ink)
+                    Text("Best")
+                        .font(theme.uiFont(11, weight: .medium))
+                        .foregroundStyle(theme.palette.inkFaint)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(theme.palette.inkFaint)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press(scale: 0.98))
+    }
+}
+
+/// One, two or three filled dots for the level.
+struct DifficultyDots: View {
+    @Environment(\.theme) private var theme
+    let difficulty: Difficulty
+
+    var body: some View {
+        let level = Difficulty.allCases.firstIndex(of: difficulty)! + 1
+        HStack(spacing: 3) {
+            ForEach(1...3, id: \.self) { i in
+                RoundedRectangle(cornerRadius: theme.isPixel ? 0 : 2, style: .continuous)
+                    .fill(i <= level ? theme.palette.accent : theme.palette.hairline)
+                    .frame(width: 5, height: 6 + CGFloat(i) * 4)
+            }
+        }
+        .frame(width: 24, height: 20, alignment: .bottom)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A thumbnail of a puzzle: clue cells inked, the player's progress in the accent.
+struct MiniGrid: View {
+    @Environment(\.theme) private var theme
+    let givens: [Int]?
+    let game: SavedGame?
+    var solved = false
+
+    var body: some View {
+        Canvas { context, size in
+            let cell = size.width / 9
+            let p = theme.palette
+            for index in 0..<81 {
+                let rect = CGRect(x: CGFloat(index % 9) * cell, y: CGFloat(index / 9) * cell, width: cell, height: cell)
+                    .insetBy(dx: 0.6, dy: 0.6)
+                let isGiven = (givens?[index] ?? 0) != 0
+                let isFilled = (game?.values[index] ?? 0) != 0
+                let color: Color = isGiven ? p.ink.opacity(0.82) : (solved || isFilled) ? p.accent.opacity(0.75) : p.rule
+                context.fill(Path(roundedRect: rect, cornerRadius: theme.isPixel ? 0 : 1.2), with: .color(color))
+            }
+            var boxes = Path()
+            for i in 1..<3 {
+                let x = CGFloat(i * 3) * cell
+                boxes.move(to: CGPoint(x: x, y: 0)); boxes.addLine(to: CGPoint(x: x, y: size.height))
+                boxes.move(to: CGPoint(x: 0, y: x)); boxes.addLine(to: CGPoint(x: size.width, y: x))
+            }
+            context.stroke(boxes, with: .color(p.surface), lineWidth: 2.5)
+        }
+        .opacity(givens == nil ? 0.3 : 1)
+        .animation(.easeOut(duration: 0.3), value: givens == nil)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A brief veil while a puzzle is composed. Usually too quick to notice.
+struct LoadingVeil: View {
+    @Environment(\.theme) private var theme
+    @State private var visible = false
+
+    var body: some View {
+        ZStack {
+            if visible {
+                theme.palette.background.opacity(0.5).ignoresSafeArea()
+                ProgressView().controlSize(.large).tint(theme.palette.accent)
+            }
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(180))
+            withAnimation { visible = true }
+        }
+    }
+}
+#endif

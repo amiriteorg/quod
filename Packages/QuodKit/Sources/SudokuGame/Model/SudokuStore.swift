@@ -1,0 +1,229 @@
+import Foundation
+import Observation
+import QuodCore
+import SudokuEngine
+
+/// Composes puzzles off the main thread and remembers them for the session.
+public actor PuzzleFactory {
+    public static let shared = PuzzleFactory()
+    private var cache: [String: Puzzle] = [:]
+    private var running: [String: Task<Puzzle, Never>] = [:]
+
+    public func puzzle(_ kind: PuzzleKind, _ difficulty: Difficulty) async -> Puzzle {
+        let seed = PuzzleSeed.seed(kind, difficulty)
+        let key = "\(difficulty.rawValue)|\(seed)"
+        if let hit = cache[key] { return hit }
+        if let task = running[key] { return await task.value }
+        let task = Task.detached(priority: .userInitiated) {
+            Generator.generate(seed: seed, difficulty: difficulty)
+        }
+        running[key] = task
+        let puzzle = await task.value
+        cache[key] = puzzle
+        running[key] = nil
+        return puzzle
+    }
+}
+
+/// Everything Sudoku keeps on the device: games in progress, finished solves, trophies.
+@MainActor
+@Observable
+public final class SudokuStore {
+    public static let shared = SudokuStore()
+
+    public private(set) var games: [String: SavedGame]
+    public private(set) var records: [SolveRecord]
+    public private(set) var trophies: [String: Date]
+    private var nextPractice: [String: Int]
+
+    @ObservationIgnored private let gamesFile: JSONStore<[String: SavedGame]>
+    @ObservationIgnored private let recordsFile: JSONStore<[SolveRecord]>
+    @ObservationIgnored private let metaFile: JSONStore<Meta>
+    @ObservationIgnored private let today: () -> Day
+
+    struct Meta: Codable {
+        var trophies: [String: Date]
+        var nextPractice: [String: Int]
+    }
+
+    public init(root: URL? = nil, today: @escaping () -> Day = { Day.today() }) {
+        gamesFile = JSONStore(namespace: "sudoku", name: "games", root: root)
+        recordsFile = JSONStore(namespace: "sudoku", name: "records", root: root)
+        metaFile = JSONStore(namespace: "sudoku", name: "meta", root: root)
+        self.today = today
+        games = gamesFile.load() ?? [:]
+        records = recordsFile.load() ?? []
+        let meta = metaFile.load() ?? Meta(trophies: [:], nextPractice: [:])
+        trophies = meta.trophies
+        nextPractice = meta.nextPractice
+    }
+
+    public var currentDay: Day { today() }
+
+    // MARK: Status
+
+    public enum Status: Equatable {
+        case fresh
+        case playing(progress: Double, elapsed: TimeInterval)
+        case solved(seconds: TimeInterval)
+    }
+
+    public func status(_ kind: PuzzleKind, _ difficulty: Difficulty) -> Status {
+        let id = PuzzleSeed.id(kind, difficulty)
+        if let record = records.last(where: { $0.id == id }) { return .solved(seconds: record.seconds) }
+        if let game = games[id], !game.completed, game.progress > 0 || game.elapsed >= 1 {
+            return .playing(progress: game.progress, elapsed: game.elapsed)
+        }
+        return .fresh
+    }
+
+    /// The in-progress practice puzzle of a level, if any.
+    public func practiceInProgress(_ difficulty: Difficulty) -> SavedGame? {
+        games.values
+            .filter { !$0.completed && $0.difficulty == difficulty && !$0.kind.isDaily }
+            .max { $0.updatedAt < $1.updatedAt }
+    }
+
+    /// The most recently touched unfinished game.
+    public var latestInProgress: SavedGame? {
+        games.values.filter { !$0.completed && $0.filledCount > $0.givens.filter { $0 != 0 }.count }
+            .max { $0.updatedAt < $1.updatedAt }
+    }
+
+    public func practiceNumber(_ difficulty: Difficulty) -> Int { nextPractice[difficulty.rawValue] ?? 1 }
+
+    // MARK: Starting
+
+    /// Resume or begin a daily.
+    public func daily(_ day: Day, _ difficulty: Difficulty) async -> SavedGame {
+        let kind = PuzzleKind.daily(day)
+        if let game = games[PuzzleSeed.id(kind, difficulty)] { return game }
+        let puzzle = await PuzzleFactory.shared.puzzle(kind, difficulty)
+        let game = SavedGame(kind: kind, puzzle: puzzle)
+        save(game)
+        return game
+    }
+
+    /// Resume the open practice puzzle of a level, or begin the next one.
+    public func practice(_ difficulty: Difficulty, fresh: Bool = false) async -> SavedGame {
+        if !fresh, let open = practiceInProgress(difficulty) { return open }
+        if fresh, let open = practiceInProgress(difficulty), open.filledCount == open.givens.filter({ $0 != 0 }).count {
+            // An untouched puzzle is not worth skipping past.
+            return open
+        }
+        let number = practiceNumber(difficulty)
+        nextPractice[difficulty.rawValue] = number + 1
+        saveMeta()
+        let kind = PuzzleKind.practice(number)
+        let puzzle = await PuzzleFactory.shared.puzzle(kind, difficulty)
+        let game = SavedGame(kind: kind, puzzle: puzzle)
+        save(game)
+        return game
+    }
+
+    /// Warm the generator for the day's dailies so they open instantly.
+    public func prefetch(_ day: Day) {
+        Task {
+            for difficulty in Difficulty.allCases {
+                _ = await PuzzleFactory.shared.puzzle(.daily(day), difficulty)
+            }
+        }
+    }
+
+    // MARK: Saving
+
+    public func save(_ game: SavedGame) {
+        var game = game
+        game.updatedAt = Date()
+        games[game.id] = game
+        gamesFile.save(games)
+    }
+
+    public func discard(_ id: String) {
+        games[id] = nil
+        gamesFile.save(games)
+    }
+
+    // MARK: Finishing
+
+    public struct Result: Sendable {
+        public var record: SolveRecord
+        public var previousBest: TimeInterval?
+        public var isNewBest: Bool
+        public var streak: Int
+        public var streakGrew: Bool
+        public var earned: [Trophy]
+    }
+
+    /// Record a solve and work out what it earned.
+    public func finish(_ game: SavedGame, style: BoardStyle, appearance: Appearance) -> Result {
+        let streakBefore = currentStreak
+        let previousBest = best(game.difficulty)
+        let record = SolveRecord(
+            id: game.id, kind: game.kind, difficulty: game.difficulty,
+            seconds: game.elapsed.rounded(), mistakes: game.mistakes, hints: game.hintsUsed,
+            usedNotes: game.usedNotes, solvedOn: currentDay, finishedAt: Date(),
+            style: style, appearance: appearance)
+        if !records.contains(where: { $0.id == record.id }) {
+            records.append(record)
+            recordsFile.save(records)
+        }
+        games[game.id] = nil
+        gamesFile.save(games)
+
+        let isNewBest = record.countsForBest && previousBest.map { record.seconds < $0 } == true
+        let streak = currentStreak
+        let dailiesThatDay = record.kind.day.map { day in
+            Set(records.filter { $0.kind.day == day }.map(\.difficulty)).count
+        } ?? 0
+        let earned = Trophies.earned(
+            .init(record: record, solveCount: records.count, streak: streak,
+                  dailiesSolvedThatDay: dailiesThatDay, isNewBest: isNewBest),
+            owned: Set(trophies.keys))
+        for trophy in earned { trophies[trophy.id] = Date() }
+        saveMeta()
+        return Result(record: record, previousBest: previousBest, isNewBest: isNewBest,
+                      streak: streak, streakGrew: streak > streakBefore, earned: earned)
+    }
+
+    private func saveMeta() {
+        metaFile.save(Meta(trophies: trophies, nextPractice: nextPractice))
+    }
+
+    // MARK: Stats
+
+    /// Days with a daily solved on the day itself.
+    public var streakDays: Set<Day> {
+        Set(records.filter(\.countsForStreak).compactMap(\.kind.day))
+    }
+
+    public var currentStreak: Int { Streak.current(streakDays, today: currentDay) }
+    public var longestStreak: Int { Streak.longest(streakDays) }
+
+    /// Fastest unassisted time for a level, dailies and practice together.
+    public func best(_ difficulty: Difficulty, dailyOnly: Bool = false) -> TimeInterval? {
+        records.filter { $0.difficulty == difficulty && $0.countsForBest && (!dailyOnly || $0.kind.isDaily) }
+            .map(\.seconds).min()
+    }
+
+    public func average(_ difficulty: Difficulty) -> TimeInterval? {
+        let times = records.filter { $0.difficulty == difficulty }.map(\.seconds)
+        guard !times.isEmpty else { return nil }
+        return times.reduce(0, +) / Double(times.count)
+    }
+
+    public func solvedCount(_ difficulty: Difficulty? = nil) -> Int {
+        records.filter { difficulty == nil || $0.difficulty == difficulty }.count
+    }
+
+    /// Which levels of a day's dailies are solved.
+    public func dailiesSolved(on day: Day) -> Set<Difficulty> {
+        Set(records.filter { $0.kind.day == day }.map(\.difficulty))
+    }
+
+    public func dailiesStarted(on day: Day) -> Set<Difficulty> {
+        Set(games.values.filter { $0.kind.day == day && !$0.completed }.map(\.difficulty))
+    }
+
+    public var cleanSolves: Int { records.filter { $0.mistakes == 0 && $0.hints == 0 }.count }
+}
