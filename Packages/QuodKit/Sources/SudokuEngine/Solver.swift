@@ -24,7 +24,8 @@ public enum Solver {
 
         let total = empty.count
 
-        func search(_ filled: Int) -> Int {
+        // `budget` is what is still wanted, so a branch never counts past the overall limit.
+        func search(_ filled: Int, _ budget: Int) -> Int {
             if filled == total { return 1 }
             var bestAt = filled
             var bestMask: UInt16 = 0
@@ -52,15 +53,15 @@ public enum Solver {
                 let b = mask & (~mask &+ 1)
                 mask ^= b
                 rowUsed[r] |= b; colUsed[c] |= b; boxUsed[x] |= b
-                found += search(filled + 1)
+                found += search(filled + 1, budget - found)
                 rowUsed[r] ^= b; colUsed[c] ^= b; boxUsed[x] ^= b
-                if found >= limit { break }
+                if found >= budget { break }
             }
             empty.swapAt(filled, bestAt)
             return found
         }
 
-        return search(0)
+        return search(0, limit)
     }
 
     /// The unique solution, or nil when there are none or several.
