@@ -49,7 +49,7 @@ struct SudokuSettingsView: View {
                     HStack(spacing: 14) {
                         VoxelQ(size: 36, onDark: theme.isDark)
                         VStack(alignment: .leading, spacing: 2) {
-                            QuodWordmark(size: 19)
+                            QuodWordmark(height: 14)
                             Text("Logic puzzles, made properly.")
                                 .font(theme.uiFont(13))
                                 .foregroundStyle(theme.palette.inkSoft)

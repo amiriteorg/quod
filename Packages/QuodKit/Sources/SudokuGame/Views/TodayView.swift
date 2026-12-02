@@ -65,7 +65,7 @@ struct TodayView: View {
     private func header(_ today: Day) -> some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 6) {
-                QuodWordmark(size: 18)
+                QuodWordmark(height: 16)
                     .padding(.bottom, 4)
                 Text(today.longTitle.uppercased())
                     .font(theme.uiFont(13, weight: .semibold))

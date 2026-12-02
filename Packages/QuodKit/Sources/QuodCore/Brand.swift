@@ -51,23 +51,68 @@ public struct VoxelQ: View {
     }
 }
 
-/// "quod" in Inter Display with a small tangerine square, as on quod.app.
+/// "Quod" in flat pixels: the icon's Q, then a narrow lowercase "uod". The Q's tail is the one
+/// voxel in it, three tangerine cubes. Same grid as quod.app's header (site/src/wordmark.ts).
 public struct QuodWordmark: View {
     @Environment(\.theme) private var theme
-    var size: CGFloat
+    @Environment(\.displayScale) private var displayScale
+    /// Cap height in points. The cell snaps to whole device pixels, so the drawn height can be a
+    /// fraction of a point shorter.
+    var height: CGFloat
 
-    public init(size: CGFloat = 20) { self.size = size }
+    public init(height: CGFloat = 16) { self.height = height }
+
+    /// `#` ink, `*` tail cube, `.` paper. Letters are separated by one empty column.
+    static let rows: [[Character]] = {
+        let letters: [[String]] = [
+            [".###.", "#...#", "#...#", "#.*.#", "#..*.", ".##.*"],
+            ["....", "....", "#..#", "#..#", "#..#", ".###"],
+            ["....", "....", ".##.", "#..#", "#..#", ".##."],
+            ["...#", "...#", ".###", "#..#", "#..#", ".###"],
+        ]
+        return (0..<6).map { r in Array(letters.map { $0[r] }.joined(separator: ".")) }
+    }()
+
+    static var columns: Int { rows[0].count }
 
     public var body: some View {
-        HStack(alignment: .lastTextBaseline, spacing: size * 0.06) {
-            Text("quod")
-                .font(DigitFace.digit(for: .clean, size: size, given: true))
-                .foregroundStyle(theme.palette.ink)
-            RoundedRectangle(cornerRadius: size * 0.06, style: .continuous)
-                .fill(Color(hex: 0xF58A35))
-                .frame(width: size * 0.3, height: size * 0.3)
+        let cell = max(1, (height / 6 * displayScale).rounded(.down)) / displayScale
+        Canvas { ctx, _ in
+            let rows = Self.rows
+            let depth = (cell * 0.315 * displayScale).rounded() / displayScale
+            func at(_ r: Int, _ c: Int) -> Character {
+                r >= 0 && r < rows.count && c >= 0 && c < rows[r].count ? rows[r][c] : "."
+            }
+            // One path per colour, so neighbouring cells never show a seam.
+            var ink = Path(), front = Path(), top = Path(), side = Path()
+            for r in rows.indices { for c in rows[r].indices {
+                let x = CGFloat(c) * cell, y = CGFloat(r) * cell
+                switch at(r, c) {
+                case "#": ink.addRect(CGRect(x: x, y: y, width: cell, height: cell))
+                case "*":
+                    front.addRect(CGRect(x: x, y: y, width: cell, height: cell))
+                    if at(r - 1, c) != "*" {
+                        top.addLines([CGPoint(x: x, y: y), CGPoint(x: x + cell, y: y),
+                                      CGPoint(x: x + cell + depth, y: y - depth), CGPoint(x: x + depth, y: y - depth)])
+                        top.closeSubpath()
+                    }
+                    if at(r, c + 1) != "*" {
+                        side.addLines([CGPoint(x: x + cell, y: y), CGPoint(x: x + cell + depth, y: y - depth),
+                                       CGPoint(x: x + cell + depth, y: y + cell - depth), CGPoint(x: x + cell, y: y + cell)])
+                        side.closeSubpath()
+                    }
+                default: break
+                }
+            }}
+            // The cubes recede behind the flat letters, so their faces go down first.
+            ctx.fill(top, with: .color(Color(hex: 0xFFC089)))
+            ctx.fill(side, with: .color(Color(hex: 0xB8520F)))
+            ctx.fill(ink, with: .color(theme.palette.ink))
+            ctx.fill(front, with: .color(Color(hex: 0xF58A35)))
         }
+        .frame(width: cell * CGFloat(Self.columns), height: cell * 6)
         .accessibilityElement()
         .accessibilityLabel("Quod")
+        .accessibilityAddTraits(.isHeader)
     }
 }
