@@ -53,6 +53,9 @@ public enum Tint: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public var name: String { rawValue.capitalized }
 
+    /// The accents offered in pickers. Mint stays decodable for saved data but is no longer offered.
+    public static let selectable: [Tint] = [.tangerine, .ocean, .iris, .rose, .graphite]
+
     /// Accent and pen colors for light and dark.
     var swatch: (accentLight: UInt32, accentDark: UInt32, penLight: UInt32, penDark: UInt32) {
         switch self {

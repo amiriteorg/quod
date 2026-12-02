@@ -46,8 +46,18 @@ struct SudokuSettingsView: View {
                 .listRowBackground(theme.palette.surface)
 
                 Section {
+                    HStack(spacing: 14) {
+                        VoxelQ(size: 36, onDark: theme.isDark)
+                        VStack(alignment: .leading, spacing: 2) {
+                            QuodWordmark(size: 19)
+                            Text("Logic puzzles, made properly.")
+                                .font(theme.uiFont(13))
+                                .foregroundStyle(theme.palette.inkSoft)
+                        }
+                    }
+                    .padding(.vertical, 4)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Quod is free and open source under the MIT license. No ads, no tracking, no account. Everything stays on this device.")
+                        Text("Quod is free. No ads and no tracking. An account is optional, just a username and a password, and only for friends and leaderboards. Your puzzles and progress stay on this device. More at quod.app.")
                         Text("Numerals are set in Inter Display by Rasmus Andersson and Libre Baskerville by Pablo Impallari, both under the SIL Open Font License.")
                     }
                     .font(theme.uiFont(13, weight: .regular))
@@ -107,7 +117,7 @@ struct SudokuSettingsView: View {
             Text("Accent")
             Spacer()
             HStack(spacing: 10) {
-                ForEach(Tint.allCases) { tint in
+                ForEach(Tint.selectable) { tint in
                     let color = Theme(style: settings.style, tone: theme.tone, tint: tint).palette.accent
                     Button {
                         Haptics.shared.play(.tick)

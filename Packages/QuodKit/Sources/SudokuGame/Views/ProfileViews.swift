@@ -259,7 +259,7 @@ struct ProfileEditor: View {
 
                     section("Color") {
                         HStack(spacing: 12) {
-                            ForEach(Tint.allCases) { tint in
+                            ForEach(Tint.selectable) { tint in
                                 let color = Theme(style: .clean, tone: theme.tone, tint: tint).palette.accent
                                 pick(isOn: look.avatarColor == tint) { look.avatarColor = tint } label: {
                                     Circle().fill(color).frame(width: 34, height: 34)
