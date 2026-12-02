@@ -370,6 +370,7 @@ private struct PracticeRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.press(scale: 0.98))
+        .accessibilityIdentifier("practice.\(difficulty.rawValue)")
     }
 }
 

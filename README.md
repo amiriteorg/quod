@@ -59,27 +59,48 @@ Or put `ASC_KEY_ID=…` and `ASC_ISSUER_ID=…` in `~/.appstoreconnect/quod.env`
 
 The first upload needs an App Store Connect app record for `app.quod.games`. Create it in App Store Connect, or upload the first archive from Xcode's Organizer (Distribute App, then App Store Connect), which offers to create it.
 
-Tests run without Xcode's UI:
-
-```bash
-cd Packages/QuodKit && swift test
-```
-
 The app icon is drawn by `scripts/make-icon.swift`:
 
 ```bash
 swift scripts/make-icon.swift App/Quod/Assets.xcassets/AppIcon.appiconset
 ```
 
+## Tests
+
+Unit tests cover the engine, the game rules, rewards, storage and the API client. They run on the Mac without a simulator in about ten seconds:
+
+```bash
+cd Packages/QuodKit && swift test
+```
+
+The API client is tested against a stub `URLProtocol`, so no test touches the network.
+
+UI tests (`App/QuodUITests`) drive the app on a simulator: play and undo, hints through to the solve screen, notes, settings that survive a relaunch, the archive, the sign-in checks and the profile. Each test launches with its own empty storage folder, a fixed day and an API address nothing listens on (see `LaunchOptions`). Run them on a simulator of their own, because a settings test changes the simulator's stored preferences:
+
+```bash
+xcodegen generate
+UDID=$(xcrun simctl create "Quod UITest" "iPhone 17 Pro")
+xcodebuild test -project Quod.xcodeproj -scheme Quod \
+  -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData-uitest
+xcrun simctl delete "$UDID"
+```
+
+The server has its own tests:
+
+```bash
+cd server && bun test
+```
+
 ## Layout
 
 ```
 App/Quod/                 the app target: entry point and game library
+App/QuodUITests/          UI tests that drive the app on a simulator
 Packages/QuodKit/
   Sources/QuodCore/       shared by every game: themes, haptics, fonts, storage, days and streaks
   Sources/SudokuEngine/   pure Sudoku logic: solver, technique grader, seeded generator
   Sources/SudokuGame/     the Sudoku module: session, records, trophies and SwiftUI screens
-  Tests/                  engine, game and core tests
+  Tests/                  engine, game, core and online tests
 project.yml               XcodeGen spec
 ```
 

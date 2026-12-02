@@ -37,10 +37,29 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         CODE_SIGN_STYLE: Automatic
+  # End-to-end flows on a simulator. Launch arguments (see LaunchOptions) give every test a fresh
+  # storage folder, a fixed day and an unreachable API, so nothing touches api.quod.app.
+  QuodUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - App/QuodUITests
+    dependencies:
+      - target: Quod
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.quod.games.uitests
+        DEVELOPMENT_TEAM: XKA8CGC2AB
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Quod
+        CODE_SIGN_STYLE: Automatic
 schemes:
   Quod:
     build:
       targets:
         Quod: all
     test:
-      targets: []
+      targets:
+        - QuodUITests

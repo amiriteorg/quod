@@ -97,6 +97,7 @@ struct SudokuSettingsView: View {
                 }
                 .buttonStyle(.press(scale: 0.95, haptic: nil))
                 .accessibilityAddTraits(isOn ? .isSelected : [])
+                .accessibilityIdentifier("style.\(style.rawValue)")
             }
         }
     }

@@ -1,0 +1,267 @@
+import Foundation
+import Testing
+import QuodCore
+import SudokuEngine
+@testable import SudokuGame
+
+/// A session on a fixed easy puzzle with isolated preferences and a recorder for feedback events.
+@MainActor
+private struct Harness {
+    let session: GameSession
+    let prefs: SudokuPreferences
+    let recorder: Recorder
+    let suite: String
+
+    init(seed: String = "rules", checkMistakes: Bool = true) {
+        suite = "rules-\(UUID().uuidString)"
+        prefs = SudokuPreferences(defaults: UserDefaults(suiteName: suite)!)
+        prefs.checkMistakes = checkMistakes
+        let puzzle = Generator.generate(seed: seed, difficulty: .easy)
+        let recorder = Recorder()
+        self.recorder = recorder
+        session = GameSession(game: SavedGame(kind: .practice(1), puzzle: puzzle), prefs: prefs,
+                              feedback: { recorder.events.append($0) }, persist: { recorder.saved = $0 })
+    }
+
+    var game: SavedGame { session.game }
+    var openCells: [Int] { (0..<81).filter { game.givens[$0] == 0 } }
+
+    func cleanUp() { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+    /// An open cell with an open peer, for tests about notes on neighbours.
+    func openPair() -> (cell: Int, peer: Int)? {
+        for cell in openCells {
+            if let peer = Board.peers[cell].first(where: { game.givens[$0] == 0 }) { return (cell, peer) }
+        }
+        return nil
+    }
+
+    func write(_ digit: Int, at cell: Int) {
+        session.select(cell)
+        session.enter(digit)
+    }
+
+    func wrongDigit(for cell: Int) -> Int { (1...9).first { $0 != game.solution[cell] }! }
+}
+
+@MainActor
+@Suite struct SessionRulesTests {
+    @Test func theSameDigitTwiceIsANoOp() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let cell = try #require(h.openCells.first)
+        let digit = h.game.solution[cell]
+        h.write(digit, at: cell)
+        let history = h.game.history.count
+        let events = h.recorder.events.count
+        h.session.enter(digit)
+        #expect(h.game.values[cell] == digit, "A second tap must not erase the digit")
+        #expect(h.game.history.count == history)
+        #expect(h.recorder.events.count == events)
+    }
+
+    @Test func aMarkedMistakeKeepsPeerNotes() throws {
+        let h = Harness(checkMistakes: true)
+        defer { h.cleanUp() }
+        let (cell, peer) = try #require(h.openPair())
+        let wrong = h.wrongDigit(for: cell)
+        h.session.mode = .pencil
+        h.write(wrong, at: peer)
+        h.session.mode = .pen
+        h.write(wrong, at: cell)
+        #expect(h.game.isWrong(cell))
+        #expect(h.game.notes[peer] & Board.bit(wrong) != 0, "A digit shown as wrong must not clean notes")
+        #expect(h.recorder.events.last == .mistake)
+    }
+
+    @Test func anUnmarkedMistakeStillTidiesPeerNotes() throws {
+        let h = Harness(checkMistakes: false)
+        defer { h.cleanUp() }
+        let (cell, peer) = try #require(h.openPair())
+        let wrong = h.wrongDigit(for: cell)
+        h.session.mode = .pencil
+        h.write(wrong, at: peer)
+        h.session.mode = .pen
+        h.write(wrong, at: cell)
+        #expect(h.game.notes[peer] & Board.bit(wrong) == 0)
+        #expect(h.game.mistakes == 1, "Mistakes are counted with marks off too")
+        #expect(h.recorder.events.last != .mistake, "Nothing gives the mistake away")
+    }
+
+    @Test func restartKeepsTheClockMistakesAndHints() async throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let cell = try #require(h.openCells.first)
+        h.write(h.wrongDigit(for: cell), at: cell)
+        h.session.requestHint()
+        h.session.mode = .pencil
+        try await Task.sleep(for: .milliseconds(20))
+        let before = h.session.elapsed()
+
+        h.session.restart()
+        #expect(h.session.elapsed() >= before)
+        #expect(h.game.mistakes == 1)
+        #expect(h.game.hintsUsed == 1)
+        #expect(h.game.values.allSatisfy { $0 == 0 })
+        #expect(h.game.notes.allSatisfy { $0 == 0 })
+        #expect(h.game.history.isEmpty)
+        #expect(h.session.hint == nil)
+        #expect(h.session.mode == .pen)
+        #expect(h.session.isClockRunning)
+        #expect(h.recorder.saved?.elapsed ?? 0 >= before)
+    }
+
+    @Test func eraseIsDeniedOnGivensAndEmptyCells() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let given = try #require((0..<81).first { h.game.givens[$0] != 0 })
+        h.session.select(given)
+        h.session.erase()
+        #expect(h.recorder.events.last == .deny)
+        #expect(h.game.digit(at: given) == h.game.givens[given])
+
+        let cell = try #require(h.openCells.first)
+        h.session.select(cell)
+        h.session.erase()
+        #expect(h.recorder.events.last == .deny)
+        #expect(h.game.history.isEmpty)
+
+        h.session.enter(h.game.solution[cell])
+        h.session.erase()
+        #expect(h.game.values[cell] == 0)
+        #expect(h.recorder.events.last == .erase)
+    }
+
+    @Test func aNoteTwiceIsGone() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let cell = try #require(h.openCells.first)
+        h.session.mode = .pencil
+        h.write(4, at: cell)
+        #expect(h.game.notes[cell] == Board.bit(4))
+        h.session.enter(4)
+        #expect(h.game.notes[cell] == 0)
+        #expect(h.game.usedNotes)
+        #expect(h.game.values[cell] == 0)
+    }
+
+    @Test func undoHistoryIsCapped() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let cell = try #require(h.openCells.first)
+        h.session.mode = .pencil
+        h.session.select(cell)
+        for _ in 0..<450 { h.session.enter(2) }
+        #expect(h.game.history.count == 400)
+        // The oldest moves fell off; the newest still undo.
+        h.session.undo()
+        #expect(h.game.notes[cell] == Board.bit(2))
+        #expect(h.game.history.count == 399)
+    }
+
+    @Test func closingARowPulsesIt() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        // The row with the fewest gaps that still leaves the grid unsolved.
+        let row = try #require(Board.rows.filter { $0.contains { h.game.givens[$0] == 0 } }
+            .min { $0.filter { h.game.givens[$0] == 0 }.count < $1.filter { h.game.givens[$0] == 0 }.count })
+        let gaps = row.filter { h.game.givens[$0] == 0 }
+        let pulseBefore = h.session.pulse.id
+        for cell in gaps { h.write(h.game.solution[cell], at: cell) }
+        #expect(!h.session.isSolved)
+        #expect(h.recorder.events.last == .unitComplete)
+        #expect(h.session.pulse.id > pulseBefore)
+        #expect(Set(row).isSubset(of: h.session.pulse.delays.keys))
+        #expect(h.session.pulse.delays[gaps.last!] == 0, "The wave starts at the last digit")
+    }
+
+    @Test func theNinthCopyOfADigitIsCelebrated() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        // Choose a digit and a last cell whose row, column and box each keep another gap, so the
+        // finishing move closes no unit and only the digit can be celebrated.
+        func keepsAGap(_ cell: Int, _ digit: Int) -> Bool {
+            let units = [Board.rows[Board.row(cell)], Board.cols[Board.col(cell)], Board.boxes[Board.box(cell)]]
+            return units.allSatisfy { unit in unit.contains { h.game.givens[$0] == 0 && h.game.solution[$0] != digit } }
+        }
+        var choice: (digit: Int, cells: [Int], last: Int)?
+        for digit in 1...9 {
+            let cells = h.openCells.filter { h.game.solution[$0] == digit }
+            if let last = cells.first(where: { keepsAGap($0, digit) }) {
+                choice = (digit, cells, last)
+                break
+            }
+        }
+        let (digit, cells, last) = try #require(choice)
+        for cell in cells where cell != last { h.write(digit, at: cell) }
+        #expect(!h.session.finishedDigits.contains(digit))
+        h.write(digit, at: last)
+        #expect(h.recorder.events.last == .digitComplete)
+        #expect(h.session.finishedDigits.contains(digit))
+        #expect(Set(h.session.pulse.delays.keys) == Set((0..<81).filter { h.game.solution[$0] == digit }))
+    }
+
+    @Test func aFullWrongGridSaysNotQuite() throws {
+        let h = Harness(checkMistakes: false)
+        defer { h.cleanUp() }
+        let open = h.openCells
+        for cell in open.dropLast() { h.write(h.game.solution[cell], at: cell) }
+        h.write(h.wrongDigit(for: open.last!), at: open.last!)
+        #expect(h.game.filledCount == 81)
+        #expect(!h.session.isSolved)
+        #expect(h.session.notQuite == 1)
+        #expect(h.recorder.events.last == .mistake)
+    }
+
+    @Test func pausingBlocksInput() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let cell = try #require(h.openCells.first)
+        h.session.select(cell)
+        h.session.togglePause()
+        h.session.enter(h.game.solution[cell])
+        h.session.erase()
+        h.session.requestHint()
+        #expect(h.game.values[cell] == 0)
+        #expect(h.session.hint == nil)
+        #expect(h.game.hintsUsed == 0)
+        h.session.togglePause()
+        h.session.enter(h.game.solution[cell])
+        #expect(h.game.values[cell] == h.game.solution[cell])
+    }
+
+    @Test func aSecondHintTapClosesTheBannerForFree() {
+        let h = Harness()
+        defer { h.cleanUp() }
+        h.session.requestHint()
+        #expect(h.session.hint != nil)
+        #expect(h.game.hintsUsed == 1)
+        h.session.requestHint()
+        #expect(h.session.hint == nil)
+        #expect(h.game.hintsUsed == 1)
+    }
+
+    @Test func selectionWrapsAroundTheEdges() {
+        let h = Harness()
+        defer { h.cleanUp() }
+        h.session.select(0)
+        h.session.moveSelection(rows: -1, cols: 0)
+        #expect(h.session.selected == 72)
+        h.session.moveSelection(rows: 0, cols: -1)
+        #expect(h.session.selected == 80)
+        h.session.moveSelection(rows: 1, cols: 1)
+        #expect(h.session.selected == 0)
+    }
+
+    @Test func theClockStopsInTheBackground() async throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        h.session.setActive(false)
+        #expect(!h.session.isClockRunning)
+        let frozen = h.session.elapsed()
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(h.session.elapsed() == frozen)
+        h.session.setActive(true)
+        #expect(h.session.isClockRunning)
+    }
+}
