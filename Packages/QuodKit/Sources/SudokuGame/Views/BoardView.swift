@@ -187,7 +187,7 @@ private struct CellBackground: View {
             } keyframes: { _ in
                 let strength = (pulseDelay == nil || reduceMotion) ? 0 : pulseStrength
                 KeyframeTrack(\.glow) {
-                    LinearKeyframe(0, duration: pulseDelay ?? 0)
+                    LinearKeyframe(0, duration: max(pulseDelay ?? 0, 0.001))
                     CubicKeyframe(strength, duration: 0.12)
                     CubicKeyframe(0, duration: 0.65)
                 }
@@ -214,23 +214,31 @@ private struct CellContent: View {
         ZStack {
             if digit != 0 {
                 DigitGlyph(digit: digit, size: size, isGiven: isGiven, color: ink)
-                    .id(digit)
-                    .transition(reduceMotion ? .opacity : .asymmetric(
-                        insertion: .scale(scale: 0.4).combined(with: .opacity),
-                        removal: .scale(scale: 0.85).combined(with: .opacity)))
             } else if notes != 0 {
                 NotesGrid(notes: notes, size: size, focusDigit: focusDigit, isSelected: isSelected)
-                    .transition(.opacity)
             }
         }
-        .animation(.spring(response: 0.3, dampingFraction: 0.58), value: digit)
-        .animation(.easeOut(duration: 0.15), value: notes)
+        // A written digit pops in. This is a keyframe on the digit value rather than an insertion
+        // transition: a transition started in the same frame as a completion pulse could be dropped
+        // part-way and leave the new digit invisible (the last digit of a finished box vanished).
+        .keyframeAnimator(initialValue: 1.0, trigger: digit) { content, scale in
+            content.scaleEffect(scale)
+        } keyframes: { _ in
+            KeyframeTrack {
+                if digit != 0 && !reduceMotion {
+                    LinearKeyframe(0.45, duration: 0.001)
+                    SpringKeyframe(1, duration: 0.42, spring: .init(response: 0.3, dampingRatio: 0.55))
+                } else {
+                    LinearKeyframe(1, duration: 0.001)
+                }
+            }
+        }
         .keyframeAnimator(initialValue: PulseValue(), trigger: pulseID) { content, value in
             content.scaleEffect(value.scale)
         } keyframes: { _ in
             KeyframeTrack(\.scale) {
                 if let pulseDelay, !reduceMotion, digit != 0 {
-                    LinearKeyframe(1, duration: pulseDelay)
+                    LinearKeyframe(1, duration: max(pulseDelay, 0.001))
                     SpringKeyframe(1.14, duration: 0.14, spring: .snappy)
                     SpringKeyframe(1, duration: 0.45, spring: .bouncy)
                 } else {
