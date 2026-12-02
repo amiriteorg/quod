@@ -52,7 +52,7 @@ A free, open-source collection of logic puzzles that feels better than the categ
 - References the owner made binding: **Flighty** (polish, dark-first, bold numerals, vivid accent used sparingly) and the owner's own **1Pod** app; **LessWrong** for tone and clarity (minimal, clean, functional). Voice: high-minded but tongue in cheek.
 - No green accent. Tangerine is the working default until the icon is settled.
 - Interface icons are SF Symbols ("real icons"), not a custom set.
-- App icon: **parked**. Rejected so far: tile grids, letter tiles (read as Scrabble), crossword close-ups, abstract symbols (too generic), wordmarks, a pencil. The owner asked for a puzzle/game object in Flighty's manner that resembles a Q; a puzzle-piece Q (a ring with one jigsaw tab as its tail) was the last direction explored, unfinished. The icon must stand for all Quod games, not only Sudoku.
+- App icon (decided 2026-12-02): a **voxel Q** — the pixel Q from Quod's 5×7 Pixel face built from ivory cubes, seen straight on with a sliver of depth, its diagonal tail in tangerine, on a near-black ground (`scripts/make-icon.swift`). Rejected before it: tile grids, letter tiles, crossword close-ups, abstract symbols, wordmarks, a pencil, puzzle pieces, an isometric view.
 
 ## Evidence on Hand
 
