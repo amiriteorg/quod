@@ -7,69 +7,37 @@ import WidgetKit
 struct QuodEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot
-    let isEveningNudge: Bool
-    let isFreshDay: Bool
+    let resolved: WidgetSnapshot.Resolved
 
-    /// Effective streak accounting for midnight rollover before the app is opened again.
-    var effectiveStreak: Int {
-        if isFreshDay {
-            return snapshot.doneToday ? snapshot.currentStreak : 0
-        }
-        return snapshot.currentStreak
+    init(date: Date, snapshot: WidgetSnapshot, calendar: Calendar = .current) {
+        self.date = date
+        self.snapshot = snapshot
+        resolved = snapshot.resolved(for: date, calendar: calendar)
     }
 
-    var effectiveDoneToday: Bool {
-        isFreshDay ? false : snapshot.doneToday
-    }
-
-    var effectiveDailies: [WidgetSnapshot.DailyItem] {
-        guard isFreshDay else { return snapshot.dailies }
-        return [
-            .init(id: "easy", title: "Easy", state: .fresh),
-            .init(id: "medium", title: "Medium", state: .fresh),
-            .init(id: "hard", title: "Hard", state: .fresh),
-        ]
-    }
-
-    var effectiveSolvedToday: Int {
-        effectiveDailies.filter { $0.state == .solved }.count
-    }
-
-    var effectiveWeekDone: [Bool] {
-        guard isFreshDay else { return snapshot.weekDone }
-        let shifted = Array(snapshot.weekDone.dropFirst()) + [false]
-        return shifted.count == 7 ? shifted : Array(repeating: false, count: 7)
-    }
-
-    var nextDailyID: String {
-        effectiveDailies.first(where: { $0.state == .playing })?.id
-            ?? effectiveDailies.first(where: { $0.state == .fresh })?.id
-            ?? "easy"
-    }
-
-    var tapURL: URL {
-        if !effectiveDoneToday || effectiveSolvedToday < 3 {
-            return URL(string: "quod://daily/\(nextDailyID)")!
-        }
-        return URL(string: "quod://streak")!
-    }
+    var effectiveStreak: Int { resolved.effectiveStreak }
+    var effectiveDoneToday: Bool { resolved.effectiveDoneToday }
+    var effectiveDailies: [WidgetSnapshot.DailyItem] { resolved.effectiveDailies }
+    var effectiveSolvedToday: Int { resolved.effectiveSolvedToday }
+    var effectiveWeekDone: [Bool] { resolved.effectiveWeekDone }
+    var isEveningNudge: Bool { resolved.isEveningNudge }
+    var tapURL: URL { resolved.tapURL }
 }
 
 struct QuodProvider: TimelineProvider {
     func placeholder(in context: Context) -> QuodEntry {
-        QuodEntry(date: Date(), snapshot: .placeholder, isEveningNudge: false, isFreshDay: false)
+        QuodEntry(date: Date(), snapshot: .placeholder)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (QuodEntry) -> Void) {
         let snap = WidgetSnapshot.load() ?? .placeholder
-        let today = Day.today()
-        completion(QuodEntry(date: Date(), snapshot: snap, isEveningNudge: false, isFreshDay: snap.dayKey != today.key))
+        completion(QuodEntry(date: Date(), snapshot: snap))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuodEntry>) -> Void) {
         let now = Date()
         let cal = Calendar.current
-        let today = Day(now)
+        let today = Day(now, calendar: cal)
         let snap = WidgetSnapshot.load() ?? WidgetSnapshot(
             dayKey: today.key,
             currentStreak: 0,
@@ -85,23 +53,27 @@ struct QuodProvider: TimelineProvider {
             tint: .tangerine,
             style: .clean
         )
-        let isFresh = snap.dayKey != today.key
-        let hour = cal.component(.hour, from: now)
-        var entries: [QuodEntry] = [
-            QuodEntry(date: now, snapshot: snap, isEveningNudge: !snap.doneToday && hour >= 18, isFreshDay: isFresh),
-        ]
 
-        // Smart 6 PM nudge when today's streak isn't safe yet.
-        if !snap.doneToday && !isFresh && hour < 18,
+        var dates: [Date] = [now]
+        let current = snap.resolved(for: now, calendar: cal)
+        if !current.effectiveDoneToday,
            let evening = cal.date(bySettingHour: 18, minute: 0, second: 0, of: now),
            evening > now {
-            entries.append(QuodEntry(date: evening, snapshot: snap, isEveningNudge: true, isFreshDay: false))
+            dates.append(evening)
         }
 
-        // Midnight rollover entry so the widget automatically flips to the new day.
-        let tomorrow = cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: now) ?? now.addingTimeInterval(86_400))
-        entries.append(QuodEntry(date: tomorrow, snapshot: snap, isEveningNudge: false, isFreshDay: true))
+        // Midnight rollover for tomorrow (Day+1) + tomorrow's 6 PM nudge + Day+2 midnight (drops streak if tomorrow is missed).
+        if let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) {
+            dates.append(tomorrow)
+            if let tomorrowEvening = cal.date(bySettingHour: 18, minute: 0, second: 0, of: tomorrow) {
+                dates.append(tomorrowEvening)
+            }
+            if let dayAfter = cal.date(byAdding: .day, value: 2, to: cal.startOfDay(for: now)) {
+                dates.append(dayAfter)
+            }
+        }
 
+        let entries = dates.map { QuodEntry(date: $0, snapshot: snap, calendar: cal) }
         completion(Timeline(entries: entries, policy: .atEnd))
     }
 }

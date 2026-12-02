@@ -234,18 +234,10 @@ struct PlayView: View {
         }
     }
 
-    /// Post a daily solved on its own day, and refresh the stats on your profile.
+    /// Queue/post a daily solved on its own day and keep remote stats & leaderboards in sync.
     private func submitOnline(_ game: SavedGame, _ record: SolveRecord) {
-        let account = Account.shared
-        guard account.isSignedIn else { return }
-        let stats = store.remoteStats
-        Task { await account.pushStats(stats) }
-        guard let day = game.kind.day, record.countsForStreak, day >= Day(year: 2026, month: 1, day: 1) else { return }
-        let score = ScoreSubmission(date: day.key, difficulty: game.difficulty.rawValue, seconds: Int(record.seconds),
-                                    mistakes: record.mistakes, hints: record.hints,
-                                    grid: Board.string(game.board), solvedOn: record.solvedOn.key)
         Task { @MainActor in
-            rank = try? await account.submit(score)
+            rank = await store.submitOnline(game, record: record, using: Account.shared)
         }
     }
 

@@ -74,21 +74,30 @@ function getPublicBoard(deps: Deps, ctx: Ctx): Response {
 
 function getPublicPlayers(deps: Deps, ctx: Ctx): Response {
   const limit = parseLimit(ctx.url.searchParams.get('limit'))
+  const now = deps.now()
   const total = deps.db.query<{ total: number }, []>('SELECT COUNT(*) AS total FROM users').get()?.total ?? 0
   const rows = deps.db
     .query<UserRow, []>(
       `SELECT ${USER_COLUMNS} FROM users u
        ORDER BY CAST(json_extract(u.stats, '$.solved') AS INTEGER) DESC,
                 CAST(json_extract(u.stats, '$.streak') AS INTEGER) DESC,
+                CAST(json_extract(u.stats, '$.longestStreak') AS INTEGER) DESC,
                 u.created_at ASC
        LIMIT ${Math.trunc(limit)}`,
     )
     .all()
+  const players = rows
+    .map((row) => toProfile(row, now))
+    .sort((a, b) =>
+      b.stats.solved - a.stats.solved ||
+      b.stats.streak - a.stats.streak ||
+      b.stats.longestStreak - a.stats.longestStreak,
+    )
   return json(
     200,
     {
       total,
-      players: rows.map(toProfile),
+      players,
     },
     PUBLIC_HEADERS,
   )

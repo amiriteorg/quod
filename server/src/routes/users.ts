@@ -13,7 +13,7 @@ const SEARCHABLE = /^[a-z0-9_.]{1,20}$/
 function getUser(deps: Deps, ctx: UserCtx): Response {
   const viewer = ctx.session.userId
   const target = visibleUser(deps, viewer, pathUsername(ctx))
-  return json(200, { profile: toProfile(target), relation: relationOf(deps.db, viewer, target.id) })
+  return json(200, { profile: toProfile(target, deps.now()), relation: relationOf(deps.db, viewer, target.id) })
 }
 
 function getAvatar(deps: Deps, ctx: Ctx): Response {
@@ -50,7 +50,8 @@ function search(deps: Deps, ctx: UserCtx): Response {
        ORDER BY u.username LIMIT ${SEARCH_LIMIT}`,
     )
     .all({ prefix, upper: `${prefix}{`, viewer: ctx.session.userId })
-  return json(200, { users: rows.map(toProfile) })
+  const now = deps.now()
+  return json(200, { users: rows.map((row) => toProfile(row, now)) })
 }
 
 export function userRoutes(deps: Deps): Route[] {

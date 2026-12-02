@@ -42,7 +42,8 @@ export function generate(seed: string, difficulty: Difficulty): Generated {
   const cached = cache.get(key)
   if (cached) return copyGenerated(cached)
 
-  for (let attempt = 0; attempt < 36; attempt++) {
+  // Match Generator.swift: the first 36 attempts match the original web build, up to 400 acts as the safety net.
+  for (let attempt = 0; attempt < 400; attempt++) {
     const rng = mulberry32(hashString(`${key}|${attempt}`))
     const solution = morph(rng)
     const dug = dig(solution, rng, difficulty)

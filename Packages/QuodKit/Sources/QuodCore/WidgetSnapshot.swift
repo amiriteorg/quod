@@ -76,6 +76,81 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         )
     }
 
+    /// State projected onto a specific wall-clock `date`, accounting for single- and multi-day
+    /// midnight rollovers before the app is opened again.
+    public struct Resolved: Equatable, Sendable {
+        public let day: Day
+        public let daysElapsed: Int
+        public let effectiveStreak: Int
+        public let effectiveDoneToday: Bool
+        public let effectiveWeekDone: [Bool]
+        public let effectiveDailies: [DailyItem]
+        public let isEveningNudge: Bool
+
+        public var effectiveSolvedToday: Int {
+            effectiveDailies.filter { $0.state == .solved }.count
+        }
+
+        public var nextDailyID: String {
+            effectiveDailies.first(where: { $0.state == .playing })?.id
+                ?? effectiveDailies.first(where: { $0.state == .fresh })?.id
+                ?? "easy"
+        }
+
+        public var tapURL: URL {
+            if !effectiveDoneToday || effectiveSolvedToday < 3 {
+                return URL(string: "quod://daily/\(nextDailyID)")!
+            }
+            return URL(string: "quod://streak")!
+        }
+    }
+
+    public func resolved(for date: Date, calendar: Calendar = .current) -> Resolved {
+        let targetDay = Day(date, calendar: calendar)
+        let hour = calendar.component(.hour, from: date)
+        let snapDay = Day(dayKey) ?? targetDay
+        let elapsed = max(0, snapDay.days(until: targetDay, calendar: calendar))
+
+        if elapsed == 0 {
+            return Resolved(
+                day: targetDay,
+                daysElapsed: 0,
+                effectiveStreak: currentStreak,
+                effectiveDoneToday: doneToday,
+                effectiveWeekDone: normalizedWeek(weekDone),
+                effectiveDailies: dailies,
+                isEveningNudge: !doneToday && hour >= 18
+            )
+        }
+
+        // One day later: streak survives if yesterday (snapshot day) was completed; 2+ days later: missed a full day.
+        let streak = (elapsed == 1 && doneToday) ? currentStreak : 0
+        let normalized = normalizedWeek(weekDone)
+        let shift = min(7, elapsed)
+        let shiftedWeek = Array(normalized.dropFirst(shift)) + Array(repeating: false, count: shift)
+        let freshDailies: [DailyItem] = [
+            .init(id: "easy", title: "Easy", state: .fresh),
+            .init(id: "medium", title: "Medium", state: .fresh),
+            .init(id: "hard", title: "Hard", state: .fresh),
+        ]
+
+        return Resolved(
+            day: targetDay,
+            daysElapsed: elapsed,
+            effectiveStreak: streak,
+            effectiveDoneToday: false,
+            effectiveWeekDone: shiftedWeek,
+            effectiveDailies: freshDailies,
+            isEveningNudge: hour >= 18
+        )
+    }
+
+    private func normalizedWeek(_ raw: [Bool]) -> [Bool] {
+        if raw.count == 7 { return raw }
+        if raw.count > 7 { return Array(raw.suffix(7)) }
+        return Array(repeating: false, count: 7 - raw.count) + raw
+    }
+
     public var solvedTodayCount: Int { dailies.filter { $0.state == .solved }.count }
 
     /// The next daily difficulty to suggest when tapping the widget.

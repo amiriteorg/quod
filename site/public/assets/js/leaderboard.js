@@ -33,11 +33,20 @@
   const refreshBtn = root.querySelector('.lb-refresh');
 
   let active = 'players';
+  let lastLoadedAt = 0;
 
   function formatTime(sec) {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
     return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function fastestBest(best) {
+    if (!best) return null;
+    for (const [label, key] of [['Hard', 'hard'], ['Med', 'medium'], ['Easy', 'easy']]) {
+      if (typeof best[key] === 'number') return `${label} ${formatTime(best[key])}`;
+    }
+    return null;
   }
 
   function avatarNode(username, avatar) {
@@ -109,14 +118,18 @@
       if (mode === 'players') {
         const solved = item.stats?.solved ?? 0;
         const streak = item.stats?.streak ?? 0;
+        const longest = item.stats?.longestStreak ?? 0;
         const main = document.createElement('span');
         main.className = 'lb-primary';
         main.textContent = `${solved} solved`;
         stat.appendChild(main);
-        if (streak > 0) {
+        const detail = streak > 0
+          ? `${streak}d streak`
+          : (longest > 0 ? `best ${longest}d` : fastestBest(item.stats?.best));
+        if (detail) {
           const streakEl = document.createElement('span');
-          streakEl.className = 'lb-secondary';
-          streakEl.textContent = `${streak}d streak`;
+          streakEl.className = streak > 0 ? 'lb-secondary lb-streak' : 'lb-secondary';
+          streakEl.textContent = detail;
           stat.appendChild(streakEl);
         }
       } else {
@@ -151,6 +164,7 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (active !== mode) return;
+      lastLoadedAt = Date.now();
       if (mode === 'players') {
         renderRows(data.players || [], mode);
         const n = data.total ?? 0;
@@ -177,6 +191,11 @@
   if (refreshBtn) {
     refreshBtn.addEventListener('click', () => load(active));
   }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - lastLoadedAt > 15000) {
+      load(active);
+    }
+  });
 
   load('players');
 })();

@@ -40,6 +40,13 @@ public struct Day: Hashable, Comparable, Codable, Sendable, CustomStringConverti
         Day(calendar.date(byAdding: .day, value: days, to: date(calendar: calendar)) ?? Date(), calendar: calendar)
     }
 
+    /// Signed whole calendar days from `self` to `other` (e.g. yesterday.days(until: today) == 1).
+    public func days(until other: Day, calendar: Calendar = .current) -> Int {
+        let from = calendar.startOfDay(for: date(calendar: calendar))
+        let to = calendar.startOfDay(for: other.date(calendar: calendar))
+        return calendar.dateComponents([.day], from: from, to: to).day ?? 0
+    }
+
     public static func < (lhs: Day, rhs: Day) -> Bool { lhs.key < rhs.key }
 
     // Codable as the plain string key, which keeps saved files readable.

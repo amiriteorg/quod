@@ -5,6 +5,7 @@ import type { Deps } from '../deps.ts'
 import { empty, HttpError, json, MAX_AVATAR_BYTES, readBinary, readObject } from '../http.ts'
 import { toProfile } from '../profiles.ts'
 import { userRoute, type Route, type UserCtx } from '../router.ts'
+import { reconcileUserStats } from '../stats.ts'
 import { detectImageType, parseProfilePatch, parseStats } from '../validation.ts'
 import { accountOf, confirmPassword, viewerRow } from './common.ts'
 
@@ -18,13 +19,14 @@ function getMe(deps: Deps, ctx: UserCtx): Response {
     .map((entry) => entry.username)
   const incomingRequests =
     deps.db.query<{ count: number }, [number]>('SELECT COUNT(*) AS count FROM friend_requests WHERE to_id = ?').get(row.id)?.count ?? 0
-  return json(200, { profile: toProfile(row), blocked, incomingRequests })
+  return json(200, { profile: toProfile(row, deps.now()), blocked, incomingRequests })
 }
 
 async function patchProfile(deps: Deps, ctx: UserCtx): Promise<Response> {
   const patch = parseProfilePatch(await readObject(ctx.req))
   if (!patch) throw new HttpError('invalid_profile')
-  const current = toProfile(viewerRow(deps, ctx))
+  const now = deps.now()
+  const current = toProfile(viewerRow(deps, ctx), now)
   const avatar = patch.avatar ?? current.avatar
   const frame = patch.avatar?.frame ?? current.avatar.frame ?? 'none'
   deps.db
@@ -44,7 +46,7 @@ async function patchProfile(deps: Deps, ctx: UserCtx): Promise<Response> {
       bio: patch.bio === undefined ? current.bio : patch.bio,
       id: ctx.session.userId,
     })
-  return json(200, { profile: toProfile(viewerRow(deps, ctx)) })
+  return json(200, { profile: toProfile(viewerRow(deps, ctx), now) })
 }
 
 async function putAvatar(deps: Deps, ctx: UserCtx): Promise<Response> {
@@ -55,20 +57,20 @@ async function putAvatar(deps: Deps, ctx: UserCtx): Promise<Response> {
   deps.db
     .query('UPDATE users SET avatar_image = ?, avatar_image_type = ?, avatar_version = ? WHERE id = ?')
     .run(bytes, type, version, ctx.session.userId)
-  return json(200, { profile: toProfile(viewerRow(deps, ctx)) })
+  return json(200, { profile: toProfile(viewerRow(deps, ctx), deps.now()) })
 }
 
 function deleteAvatar(deps: Deps, ctx: UserCtx): Response {
   deps.db
     .query('UPDATE users SET avatar_image = NULL, avatar_image_type = NULL, avatar_version = NULL WHERE id = ?')
     .run(ctx.session.userId)
-  return json(200, { profile: toProfile(viewerRow(deps, ctx)) })
+  return json(200, { profile: toProfile(viewerRow(deps, ctx), deps.now()) })
 }
 
 async function putStats(deps: Deps, ctx: UserCtx): Promise<Response> {
   const stats = parseStats(await readObject(ctx.req))
   if (!stats) throw new HttpError('bad_request', 'Stats need solved, streak, longestStreak, best, trophies and stickers.')
-  deps.db.query('UPDATE users SET stats = ? WHERE id = ?').run(JSON.stringify(stats), ctx.session.userId)
+  reconcileUserStats(deps.db, ctx.session.userId, deps.now(), { incoming: stats })
   return empty(204)
 }
 

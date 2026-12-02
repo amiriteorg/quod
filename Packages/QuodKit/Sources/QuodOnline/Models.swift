@@ -102,7 +102,7 @@ public struct FriendsList: Codable, Sendable {
     public static let empty = FriendsList(friends: [], incoming: [], outgoing: [])
 }
 
-public struct ScoreSubmission: Codable, Sendable {
+public struct ScoreSubmission: Codable, Equatable, Sendable {
     public var date: String
     public var difficulty: String
     public var seconds: Int

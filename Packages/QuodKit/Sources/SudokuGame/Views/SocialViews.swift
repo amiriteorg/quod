@@ -13,7 +13,7 @@ struct SignInView: View {
     @Environment(\.dismiss) private var dismiss
     let account: Account
     let profile: ProfileStore
-    let stats: RemoteProfile.Stats
+    let store: SudokuStore
 
     @State private var creating = true
     @State private var username = ""
@@ -206,7 +206,7 @@ struct SignInView: View {
                         }
                     }
                 }
-                await account.pushStats(stats)
+                await store.syncOnline(using: account)
                 Haptics.shared.play(.unitComplete)
                 dismiss()
             } catch let failure as APIError {
@@ -363,14 +363,16 @@ struct SocialView: View {
                 .frame(maxWidth: .infinity)
             }
             .refreshable {
+                store.refreshDay()
                 guard account.isSignedIn else { return }
                 await account.refresh()
+                await store.syncOnline(using: account)
                 refreshNonce += 1
             }
             .scrollIndicators(.hidden)
             .background(ThemedBackground())
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $signingIn) { SignInView(account: account, profile: store.profile, stats: store.remoteStats) }
+            .sheet(isPresented: $signingIn) { SignInView(account: account, profile: store.profile, store: store) }
         }
     }
 
@@ -560,7 +562,7 @@ struct LeaderboardPanel: View {
                 difficulty = Difficulty.allCases.first { solved.contains($0) } ?? .easy
             }
         }
-        .task(id: "\(shown.key)|\(difficulty.rawValue)|\(friendsOnly)|\(refreshNonce)") {
+        .task(id: "\(shown.key)|\(difficulty.rawValue)|\(friendsOnly)|\(refreshNonce)|\(store.records.count)|\(store.syncRevision)") {
             await load(shown, clearFirst: board?.date != shown.key || board?.difficulty != difficulty.rawValue || board?.scope != (friendsOnly ? "friends" : "global"))
         }
         .sheet(item: Binding(get: { player.map(PlayerID.init) }, set: { player = $0?.id })) { p in

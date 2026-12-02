@@ -39,13 +39,19 @@ public final class SudokuStore {
     public private(set) var games: [String: SavedGame]
     public private(set) var records: [SolveRecord]
     public private(set) var trophies: [String: Date]
+    /// Increments when the local calendar day rolls over so SwiftUI views re-evaluate `currentDay`.
+    public private(set) var dayRevision = 0
+    /// Increments whenever an online score or stats sync completes so leaderboards reload immediately.
+    public private(set) var syncRevision = 0
     private var nextPractice: [String: Int]
 
     @ObservationIgnored private let gamesFile: JSONStore<[String: SavedGame]>
     @ObservationIgnored private let recordsFile: JSONStore<[SolveRecord]>
     @ObservationIgnored private let metaFile: JSONStore<Meta>
     @ObservationIgnored private let today: () -> Day
+    @ObservationIgnored private var lastObservedDay: Day
     @ObservationIgnored public let profile: ProfileStore
+    @ObservationIgnored public let pendingScores: PendingScoreQueue
 
     struct Meta: Codable {
         var trophies: [String: Date]
@@ -54,10 +60,12 @@ public final class SudokuStore {
 
     public init(root: URL? = nil, today: @escaping () -> Day = { Day.today() }, profile: ProfileStore? = nil) {
         self.profile = profile ?? ProfileStore(root: root)
+        pendingScores = PendingScoreQueue(root: root)
         gamesFile = JSONStore(namespace: "sudoku", name: "games", root: root)
         recordsFile = JSONStore(namespace: "sudoku", name: "records", root: root)
         metaFile = JSONStore(namespace: "sudoku", name: "meta", root: root)
         self.today = today
+        lastObservedDay = today()
         games = gamesFile.load() ?? [:]
         records = recordsFile.load() ?? []
         let meta = metaFile.load() ?? Meta(trophies: [:], nextPractice: [:])
@@ -84,7 +92,72 @@ public final class SudokuStore {
             trophies: trophies.count, stickers: profile.stickers.count)
     }
 
-    public var currentDay: Day { today() }
+    public var currentDay: Day {
+        _ = dayRevision
+        return today()
+    }
+
+    /// Re-check the local calendar day (e.g. on app foreground or midnight change) and refresh widgets if it changed.
+    @discardableResult
+    public func refreshDay() -> Bool {
+        let now = today()
+        guard now != lastObservedDay else { return false }
+        lastObservedDay = now
+        dayRevision += 1
+        publishWidgetSnapshot()
+        return true
+    }
+
+    /// Build a server score payload for an on-day daily solve eligible for the leaderboard.
+    public func scoreSubmission(for game: SavedGame, record: SolveRecord) -> ScoreSubmission? {
+        guard let day = game.kind.day, record.countsForStreak, day >= Day(year: 2026, month: 1, day: 1) else { return nil }
+        return ScoreSubmission(
+            date: day.key,
+            difficulty: game.difficulty.rawValue,
+            seconds: Int(record.seconds),
+            mistakes: record.mistakes,
+            hints: record.hints,
+            grid: Board.string(game.board),
+            solvedOn: record.solvedOn.key
+        )
+    }
+
+    /// Queue a finished daily solve locally and immediately submit + sync stats when signed in.
+    public func submitOnline(_ game: SavedGame, record: SolveRecord, using account: Account) async -> ScoreResult? {
+        let submission = scoreSubmission(for: game, record: record)
+        if let submission {
+            pendingScores.enqueue(submission)
+        }
+        guard account.isSignedIn else { return nil }
+
+        var result: ScoreResult?
+        if let submission {
+            do {
+                result = try await account.submit(submission)
+                pendingScores.remove(date: submission.date, difficulty: submission.difficulty)
+            } catch let error as APIError where ["invalid_solution", "implausible_time", "bad_request", "future_date"].contains(error.code) {
+                pendingScores.remove(date: submission.date, difficulty: submission.difficulty)
+            } catch {
+                // Keep queued for retry when back online.
+            }
+        }
+        _ = await pendingScores.flush(using: account, today: currentDay)
+        _ = await account.pushStats(remoteStats)
+        syncRevision += 1
+        return result
+    }
+
+    /// Flush any queued offline/guest daily scores and push fresh stats when signed in.
+    @discardableResult
+    public func syncOnline(using account: Account) async -> Int {
+        guard account.isSignedIn else { return 0 }
+        let sent = await pendingScores.flush(using: account, today: currentDay)
+        let pushed = await account.pushStats(remoteStats)
+        if sent > 0 || pushed {
+            syncRevision += 1
+        }
+        return sent
+    }
 
     // MARK: Status
 

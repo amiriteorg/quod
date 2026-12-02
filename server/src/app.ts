@@ -14,6 +14,7 @@ import { meRoutes } from './routes/me.ts'
 import { safetyRoutes } from './routes/safety.ts'
 import { scoreRoutes } from './routes/scores.ts'
 import { userRoutes } from './routes/users.ts'
+import { reconcileAllUserStats } from './stats.ts'
 
 export type AppOptions = {
   db: Database
@@ -50,6 +51,7 @@ export function createApp(options: AppOptions): FetchHandler {
     version: options.version ?? 'dev',
     passwordCost: options.passwordCost,
   })
+  reconcileAllUserStats(deps.db, deps.now())
   const router = createRouter(allRoutes(deps))
   const trustProxy = options.trustProxy ?? false
   const log = options.log ?? ((line: string) => console.log(line))

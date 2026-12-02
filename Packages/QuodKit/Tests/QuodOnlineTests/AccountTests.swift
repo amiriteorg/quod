@@ -393,3 +393,80 @@ import QuodCore
         #expect(Account.usernameProblem(name) == "Can’t start or end with .")
     }
 }
+
+@MainActor
+@Suite(.serialized) struct StatsAndPendingQueueTests {
+    private func makeSubmission(date: String = "2026-12-02", difficulty: String = "easy", seconds: Int = 180, mistakes: Int = 0, hints: Int = 0) -> ScoreSubmission {
+        ScoreSubmission(date: date, difficulty: difficulty, seconds: seconds, mistakes: mistakes, hints: hints, grid: String(repeating: "1", count: 81), solvedOn: date)
+    }
+
+    @Test func shouldPushStatsGuardsAgainstEmptyFreshInstallOverwritingRemote() {
+        let remoteWithSolves = RemoteProfile.Stats(solved: 15, streak: 3, longestStreak: 7, best: .init(easy: 120, medium: nil, hard: nil), trophies: 2, stickers: 4)
+        // Fresh device with 0 solves must NOT overwrite existing remote stats.
+        #expect(!Account.shouldPushStats(local: .empty, remote: remoteWithSolves))
+        // Fresh account (remote solved == 0) CAN push empty stats.
+        #expect(Account.shouldPushStats(local: .empty, remote: .empty))
+        // Device with >= 1 solve CAN push even if streak expired to 0.
+        let expired = RemoteProfile.Stats(solved: 1, streak: 0, longestStreak: 1, best: .init(easy: 180, medium: nil, hard: nil), trophies: 1, stickers: 1)
+        #expect(Account.shouldPushStats(local: expired, remote: remoteWithSolves))
+    }
+
+    @Test func pushStatsUpdatesLocalCachedProfileImmediately() async {
+        let stub = StubServer()
+        let tokens = MemoryTokenStore("tok")
+        let account = Account(tokens: tokens, base: stub.base, session: stub.makeSession())
+        stub.on("GET", "/v1/me", .json(200, #"{"profile":\#(Fixture.profile()),"blocked":[]}"#))
+        await account.refresh()
+        #expect(account.profile?.stats?.solved == 42)
+
+        stub.on("PUT", "/v1/me/stats", .empty(204))
+        let updated = RemoteProfile.Stats(solved: 43, streak: 7, longestStreak: 11, best: .init(easy: 150, medium: 402, hard: nil), trophies: 9, stickers: 7)
+        let ok = await account.pushStats(updated)
+        #expect(ok)
+        #expect(account.profile?.stats == updated)
+    }
+
+    @Test func pendingScoreQueueDedupesPrunesAndRetriesTransientFailures() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("quod-pending-\(UUID())")
+        let queue = PendingScoreQueue(root: root)
+
+        let slower = makeSubmission(date: "2026-12-02", difficulty: "easy", seconds: 250)
+        let faster = makeSubmission(date: "2026-12-02", difficulty: "easy", seconds: 140)
+        let old = makeSubmission(date: "2026-11-20", difficulty: "medium", seconds: 300)
+        queue.enqueue(slower)
+        queue.enqueue(faster)
+        queue.enqueue(old)
+        #expect(queue.items.count == 2)
+        #expect(queue.items.first(where: { $0.date == "2026-12-02" })?.seconds == 140)
+
+        // Reload from disk verifies persistence.
+        let reloaded = PendingScoreQueue(root: root)
+        #expect(reloaded.items.count == 2)
+
+        // Transient 500 keeps score queued; old score (>2 days) gets pruned.
+        let stub = StubServer()
+        let tokens = MemoryTokenStore("tok")
+        let account = Account(tokens: tokens, base: stub.base, session: stub.makeSession())
+        stub.on("GET", "/v1/me", .json(200, #"{"profile":\#(Fixture.profile()),"blocked":[]}"#))
+        await account.refresh()
+
+        stub.on("POST", "/v1/scores", .error(500, "internal", "Down"))
+        let sentWhileDown = await reloaded.flush(using: account, today: Day(year: 2026, month: 12, day: 2))
+        #expect(sentWhileDown == 0)
+        #expect(reloaded.items.count == 1)
+        #expect(reloaded.items[0].date == "2026-12-02")
+
+        // Next attempt succeeds and clears the queue.
+        stub.on("POST", "/v1/scores", .json(201, #"{"ranked":true,"rank":1,"total":1,"best":140}"#))
+        let sentAfterRecovery = await reloaded.flush(using: account, today: Day(year: 2026, month: 12, day: 2))
+        #expect(sentAfterRecovery == 1)
+        #expect(reloaded.items.isEmpty)
+
+        // Permanent 422 drops the bad submission so it never loops.
+        reloaded.enqueue(makeSubmission(date: "2026-12-02", difficulty: "hard", seconds: 99))
+        stub.on("POST", "/v1/scores", .error(422, "invalid_solution", "Wrong grid"))
+        let sentBad = await reloaded.flush(using: account, today: Day(year: 2026, month: 12, day: 2))
+        #expect(sentBad == 0)
+        #expect(reloaded.items.isEmpty)
+    }
+}

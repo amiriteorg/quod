@@ -43,7 +43,7 @@ function signedIn(deps: Deps, status: number, userId: number): Response {
   const token = deps.sessions.create(userId)
   const row = findUserById(deps.db, userId)
   if (!row) throw new Error('user vanished while signing in')
-  return json(status, { token, profile: toProfile(row) })
+  return json(status, { token, profile: toProfile(row, deps.now()) })
 }
 
 async function register(deps: Deps, ctx: Ctx): Promise<Response> {

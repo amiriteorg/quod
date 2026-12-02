@@ -1,6 +1,7 @@
 /** Users as other players see them, and the relations between two players. */
 
 import type { Database } from 'bun:sqlite'
+import { decayStaleStreak } from './stats.ts'
 import { EMPTY_STATS, type Avatar, type Stats } from './validation.ts'
 
 export type Profile = {
@@ -31,11 +32,12 @@ export type UserRow = {
   banner: string
   bio: string | null
   stats: string
+  stats_updated_at: number | null
 }
 
 /** Select list matching `UserRow` for a `users` table aliased as `u`. */
 export const USER_COLUMNS =
-  'u.id, u.username, u.joined, u.avatar_sticker, u.avatar_color, u.avatar_frame, u.avatar_version, u.title, u.showcase, u.tint, u.banner, u.bio, u.stats'
+  'u.id, u.username, u.joined, u.avatar_sticker, u.avatar_color, u.avatar_frame, u.avatar_version, u.title, u.showcase, u.tint, u.banner, u.bio, u.stats, u.stats_updated_at'
 
 /** What a new account looks like until the player customises it. */
 export const DEFAULT_LOOK = {
@@ -47,7 +49,9 @@ export const DEFAULT_LOOK = {
   stats: EMPTY_STATS,
 }
 
-export function toProfile(row: UserRow): Profile {
+export function toProfile(row: UserRow, nowMs?: number): Profile {
+  const parsed = JSON.parse(row.stats) as Stats
+  const stats = nowMs === undefined ? parsed : decayStaleStreak(parsed, row.stats_updated_at, nowMs)
   return {
     username: row.username,
     avatar: {
@@ -62,7 +66,7 @@ export function toProfile(row: UserRow): Profile {
     tint: row.tint,
     banner: row.banner,
     bio: row.bio,
-    stats: JSON.parse(row.stats) as Stats,
+    stats,
     joined: row.joined,
   }
 }

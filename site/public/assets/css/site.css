@@ -547,3 +547,8 @@ svg path {
   color: var(--soft);
   font-variant-numeric: tabular-nums;
 }
+
+.lb-streak {
+  color: var(--accent);
+  font-weight: 600;
+}

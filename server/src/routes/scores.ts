@@ -7,6 +7,7 @@ import type { Difficulty } from '../engine/grader.ts'
 import { HttpError, json, readObject } from '../http.ts'
 import { dailyPuzzle, FIRST_DAILY, solves } from '../puzzles.ts'
 import { userRoute, type Route, type UserCtx } from '../router.ts'
+import { reconcileUserStats } from '../stats.ts'
 import { isDifficulty, isIntegerIn } from '../validation.ts'
 
 const MIN_SECONDS = 10
@@ -87,9 +88,11 @@ function keepBest(deps: Deps, userId: number, submission: Submission, ranked: bo
 
 async function submit(deps: Deps, ctx: UserCtx): Promise<Response> {
   const submission = parseSubmission(await readObject(ctx.req))
-  const ranked = judge(submission, utcDayNumber(deps.now()))
+  const now = deps.now()
+  const ranked = judge(submission, utcDayNumber(now))
   const viewer = ctx.session.userId
   const best = keepBest(deps, viewer, submission, ranked)
+  reconcileUserStats(deps.db, viewer, now, { stampNow: true })
   if (!ranked) return json(201, { ranked, rank: null, total: null, best })
   const board: BoardQuery = { viewer, date: submission.date, difficulty: submission.difficulty, scope: 'global' }
   return json(201, {

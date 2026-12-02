@@ -50,9 +50,11 @@ struct MeView: View {
                 .frame(maxWidth: .infinity)
             }
             .refreshable {
+                store.refreshDay()
+                store.publishWidgetSnapshot()
                 guard account.isSignedIn else { return }
                 await account.refresh()
-                await account.pushStats(store.remoteStats)
+                await store.syncOnline(using: account)
             }
             .scrollIndicators(.hidden)
             .background(ThemedBackground())
@@ -60,7 +62,7 @@ struct MeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $editing) { ProfileEditor(profile: profile, account: account) }
-            .sheet(isPresented: $signingIn) { SignInView(account: account, profile: profile, stats: store.remoteStats) }
+            .sheet(isPresented: $signingIn) { SignInView(account: account, profile: profile, store: store) }
             .sheet(isPresented: $showBlocked) { BlockedAccountsSheet(account: account) }
             .sheet(item: $accountAction) { action in
                 AccountActionSheet(action: action, account: account)

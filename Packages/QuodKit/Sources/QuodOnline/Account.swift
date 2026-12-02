@@ -130,9 +130,25 @@ public final class Account {
         return URL(string: "\(root)/users/\(username.pathSegment)/avatar?v=\(v)")
     }
 
-    public func pushStats(_ stats: RemoteProfile.Stats) async {
-        guard isSignedIn else { return }
-        _ = try? await api.send("PUT", "me/stats", body: stats, as: Empty.self)
+    /// Avoid letting a fresh install with 0 local solves wipe a signed-in account's remote stats.
+    public static func shouldPushStats(local: RemoteProfile.Stats, remote: RemoteProfile.Stats?) -> Bool {
+        local.solved > 0 || (remote?.solved ?? 0) == 0
+    }
+
+    @discardableResult
+    public func pushStats(_ stats: RemoteProfile.Stats, force: Bool = false) async -> Bool {
+        guard isSignedIn else { return false }
+        guard force || Self.shouldPushStats(local: stats, remote: profile?.stats) else { return false }
+        do {
+            _ = try await api.send("PUT", "me/stats", body: stats, as: Empty.self)
+            if var current = profile {
+                current.stats = stats
+                setProfile(current)
+            }
+            return true
+        } catch {
+            return false
+        }
     }
 
     // MARK: Scores

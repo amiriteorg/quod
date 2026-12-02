@@ -7,17 +7,18 @@ import { areFriends, hasBlocked, hasRequested, toProfile, USER_COLUMNS, type Use
 import { userRoute, type Route, type UserCtx } from '../router.ts'
 import { notSelf, pathUsername, visibleUser } from './common.ts'
 
-function profilesVia(db: Database, sql: string, viewer: number) {
-  return db.query<UserRow, [number]>(sql).all(viewer).map(toProfile)
+function profilesVia(db: Database, sql: string, viewer: number, now: number) {
+  return db.query<UserRow, [number]>(sql).all(viewer).map((row) => toProfile(row, now))
 }
 
 function listFriends(deps: Deps, ctx: UserCtx): Response {
   const viewer = ctx.session.userId
+  const now = deps.now()
   const select = `SELECT ${USER_COLUMNS} FROM`
   return json(200, {
-    friends: profilesVia(deps.db, `${select} friendships f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? ORDER BY u.username`, viewer),
-    incoming: profilesVia(deps.db, `${select} friend_requests r JOIN users u ON u.id = r.from_id WHERE r.to_id = ? ORDER BY u.username`, viewer),
-    outgoing: profilesVia(deps.db, `${select} friend_requests r JOIN users u ON u.id = r.to_id WHERE r.from_id = ? ORDER BY u.username`, viewer),
+    friends: profilesVia(deps.db, `${select} friendships f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? ORDER BY u.username`, viewer, now),
+    incoming: profilesVia(deps.db, `${select} friend_requests r JOIN users u ON u.id = r.from_id WHERE r.to_id = ? ORDER BY u.username`, viewer, now),
+    outgoing: profilesVia(deps.db, `${select} friend_requests r JOIN users u ON u.id = r.to_id WHERE r.from_id = ? ORDER BY u.username`, viewer, now),
   })
 }
 

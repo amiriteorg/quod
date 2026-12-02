@@ -92,6 +92,9 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE users ADD COLUMN banner TEXT NOT NULL DEFAULT 'wash';
   ALTER TABLE users ADD COLUMN bio TEXT;
   `,
+  `
+  ALTER TABLE users ADD COLUMN stats_updated_at INTEGER;
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

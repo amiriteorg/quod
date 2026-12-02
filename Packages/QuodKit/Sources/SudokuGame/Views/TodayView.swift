@@ -81,7 +81,10 @@ struct TodayView: View {
             }
             Spacer()
             HStack(spacing: 8) {
-                StreakBadge(count: store.currentStreak, doneToday: !store.dailiesSolved(on: today).isEmpty)
+                Button { DeepLinkRouter.shared.requestedTab = 3 } label: {
+                    StreakBadge(count: store.currentStreak, doneToday: !store.dailiesSolved(on: today).isEmpty)
+                }
+                .buttonStyle(.press(scale: 0.94))
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape")
                         .font(.system(size: 17, weight: .medium))
