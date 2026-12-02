@@ -1,0 +1,86 @@
+# Quod API
+
+The online service behind Quod: accounts (username and password only), player profiles, daily
+scores and leaderboards, friends, blocks and reports. The contract is
+[`docs/API.md`](../docs/API.md); this server implements it under `/v1`.
+
+Bun + TypeScript, `bun:sqlite`, no web framework and no runtime dependencies.
+
+## Run
+
+```sh
+bun install          # dev tools only (types, tsc)
+bun run dev          # watch mode on :8787, database in ./data/quod.sqlite
+bun run start        # same, without watching
+```
+
+```sh
+curl localhost:8787/v1/health
+curl -X POST localhost:8787/v1/auth/register -d '{"username":"ada","password":"correct horse"}'
+```
+
+## Test
+
+```sh
+bun test             # every test uses a fresh in-memory database and a fake clock
+bun run typecheck    # tsc --noEmit, strict
+```
+
+## Environment
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `8787` | Listen port. |
+| `DATABASE_PATH` | `./data/quod.sqlite` (`/data/quod.sqlite` in Docker) | SQLite file. Its directory is created if missing. WAL mode, so keep the `-wal` and `-shm` files with it. |
+| `VERSION` | `dev` | Reported by `GET /v1/health`. Docker: `--build-arg VERSION=…`. |
+| `TRUST_PROXY` | unset | Set to `1` behind Traefik. Rate limits then key on the first `X-Forwarded-For` address. Without it every request appears to come from the proxy, so all clients share one auth limit (10 per minute). Only enable it when the proxy overwrites client-supplied `X-Forwarded-For` (Traefik does unless `forwardedHeaders.insecure` or `trustedIPs` say otherwise). |
+
+## Docker
+
+```sh
+docker build -t quod-api --build-arg VERSION=$(git rev-parse --short HEAD) .
+docker run -d --name quod-api -p 8787:8787 -e TRUST_PROXY=1 -v quod-data:/data quod-api
+```
+
+The image runs as the unprivileged `bun` user, stores the database on the `/data` volume and has
+a `HEALTHCHECK` on `/v1/health`. It stops cleanly on `SIGTERM`. To back up while it runs, use
+SQLite's online backup from a host or sidecar that has `sqlite3`
+(`sqlite3 quod.sqlite ".backup backup.sqlite"`); the image itself does not ship `sqlite3`.
+Copying the files is only safe with the container stopped.
+
+## Behaviour the contract leaves open
+
+- **Status codes.** One status per error code: 400 for `bad_request`, `invalid_username`,
+  `weak_password`, `invalid_profile`, `self`, `invalid_solution`, `implausible_time`,
+  `future_date`; 401 `unauthorized`, `invalid_credentials`; 404 `not_found`;
+  405 `method_not_allowed` (with `Allow`); 409 `username_taken`; 413 `payload_too_large`
+  (bodies over 16 KB); 429 `rate_limited` (with `Retry-After`); 500 `internal`.
+- **Defaults.** A new profile has avatar `{sticker: "pencil", color: "tangerine"}`, tint
+  `tangerine`, no title, an empty showcase and zeroed stats.
+- **Rate limits** are in memory and reset on restart. Auth endpoints (`/v1/auth/*`) count per
+  IP. Failed logins count per username, and wrong passwords on `POST /auth/password` and
+  `DELETE /me` count towards the same lockout. Writes are every authenticated non-GET request.
+- **Scores.** The server keeps each player's best ranked and best unranked result per puzzle.
+  `best` in the response is the best time of the same kind as the submission. Dates before
+  `2026-01-01` are refused with `bad_request`, which bounds how many puzzles a client can make the
+  server generate. Ranks are positions on the board the viewer sees (blocked players removed),
+  so `rank` from `POST /scores` matches `me.rank` from the global leaderboard.
+- **Leaderboard `limit`** defaults to 50 and is clamped to 1 to 100.
+- **Search** returns `{users: []}` for a query that cannot match a username; a missing `q` is a
+  `bad_request`. The viewer can appear in their own results.
+- **Reports** return `202` with an empty body. Reporting yourself is `400 self`; a report about a
+  player who later deletes their account is kept, without the account link.
+- **Blocks.** You may block someone who blocked you, so they stay blocked if they unblock.
+
+## Daily puzzle engine
+
+`src/engine/` (`bits.ts`, `rng.ts`, `solver.ts`, `grader.ts`, `generate.ts`) is the original
+TypeScript engine the iOS app's Swift port was written from, copied byte for byte. The server
+regenerates each daily from the same seeds the app uses (`daily:YYYY-MM-DD` for medium,
+`daily:YYYY-MM-DD:easy` and `daily:YYYY-MM-DD:hard`) and accepts a score only when the
+submitted grid is that puzzle's solution.
+
+**Keep it identical to the app.** Any change to the engine, in either place, changes which
+puzzle a seed produces and makes every honest submission fail as `invalid_solution`.
+`test/engine.test.ts` holds the app's own parity fixtures (from
+`Packages/QuodKit/Tests/SudokuEngineTests/EngineTests.swift`); both suites must agree.

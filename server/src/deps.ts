@@ -1,0 +1,50 @@
+/** Everything a route needs, built once per app so tests get isolated state. */
+
+import type { Database } from 'bun:sqlite'
+import { HttpError } from './http.ts'
+import { createPasswords, type HashCost, type Passwords } from './passwords.ts'
+import { createLimits, type Limiter, type Limits } from './ratelimit.ts'
+import { createSessions, type Sessions } from './sessions.ts'
+
+export type Deps = {
+  db: Database
+  now: () => number
+  version: string
+  sessions: Sessions
+  passwords: Passwords
+  limits: Limits
+}
+
+export type DepsOptions = {
+  db: Database
+  now: () => number
+  version: string
+  passwordCost?: HashCost
+}
+
+export function createDeps({ db, now, version, passwordCost }: DepsOptions): Deps {
+  return {
+    db,
+    now,
+    version,
+    sessions: createSessions(db, now),
+    passwords: createPasswords(passwordCost),
+    limits: createLimits(now),
+  }
+}
+
+export function rateLimited(retryAfter: number): HttpError {
+  return new HttpError('rate_limited', undefined, { 'Retry-After': String(retryAfter) })
+}
+
+/** Count one event, or throw 429 with Retry-After. */
+export function spend(limiter: Limiter, key: string): void {
+  const verdict = limiter.hit(key)
+  if (!verdict.ok) throw rateLimited(verdict.retryAfter)
+}
+
+/** Throw 429 if `key` is already over the limit, without counting. */
+export function ensureUnder(limiter: Limiter, key: string): void {
+  const verdict = limiter.check(key)
+  if (!verdict.ok) throw rateLimited(verdict.retryAfter)
+}

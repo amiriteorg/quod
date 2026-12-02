@@ -1,0 +1,12 @@
+node_modules
+data
+test
+*.sqlite
+*.sqlite-*
+.env
+.env.*
+.git
+.DS_Store
+README.md
+Dockerfile
+.dockerignore

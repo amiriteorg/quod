@@ -1,0 +1,61 @@
+/** Helpers shared by route modules. */
+
+import { ensureUnder, type Deps } from '../deps.ts'
+import { HttpError } from '../http.ts'
+import { findUserById, findUserByName, hasBlocked, type UserRow } from '../profiles.ts'
+import type { UserCtx } from '../router.ts'
+import { lookupUsername } from '../validation.ts'
+
+/** The signed-in player's row. A session outliving its user (deleted mid-request) is unauthorized. */
+export function viewerRow(deps: Deps, ctx: UserCtx): UserRow {
+  const row = findUserById(deps.db, ctx.session.userId)
+  if (!row) throw new HttpError('unauthorized')
+  return row
+}
+
+/** The `:username` path parameter, lowercased. A name that cannot exist is simply not found. */
+export function pathUsername(ctx: UserCtx): string {
+  const name = lookupUsername(ctx.params.username)
+  if (!name) throw new HttpError('not_found')
+  return name
+}
+
+export function existingUser(deps: Deps, username: string): UserRow {
+  const row = findUserByName(deps.db, username)
+  if (!row) throw new HttpError('not_found')
+  return row
+}
+
+/** A user the viewer may see: 404 when missing or when they blocked the viewer. */
+export function visibleUser(deps: Deps, viewer: number, username: string): UserRow {
+  const row = existingUser(deps, username)
+  if (row.id !== viewer && hasBlocked(deps.db, row.id, viewer)) throw new HttpError('not_found')
+  return row
+}
+
+export function notSelf(viewer: number, target: UserRow): void {
+  if (target.id === viewer) throw new HttpError('self')
+}
+
+type Account = { username: string; password_hash: string }
+
+export function accountOf(deps: Deps, userId: number): Account {
+  const row = deps.db
+    .query<Account, [number]>('SELECT username, password_hash FROM users WHERE id = ?')
+    .get(userId)
+  if (!row) throw new HttpError('unauthorized')
+  return row
+}
+
+/**
+ * Re-check the password of a signed-in account. Failures count towards the same per-username
+ * lockout as logins, so a stolen token cannot be used to guess the password.
+ */
+export async function confirmPassword(deps: Deps, account: Account, password: string): Promise<void> {
+  const limiter = deps.limits.failedLoginsByUsername
+  ensureUnder(limiter, account.username)
+  if (!(await deps.passwords.verify(password, account.password_hash))) {
+    limiter.record(account.username)
+    throw new HttpError('invalid_credentials')
+  }
+}

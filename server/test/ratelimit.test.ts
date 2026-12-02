@@ -1,0 +1,135 @@
+import { describe, expect, test } from 'bun:test'
+import { createApp } from '../src/app.ts'
+import { openDatabase } from '../src/db.ts'
+import { clientIp, createLimiter } from '../src/ratelimit.ts'
+import { expectError, MINUTE, PASSWORD, setup } from './helpers.ts'
+
+describe('sliding window', () => {
+  test('allows the limit, then reports when the oldest event leaves the window', () => {
+    let clock = 0
+    const limiter = createLimiter({ limit: 2, windowMs: 10_000, now: () => clock })
+    expect(limiter.hit('k').ok).toBe(true)
+    clock = 4_000
+    expect(limiter.hit('k').ok).toBe(true)
+    clock = 5_000
+    expect(limiter.hit('k')).toEqual({ ok: false, retryAfter: 5 })
+    clock = 10_001
+    expect(limiter.hit('k').ok).toBe(true)
+    expect(limiter.hit('other').ok).toBe(true)
+  })
+
+  test('check does not count, record does', () => {
+    const limiter = createLimiter({ limit: 1, windowMs: 1_000, now: () => 0 })
+    expect(limiter.check('k').ok).toBe(true)
+    expect(limiter.check('k').ok).toBe(true)
+    limiter.record('k')
+    expect(limiter.check('k').ok).toBe(false)
+    limiter.reset('k')
+    expect(limiter.check('k').ok).toBe(true)
+  })
+})
+
+describe('auth endpoints per IP', () => {
+  test('10 per minute per IP, then 429 with Retry-After', async () => {
+    const h = setup()
+    for (let i = 0; i < 10; i++) {
+      const reply = await h.call('POST', '/v1/auth/login', { body: { username: `user${i}`, password: PASSWORD } })
+      expectError(reply, 401, 'invalid_credentials')
+    }
+    const limited = await h.call('POST', '/v1/auth/register', { body: { username: 'ada', password: PASSWORD } })
+    expectError(limited, 429, 'rate_limited')
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1)
+    expect(Number(limited.headers.get('Retry-After'))).toBeLessThanOrEqual(60)
+    // Another address is unaffected, and the window slides.
+    expect((await h.call('POST', '/v1/auth/register', { body: { username: 'ada', password: PASSWORD }, ip: '192.0.2.99' })).status).toBe(201)
+    h.advance(MINUTE)
+    expectError(await h.call('POST', '/v1/auth/login', { body: { username: 'zed', password: PASSWORD } }), 401, 'invalid_credentials')
+  })
+
+  test('X-Forwarded-For is ignored unless the proxy is trusted', async () => {
+    const h = setup({ trustProxy: false })
+    for (let i = 0; i < 10; i++) {
+      await h.call('POST', '/v1/auth/login', { body: { username: 'ada', password: PASSWORD }, ip: `198.51.100.${i}` })
+    }
+    const reply = await h.call('POST', '/v1/auth/login', { body: { username: 'ada', password: PASSWORD }, ip: '198.51.100.200' })
+    expectError(reply, 429, 'rate_limited')
+  })
+
+  test('clientIp takes the first forwarded address only when trusted', () => {
+    const req = new Request('http://x/', { headers: { 'X-Forwarded-For': ' 203.0.113.7 , 10.0.0.1' } })
+    const server = { requestIP: () => ({ address: '10.0.0.2' }) }
+    expect(clientIp(req, server, true)).toBe('203.0.113.7')
+    expect(clientIp(req, server, false)).toBe('10.0.0.2')
+    expect(clientIp(new Request('http://x/'), undefined, false)).toBe('unknown')
+  })
+})
+
+describe('failed logins per username', () => {
+  test('5 failures in 15 minutes lock the username, even for the right password', async () => {
+    const h = setup()
+    await h.register('ada')
+    for (let i = 0; i < 5; i++) expectError(await h.login('ada', 'wrong password'), 401, 'invalid_credentials')
+    const locked = await h.login('ada', PASSWORD)
+    expectError(locked, 429, 'rate_limited')
+    expect(Number(locked.headers.get('Retry-After'))).toBeGreaterThan(14 * 60)
+    // Case does not dodge the lock; other accounts are unaffected.
+    expectError(await h.login('ADA', PASSWORD), 429, 'rate_limited')
+    await h.register('bob')
+    expect((await h.login('bob')).status).toBe(200)
+    h.advance(15 * MINUTE)
+    expect((await h.login('ada', PASSWORD)).status).toBe(200)
+  })
+
+  test('a successful login clears earlier failures', async () => {
+    const h = setup()
+    await h.register('ada')
+    for (let i = 0; i < 4; i++) await h.login('ada', 'wrong password')
+    expect((await h.login('ada')).status).toBe(200)
+    for (let i = 0; i < 4; i++) await h.login('ada', 'wrong password')
+    expect((await h.login('ada')).status).toBe(200)
+  })
+
+  test('wrong current passwords on password change count too', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    for (let i = 0; i < 5; i++) {
+      const reply = await h.call('POST', '/v1/auth/password', {
+        token,
+        body: { currentPassword: 'not the password', newPassword: 'whatever works' },
+        ip: h.freshIp(),
+      })
+      expectError(reply, 401, 'invalid_credentials')
+    }
+    expectError(await h.login('ada'), 429, 'rate_limited')
+  })
+})
+
+describe('writes per user', () => {
+  test('60 writes per minute per user', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    const other = await h.register('bob')
+    for (let i = 0; i < 60; i++) {
+      const reply = await h.call('PATCH', '/v1/me/profile', { token, body: { tint: 'ocean' } })
+      expect(reply.status).toBe(200)
+    }
+    const limited = await h.call('PATCH', '/v1/me/profile', { token, body: { tint: 'ocean' } })
+    expectError(limited, 429, 'rate_limited')
+    expect(limited.headers.get('Retry-After')).toBeTruthy()
+    // Reads are not writes, and other users have their own budget.
+    expect((await h.call('GET', '/v1/me', { token })).status).toBe(200)
+    expect((await h.call('PATCH', '/v1/me/profile', { token: other.token, body: { tint: 'iris' } })).status).toBe(200)
+    h.advance(MINUTE)
+    expect((await h.call('PATCH', '/v1/me/profile', { token, body: { tint: 'ocean' } })).status).toBe(200)
+  })
+})
+
+test('limits are per app instance', async () => {
+  const make = () =>
+    createApp({ db: openDatabase(':memory:'), log: () => {}, passwordCost: { memoryCost: 1024, timeCost: 1 } })
+  const first = make()
+  const body = JSON.stringify({ username: 'ada', password: PASSWORD })
+  for (let i = 0; i < 10; i++) await first(new Request('http://x/v1/auth/login', { method: 'POST', body }))
+  expect((await first(new Request('http://x/v1/auth/login', { method: 'POST', body }))).status).toBe(429)
+  expect((await make()(new Request('http://x/v1/auth/login', { method: 'POST', body }))).status).toBe(401)
+})

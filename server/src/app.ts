@@ -1,0 +1,92 @@
+/** The HTTP application as a plain fetch handler, so tests can inject a database and a clock. */
+
+import type { Database } from 'bun:sqlite'
+import { createDeps, spend, type Deps } from './deps.ts'
+import { assertDeclaredSize, errorResponse, HttpError } from './http.ts'
+import type { HashCost } from './passwords.ts'
+import { clientIp, type ServerLike } from './ratelimit.ts'
+import { createRouter, type Route } from './router.ts'
+import { authRoutes } from './routes/auth.ts'
+import { friendRoutes } from './routes/friends.ts'
+import { healthRoutes } from './routes/health.ts'
+import { leaderboardRoutes } from './routes/leaderboards.ts'
+import { meRoutes } from './routes/me.ts'
+import { safetyRoutes } from './routes/safety.ts'
+import { scoreRoutes } from './routes/scores.ts'
+import { userRoutes } from './routes/users.ts'
+
+export type AppOptions = {
+  db: Database
+  /** Milliseconds since the epoch. Defaults to Date.now. */
+  now?: () => number
+  version?: string
+  /** Honour X-Forwarded-For (set TRUST_PROXY=1 only behind a proxy that overwrites it). */
+  trustProxy?: boolean
+  /** Receives one line per request: method, path, status, duration. Never bodies or headers. */
+  log?: (line: string) => void
+  /** Lower argon2id cost, for tests only. */
+  passwordCost?: HashCost
+}
+
+export type FetchHandler = (req: Request, server?: ServerLike) => Promise<Response>
+
+function allRoutes(deps: Deps): Route[] {
+  return [
+    ...healthRoutes(deps),
+    ...authRoutes(deps),
+    ...meRoutes(deps),
+    ...userRoutes(deps),
+    ...scoreRoutes(deps),
+    ...leaderboardRoutes(deps),
+    ...friendRoutes(deps),
+    ...safetyRoutes(deps),
+  ]
+}
+
+export function createApp(options: AppOptions): FetchHandler {
+  const deps = createDeps({
+    db: options.db,
+    now: options.now ?? Date.now,
+    version: options.version ?? 'dev',
+    passwordCost: options.passwordCost,
+  })
+  const router = createRouter(allRoutes(deps))
+  const trustProxy = options.trustProxy ?? false
+  const log = options.log ?? ((line: string) => console.log(line))
+
+  async function handle(req: Request, url: URL, server: ServerLike | undefined): Promise<Response> {
+    const match = router.match(req.method, url.pathname)
+    if (match.kind === 'none') throw new HttpError('not_found')
+    if (match.kind === 'method') {
+      const allow = [...match.allow, 'OPTIONS'].join(', ')
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { Allow: allow } })
+      throw new HttpError('method_not_allowed', undefined, { Allow: allow })
+    }
+    assertDeclaredSize(req)
+    const { route, params } = match
+    const ip = clientIp(req, server, trustProxy)
+    if (route.authLimited) spend(deps.limits.authByIp, ip)
+    const session = route.auth ? deps.sessions.authenticate(req.headers.get('authorization')) : null
+    if (route.auth && !session) throw new HttpError('unauthorized')
+    if (session && req.method !== 'GET') spend(deps.limits.writesByUser, String(session.userId))
+    return route.run({ req, url, params, ip, session })
+  }
+
+  return async (req, server) => {
+    const started = performance.now()
+    const url = new URL(req.url)
+    let response: Response
+    try {
+      response = await handle(req, url, server)
+    } catch (error) {
+      if (error instanceof HttpError) {
+        response = errorResponse(error)
+      } else {
+        log(`error ${req.method} ${url.pathname}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)
+        response = errorResponse(new HttpError('internal'))
+      }
+    }
+    log(`${req.method} ${url.pathname} ${response.status} ${(performance.now() - started).toFixed(1)}ms`)
+    return response
+  }
+}
