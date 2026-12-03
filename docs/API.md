@@ -62,7 +62,7 @@ Accounts are a username and a password. Nothing else is collected: no email, no 
 | Method | Path | Body | Success | Errors |
 | --- | --- | --- | --- | --- |
 | POST | `/auth/register` | `{username, password}` | `201 {token, profile}` | `invalid_username`, `weak_password`, `username_taken`, `rate_limited` |
-| POST | `/auth/login` | `{username, password}` | `200 {token, profile}` | `invalid_credentials`, `rate_limited`, `bad_request` |
+| POST | `/auth/login` | `{username, password}` | `200 {token, profile}` | `invalid_credentials`, `suspended`, `rate_limited`, `bad_request` |
 | POST | `/auth/logout` | none | `204` (revokes this token) | |
 | POST | `/auth/password` | `{currentPassword, newPassword}` | `204` (revokes every other token) | `invalid_credentials`, `weak_password`, `rate_limited`, `bad_request` |
 
@@ -81,9 +81,9 @@ Accounts are a username and a password. Nothing else is collected: no email, no 
 
 | Method | Path | Success |
 | --- | --- | --- |
-| GET | `/users/:username` | `200 {profile, relation}`. `relation` is `self`, `friends`, `outgoing`, `incoming`, `blocked` or `none`. `404 not_found` if missing or if they blocked you. |
-| GET | `/users?q=ad` | `200 {users: [profile]}`. Prefix match, up to 20, excludes blocked in either direction. A query that cannot match a username returns no users; a missing `q` is `bad_request`. |
-| GET | `/users/:username/avatar?v=<imageVersion>` | No auth. `200` with the image and its type, or `404 not_found`. When `v` is the current `imageVersion` the response is cacheable for a year (`immutable`); otherwise `no-store`. `Access-Control-Allow-Origin: *`. |
+| GET | `/users/:username` | `200 {profile, relation}`. `relation` is `self`, `friends`, `outgoing`, `incoming`, `blocked` or `none`. `404 not_found` if missing, suspended, or if they blocked you. |
+| GET | `/users?q=ad` | `200 {users: [profile]}`. Prefix match, up to 20, excludes blocked in either direction and suspended players. A query that cannot match a username returns no users; a missing `q` is `bad_request`. |
+| GET | `/users/:username/avatar?v=<imageVersion>` | No auth. `200` with the image and its type, or `404 not_found` (also for a suspended player). When `v` is the current `imageVersion` the response is cacheable for a year (`immutable`); otherwise `no-store`. `Access-Control-Allow-Origin: *`. |
 
 ## Scores and leaderboards
 
@@ -98,11 +98,11 @@ The server regenerates that day's puzzle with the same seeded generator as the a
 
 A score is **ranked** when it has no hints, `solvedOn == date`, and the server's clock is within that date's real time-zone envelope: from 14 hours before its UTC midnight (UTC+14) to 36 hours after (UTC−12), plus 12 hours for the app's offline queue. Tomorrow's daily is never ranked before it is tomorrow somewhere. Unranked scores are kept for the player's own history but never appear on boards. Only each player's best ranked time per puzzle counts.
 
-Response `201 {ranked, rank, total, best}`. `rank` and `total` are on the global board, null when unranked. `best` is the player's best time of the same kind (ranked or not) for that puzzle.
+Response `201 {ranked, rank, total, best}`. `rank` and `total` are on the global board, null when unranked; `rank` is also null when the operator hid that score (see Moderation). `best` is the player's best time of the same kind (ranked or not) for that puzzle.
 
 `GET /leaderboards/:date/:difficulty?scope=global|friends&limit=50`
 
-`200 {date, difficulty, scope, total, entries: [LeaderboardEntry], me: LeaderboardEntry|null}`. Ordered by seconds, then mistakes, then earliest submission. The friends scope includes you. Players you blocked, or who blocked you, are left out, and ranks are positions on the board you see. `limit` defaults to 50 and is clamped to 1–100.
+`200 {date, difficulty, scope, total, entries: [LeaderboardEntry], me: LeaderboardEntry|null}`. Ordered by seconds, then mistakes, then earliest submission. The friends scope includes you. Players you blocked, or who blocked you, are left out, as are scores the operator hid and suspended players; ranks are positions on the board you see. `limit` defaults to 50 and is clamped to 1–100.
 
 ### Public (no auth)
 
@@ -110,8 +110,8 @@ For quod.app. `Access-Control-Allow-Origin: *`, `Cache-Control: public, max-age=
 
 | Method | Path | Success |
 | --- | --- | --- |
-| GET | `/public/leaderboards/:date/:difficulty?limit=50` | `200 {date, difficulty, total, entries: [LeaderboardEntry]}`. `date` may be `today` (the server's UTC date). Same order as above, with no blocks applied. |
-| GET | `/public/players?limit=50` | `200 {total, players: [profile]}`. Ranked by verified dailies solved, then current and longest verified streak; `stats` are the public, verified ones (see Stats). `total` counts every account. |
+| GET | `/public/leaderboards/:date/:difficulty?limit=50` | `200 {date, difficulty, total, entries: [LeaderboardEntry]}`. `date` may be `today` (the server's UTC date). Same order as above, with no blocks applied; hidden scores and suspended players are left out. |
+| GET | `/public/players?limit=50` | `200 {total, players: [profile]}`. Ranked by verified dailies solved, then current and longest verified streak; `stats` are the public, verified ones (see Stats). `total` counts every account that is not suspended. |
 
 ## Friends
 
@@ -131,6 +131,14 @@ Friendship is mutual. Asking someone who already asked you makes you friends at 
 | DELETE | `/blocks/:username` | none | `204` |
 | POST | `/reports` | `{username, reason}` (`reason` 1–500 characters after cleaning) | `202`. Stored for the operator to review. `400 self` for yourself, `404` for an unknown user. |
 
+### Moderation
+
+The operator acts on reports with a command-line tool on the server (`server/README.md`, "Moderation"); there is no moderation endpoint.
+
+- **Hidden score.** Left out of every board (ranks close up) and of verified stats and streaks. It stays hidden when the player later beats its time; `POST /scores` then answers with `rank: null`.
+- **Suspended account.** Treated as a missing one by everyone else: left out of boards, `/public/players` and its `total`, search, friend lists, incoming requests and block lists, and `404 not_found` for its profile, its avatar, and friend, block and report requests that name it. Nothing is deleted, so all of it returns when the suspension is lifted, and the username stays taken (`register` answers `409 username_taken`).
+- Suspending deletes the account's sessions; a token it still holds is `401 unauthorized`. Signing in with its right password is **`403 suspended`**, whose message players see as is: "This account is suspended. If you think that is a mistake, write to hello@quod.app." A wrong password is still `invalid_credentials`, so a guess never learns that an account is suspended.
+
 ## Health
 
 `GET /health` → `200 {"ok": true, "version": "…"}`. No auth.
@@ -141,6 +149,7 @@ Friendship is mutual. Asking someone who already asked you makes you friends at 
 | --- | --- |
 | 400 | `bad_request`, `invalid_username`, `weak_password`, `invalid_profile`, `invalid_image`, `self`, `invalid_solution`, `implausible_time`, `future_date` |
 | 401 | `unauthorized` (missing, invalid or expired token), `invalid_credentials` |
+| 403 | `suspended` (signing in to a suspended account) |
 | 404 | `not_found` |
 | 405 | `method_not_allowed` (with `Allow`) |
 | 409 | `username_taken` |
