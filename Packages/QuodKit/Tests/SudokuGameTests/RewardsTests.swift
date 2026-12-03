@@ -256,6 +256,24 @@ private func accomplishment(_ id: String) -> Accomplishment { Accomplishments.al
         #expect(store.games[game.id] == nil)
     }
 
+    /// A daily solved, then reopened from a widget and solved faster, must not count again: no new
+    /// best, no speed trophy, and the first time stays the record (it is what was submitted).
+    @Test func aReplayOfASolvedDailyEarnsNothing() {
+        let (storeRoot, profileRoot) = roots()
+        let store = SudokuStore(root: storeRoot, today: { today }, profile: ProfileStore(root: profileRoot))
+        let first = store.finish(finished(.easy, .daily(today), seconds: 250), style: .clean, appearance: .system)
+        #expect(!first.isReplay)
+
+        let replay = store.finish(finished(.easy, .daily(today), seconds: 90), style: .clean, appearance: .system)
+        #expect(replay.isReplay)
+        #expect(replay.record.seconds == 250)
+        #expect(!replay.isNewBest)
+        #expect(replay.earned.isEmpty && replay.stickers.isEmpty && replay.levelUps.isEmpty)
+        #expect(!store.trophies.keys.contains("quick"), "Easy under 3:00 must not come from a replay")
+        #expect(store.records.count == 1)
+        #expect(store.best(.easy) == 250)
+    }
+
     @Test func reconcileBackfillsRewardsForEarlierSolves() {
         let (storeRoot, profileRoot) = roots()
         let before = SudokuStore(root: storeRoot, today: { today }, profile: ProfileStore(root: profileRoot))

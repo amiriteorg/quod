@@ -15,8 +15,15 @@ final class SudokuRouter {
     var path: [PlayRoute] = []
     var isLoading = false
 
+    /// Show a game. If it is already open, go back to it instead of stacking a second copy, whose
+    /// stale session would later save over the newer one.
     func open(_ game: SavedGame) {
-        path.append(PlayRoute(id: game.id))
+        let route = PlayRoute(id: game.id)
+        if let index = path.firstIndex(of: route) {
+            path = Array(path.prefix(through: index))
+        } else {
+            path.append(route)
+        }
     }
 
     func replace(with game: SavedGame) {
@@ -48,6 +55,7 @@ struct PlayView: View {
     @State private var showSettings = false
     @State private var confirmRestart = false
     @State private var notQuiteVisible = false
+    @State private var advancing = false
     @FocusState private var focused: Bool
 
     private let store: SudokuStore
@@ -99,14 +107,20 @@ struct PlayView: View {
         .confirmationDialog("Start this puzzle again?", isPresented: $confirmRestart, titleVisibility: .visible) {
             Button("Restart", role: .destructive) { withAnimation { session.restart() } }
         } message: {
-            Text("Your digits, notes and time will be cleared.")
+            Text("Your digits and notes will be cleared. The clock keeps running.")
         }
-        .onChange(of: scenePhase) { _, phase in session.setActive(phase == .active) }
+        .onChange(of: scenePhase) { _, phase in
+            session.setActive(phase == .active)
+            // Leaving the app pauses the game, so the player comes back to the paused card.
+            if phase == .background { session.pause() }
+        }
         .onChange(of: session.isSolved) { _, solved in if solved { finish() } }
         .onChange(of: session.notQuite) { showNotQuite() }
         .onAppear {
             Haptics.shared.prepare()
             focused = true
+            // onDisappear stops the clock when another screen covers this one; start it again on return.
+            session.setActive(scenePhase == .active)
         }
         .onDisappear { session.setActive(false) }
         .focusable()
@@ -180,6 +194,7 @@ struct PlayView: View {
             } label: {
                 Image(systemName: "ellipsis")
             }
+            .disabled(session.isSolved)
             .accessibilityLabel("More")
         }
     }
@@ -228,7 +243,7 @@ struct PlayView: View {
     private func finish() {
         let game = session.snapshot
         let outcome = store.finish(game, style: settings.style, appearance: settings.appearance)
-        submitOnline(game, outcome.record)
+        if !outcome.isReplay { submitOnline(game, outcome.record) }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(reduceMotion ? 300 : 1150))
             withAnimation(.easeOut(duration: 0.3)) { result = outcome }
@@ -243,6 +258,8 @@ struct PlayView: View {
     }
 
     private func next() {
+        guard !advancing else { return }
+        advancing = true
         let difficulty = session.game.difficulty
         switch session.game.kind {
         case .practice:

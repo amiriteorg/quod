@@ -222,6 +222,14 @@ public final class GameSession {
         syncClock()
     }
 
+    /// Pause without toggling: for leaving the app. Does nothing once solved or already paused.
+    public func pause() {
+        guard !isSolved, !isPaused else { return }
+        isPaused = true
+        hint = nil
+        syncClock()
+    }
+
     public func togglePause() {
         guard !isSolved else { return }
         isPaused.toggle()
@@ -448,6 +456,8 @@ public final class GameSession {
 
     /// Clear the grid. The clock, mistakes and hints carry on, so restarting never buys a better time.
     public func restart() {
+        // A solved game has a record already; restarting it would leave an orphan in progress.
+        guard !isSolved else { return }
         var fresh = SavedGame(kind: game.kind, puzzle: Puzzle(
             givens: game.givens, solution: game.solution, difficulty: game.difficulty, hardest: nil, seed: ""))
         fresh.elapsed = elapsed()

@@ -62,6 +62,8 @@ struct TodayView: View {
             guard let target else { return }
             DeepLinkRouter.shared.pendingDaily = nil
             selected = target
+            // A solved daily is shown as solved, not reopened as a fresh grid to replay.
+            if case .solved = store.status(.daily(store.currentDay), target) { return }
             router.open { await store.daily(store.currentDay, target) }
         }
     }

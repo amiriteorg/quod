@@ -294,6 +294,29 @@ final class Recorder {
         session.togglePause()
         #expect(session.isClockRunning)
     }
+
+    /// Leaving the app pauses; pausing twice does not unpause, and a solved game stays solved.
+    @Test func pauseIsNotAToggle() {
+        let (session, _) = makeSession()
+        session.pause()
+        session.pause()
+        #expect(session.isPaused)
+        #expect(!session.isClockRunning)
+    }
+
+    @Test func aSolvedGameCannotRestartOrPause() {
+        let (session, _) = makeSession()
+        for cell in (0..<81) where session.game.givens[cell] == 0 {
+            session.select(cell)
+            session.enter(session.game.solution[cell])
+        }
+        #expect(session.isSolved)
+        session.restart()
+        session.pause()
+        #expect(session.isSolved, "Restart must not reopen a solved game")
+        #expect(session.game.completed)
+        #expect(!session.isPaused)
+    }
 }
 
 @MainActor

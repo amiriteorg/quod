@@ -257,6 +257,8 @@ public final class SudokuStore {
         public var stickers: [Sticker]
         public var titles: [String]
         public var levelUps: [Accomplishments.LevelUp]
+        /// The puzzle was solved before. A replay earns nothing and is not submitted.
+        public var isReplay = false
     }
 
     /// Record a solve and work out what it earned.
@@ -264,15 +266,21 @@ public final class SudokuStore {
         let streakBefore = currentStreak
         let summaryBefore = summary
         let previousBest = best(game.difficulty)
+        if let earlier = records.first(where: { $0.id == game.id }) {
+            // Solved before (a widget or archive replay): keep the first solve, award nothing again.
+            games[game.id] = nil
+            gamesFile.save(games)
+            return Result(record: earlier, previousBest: previousBest, isNewBest: false,
+                          streak: streakBefore, streakGrew: false, earned: [], stickers: [],
+                          titles: [], levelUps: [], isReplay: true)
+        }
         let record = SolveRecord(
             id: game.id, kind: game.kind, difficulty: game.difficulty,
             seconds: game.elapsed.rounded(), mistakes: game.mistakes, hints: game.hintsUsed,
             usedNotes: game.usedNotes, solvedOn: currentDay, finishedAt: Date(),
             style: style, appearance: appearance)
-        if !records.contains(where: { $0.id == record.id }) {
-            records.append(record)
-            recordsFile.save(records)
-        }
+        records.append(record)
+        recordsFile.save(records)
         games[game.id] = nil
         gamesFile.save(games)
 
