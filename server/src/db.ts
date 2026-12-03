@@ -109,6 +109,16 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE users DROP COLUMN avatar_image;
   ALTER TABLE users DROP COLUMN avatar_image_type;
   `,
+  // What anonymous viewers see, and what /public/players ranks by: stats computed from verified
+  // scores only (stats.ts), never the client-reported ones in users.stats. The streak is stored as
+  // its latest day (days since 1970-01-01) and the run of days ending there, and ends on reading.
+  `
+  ALTER TABLE users ADD COLUMN verified_solved INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN verified_streak_day INTEGER;
+  ALTER TABLE users ADD COLUMN verified_streak_run INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN verified_longest_streak INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN verified_best TEXT;
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

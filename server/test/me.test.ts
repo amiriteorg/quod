@@ -157,6 +157,27 @@ describe('PUT /me/stats', () => {
     expect(me.body.profile.stats).toEqual(STATS)
   })
 
+  test('refuses a current streak longer than the longest', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    expectError(await h.call('PUT', '/v1/me/stats', { token, body: { ...STATS, streak: 12, longestStreak: 11 } }), 400, 'bad_request')
+    expect((await h.call('PUT', '/v1/me/stats', { token, body: { ...STATS, streak: 11, longestStreak: 11 } })).status).toBe(204)
+  })
+
+  test('clamps impossible values: bests to the time floor, streaks to the archive, solves to the account age', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    const body = { solved: 10_000_000, streak: 10_000_000, longestStreak: 10_000_000, best: { easy: 0, medium: 5, hard: null }, trophies: 9, stickers: 7 }
+    expect((await h.call('PUT', '/v1/me/stats', { token, body })).status).toBe(204)
+    // 2024-01-01 (the first archive day) to tomorrow, 2026-12-03, inclusive.
+    const days = (Date.UTC(2026, 11, 3) - Date.UTC(2024, 0, 1)) / 86_400_000 + 1
+    const stats = (await h.call('GET', '/v1/me', { token })).body.profile.stats
+    expect(stats).toEqual({ solved: 500, streak: days, longestStreak: days, best: { easy: 16, medium: 22, hard: null }, trophies: 9, stickers: 7 })
+    h.advance(24 * 60 * 60_000)
+    await h.call('PUT', '/v1/me/stats', { token, body })
+    expect((await h.call('GET', '/v1/me', { token })).body.profile.stats.solved).toBe(1000)
+  })
+
   test('refuses malformed stats', async () => {
     const h = setup()
     const { token } = await h.register('ada')

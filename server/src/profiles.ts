@@ -1,7 +1,7 @@
 /** Users as other players see them, and the relations between two players. */
 
 import type { Database } from 'bun:sqlite'
-import { decayStaleStreak } from './stats.ts'
+import { decayStaleStreak, publicStreak } from './stats.ts'
 import { EMPTY_STATS, type Avatar, type Stats } from './validation.ts'
 
 export type Profile = {
@@ -68,6 +68,36 @@ export function toProfile(row: UserRow, nowMs?: number): Profile {
     bio: row.bio,
     stats,
     joined: row.joined,
+  }
+}
+
+/** A users row with the verified stats an anonymous viewer is shown. */
+export type PublicUserRow = UserRow & {
+  verified_solved: number
+  verified_streak_day: number | null
+  verified_streak_run: number
+  verified_longest_streak: number
+  verified_best: string | null
+}
+
+export const PUBLIC_USER_COLUMNS = `${USER_COLUMNS}, u.verified_solved, u.verified_streak_day, u.verified_streak_run, u.verified_longest_streak, u.verified_best`
+
+/**
+ * A profile for anonymous viewers: the same shape, but its stats are only those the server
+ * computed from verified daily scores. Trophies and stickers cannot be verified, so they are 0.
+ */
+export function toPublicProfile(row: PublicUserRow, nowMs: number): Profile {
+  const best = row.verified_best === null ? EMPTY_STATS.best : (JSON.parse(row.verified_best) as Stats['best'])
+  return {
+    ...toProfile(row),
+    stats: {
+      solved: row.verified_solved,
+      streak: publicStreak(row.verified_streak_day, row.verified_streak_run, nowMs),
+      longestStreak: row.verified_longest_streak,
+      best,
+      trophies: 0,
+      stickers: 0,
+    },
   }
 }
 

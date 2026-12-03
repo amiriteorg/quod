@@ -147,9 +147,53 @@ describe('leaderboards', () => {
     expect(pubBoard.body.total).toBe(1)
     expect(usernames(pubBoard.body.entries)).toEqual(['bob'])
 
+    // Ranked by verified solves: bob's daily outranks ada's self-reported 12.
     const pubPlayers = await h.call('GET', '/v1/public/players')
     expect(pubPlayers.status).toBe(200)
     expect(pubPlayers.body.total).toBe(2)
-    expect(pubPlayers.body.players.map((p: { username: string }) => p.username)).toEqual(['ada', 'bob'])
+    expect(pubPlayers.body.players.map((p: { username: string }) => p.username)).toEqual(['bob', 'ada'])
+  })
+
+  test('public players are ranked by, and show, only stats the server verified', async () => {
+    const h = setup()
+    const honest = await h.register('honest')
+    const cheat = await h.register('cheater')
+    await submit(h, honest.token, 600)
+    const inflated = { solved: 10_000_000, streak: 10_000_000, longestStreak: 10_000_000, best: { easy: 0, medium: 0, hard: 0 }, trophies: 99, stickers: 99 }
+    expect((await h.call('PUT', '/v1/me/stats', { token: cheat.token, body: inflated })).status).toBe(204)
+
+    const reply = await h.call('GET', '/v1/public/players')
+    expect(reply.body.players.map((p: { username: string }) => p.username)).toEqual(['honest', 'cheater'])
+    const [first, second] = reply.body.players
+    expect(first.stats).toEqual({
+      solved: 1,
+      streak: 1,
+      longestStreak: 1,
+      best: { easy: null, medium: 600, hard: null },
+      trophies: 0,
+      stickers: 0,
+    })
+    expect(second.stats).toEqual({
+      solved: 0,
+      streak: 0,
+      longestStreak: 0,
+      best: { easy: null, medium: null, hard: null },
+      trophies: 0,
+      stickers: 0,
+    })
+    // Same shape as any profile.
+    expect(Object.keys(first).sort()).toEqual(['avatar', 'banner', 'bio', 'joined', 'showcase', 'stats', 'tint', 'title', 'username'])
+  })
+
+  test('a public streak ends once a day is missed', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    await submit(h, token, 600)
+    const streak = async () => (await h.call('GET', '/v1/public/players')).body.players[0].stats.streak
+    expect(await streak()).toBe(1)
+    h.advance(36 * 60 * MINUTE)
+    expect(await streak()).toBe(1)
+    h.advance(12 * 60 * MINUTE)
+    expect(await streak()).toBe(0)
   })
 })

@@ -81,6 +81,8 @@ function deleteAvatar(deps: Deps, ctx: UserCtx): Response {
 async function putStats(deps: Deps, ctx: UserCtx): Promise<Response> {
   const stats = parseStats(await readObject(ctx.req))
   if (!stats) throw new HttpError('bad_request', 'Stats need solved, streak, longestStreak, best, trophies and stickers.')
+  if (stats.streak > stats.longestStreak) throw new HttpError('bad_request', 'streak cannot be longer than longestStreak.')
+  // Impossible values are clamped (see clampReported); they never rank anyone publicly.
   reconcileUserStats(deps.db, ctx.session.userId, deps.now(), { incoming: stats })
   return empty(204)
 }

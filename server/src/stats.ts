@@ -4,11 +4,12 @@
  */
 
 import type { Database } from 'bun:sqlite'
-import { dayNumber, utcDayNumber } from './dates.ts'
+import { DAY_MS, dayNumber, HOUR_MS, utcDayNumber } from './dates.ts'
 import type { Difficulty } from './engine/grader.ts'
+import { minimumBestSeconds } from './puzzles.ts'
 import { DIFFICULTIES, EMPTY_STATS, type Stats } from './validation.ts'
 
-const STALE_STREAK_MS = 48 * 3_600_000
+const STALE_STREAK_MS = 48 * HOUR_MS
 
 /** Current and longest streak from a set of day numbers (days since 1970-01-01). */
 export function streakFromDays(dayNums: readonly number[], today: number): { current: number; longest: number } {
@@ -40,6 +41,57 @@ export function streakFromDays(dayNums: readonly number[], today: number): { cur
   return { current, longest }
 }
 
+/** The latest day in a set of day numbers, and how many consecutive days end on it. */
+export function runToLatest(dayNums: readonly number[]): { day: number | null; run: number } {
+  if (dayNums.length === 0) return { day: null, run: 0 }
+  const set = new Set(dayNums)
+  const day = Math.max(...set)
+  let run = 0
+  while (set.has(day - run)) run++
+  return { day, run }
+}
+
+/**
+ * A verified streak ending on `day` stays alive until the following day has ended everywhere:
+ * day + 1 ends in UTC-12 at (day + 1) + 36 h, which is day + 60 h from its UTC midnight.
+ */
+const STREAK_ALIVE_MS = DAY_MS + 36 * HOUR_MS
+
+export function publicStreak(day: number | null, run: number, nowMs: number): number {
+  return day !== null && nowMs < day * DAY_MS + STREAK_ALIVE_MS ? run : 0
+}
+
+/** The same rule as `publicStreak`, as SQL over the users columns, for ranking. */
+export const PUBLIC_STREAK_SQL = `CASE WHEN verified_streak_day IS NOT NULL AND verified_streak_day * ${DAY_MS} + ${STREAK_ALIVE_MS} > $now THEN verified_streak_run ELSE 0 END`
+
+/** The first day of the app's daily archive: no local streak can be older. */
+const FIRST_ARCHIVE_DAY = dayNumber('2024-01-01') ?? 0
+/** Generous: about one solve every three minutes, around the clock. */
+const SOLVES_PER_DAY = 500
+
+/**
+ * Bound client-reported stats to what is possible: bests no faster than the time floor of their
+ * difficulty, streaks no longer than the days since the archive began (to tomorrow, for UTC+14),
+ * and solves no more than SOLVES_PER_DAY for each day since the account was created.
+ */
+export function clampReported(stats: Stats, joined: string, nowMs: number): Stats {
+  const today = utcDayNumber(nowMs)
+  const streakCap = today + 1 - FIRST_ARCHIVE_DAY + 1
+  const daysSinceJoining = Math.max(0, today - (dayNumber(joined) ?? today))
+  const best = { ...stats.best }
+  for (const difficulty of DIFFICULTIES) {
+    const value = best[difficulty]
+    if (value !== null) best[difficulty] = Math.max(value, minimumBestSeconds(difficulty))
+  }
+  return {
+    ...stats,
+    solved: Math.min(stats.solved, SOLVES_PER_DAY * (daysSinceJoining + 1)),
+    streak: Math.min(stats.streak, streakCap),
+    longestStreak: Math.min(stats.longestStreak, streakCap),
+    best,
+  }
+}
+
 /** Decay a reported streak to 0 when no stats/score update has occurred for 2+ UTC days and >= 48h. */
 export function decayStaleStreak(stats: Stats, updatedAt: number | null, nowMs: number): Stats {
   if (stats.streak <= 0 || updatedAt === null) return stats
@@ -63,7 +115,7 @@ export function statsFromScores(
   db: Database,
   userId: number,
   today: number,
-): { stats: Stats; latestSubmittedAt: number | null } {
+): { stats: Stats; latestSubmittedAt: number | null; streakDay: number | null; streakRun: number } {
   const solved =
     db
       .query<{ n: number }, [number]>(
@@ -78,6 +130,7 @@ export function statsFromScores(
     .all(userId)
   const dayNums = dayRows.map((r) => dayNumber(r.date)).filter((d): d is number => d !== null)
   const { current, longest } = streakFromDays(dayNums, today)
+  const { day: streakDay, run: streakRun } = runToLatest(dayNums)
 
   const bestRows = db
     .query<{ difficulty: Difficulty; best: number }, [number]>(
@@ -103,6 +156,8 @@ export function statsFromScores(
       stickers: 0,
     },
     latestSubmittedAt,
+    streakDay,
+    streakRun,
   }
 }
 
@@ -141,26 +196,36 @@ export function reconcileUserStats(
   options: { incoming?: Stats; stampNow?: boolean } = {},
 ): Stats {
   const row = db
-    .query<{ stats: string; stats_updated_at: number | null }, [number]>(
-      'SELECT stats, stats_updated_at FROM users WHERE id = ?',
+    .query<{ stats: string; stats_updated_at: number | null; joined: string }, [number]>(
+      'SELECT stats, stats_updated_at, joined FROM users WHERE id = ?',
     )
     .get(userId)
   if (!row) return EMPTY_STATS
 
   const today = utcDayNumber(nowMs)
-  const { stats: verified, latestSubmittedAt } = statsFromScores(db, userId, today)
-  const base = options.incoming ?? decayStaleStreak(JSON.parse(row.stats) as Stats, row.stats_updated_at, nowMs)
-  const merged = mergeStats(base, verified)
+  const { stats: verified, latestSubmittedAt, streakDay, streakRun } = statsFromScores(db, userId, today)
+  const reported = options.incoming ?? decayStaleStreak(JSON.parse(row.stats) as Stats, row.stats_updated_at, nowMs)
+  const merged = mergeStats(clampReported(reported, row.joined, nowMs), verified)
   const nextUpdatedAt =
     options.incoming !== undefined || options.stampNow
       ? nowMs
       : (row.stats_updated_at ?? latestSubmittedAt)
 
-  db.query('UPDATE users SET stats = ?, stats_updated_at = ? WHERE id = ?').run(
-    JSON.stringify(merged),
-    nextUpdatedAt,
-    userId,
-  )
+  db.query(
+    `UPDATE users SET stats = $stats, stats_updated_at = $updatedAt,
+       verified_solved = $solved, verified_streak_day = $streakDay, verified_streak_run = $streakRun,
+       verified_longest_streak = $longest, verified_best = $best
+     WHERE id = $id`,
+  ).run({
+    stats: JSON.stringify(merged),
+    updatedAt: nextUpdatedAt,
+    solved: verified.solved,
+    streakDay,
+    streakRun,
+    longest: verified.longestStreak,
+    best: JSON.stringify(verified.best),
+    id: userId,
+  })
   return merged
 }
 
