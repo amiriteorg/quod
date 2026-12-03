@@ -110,7 +110,7 @@ export function decayStaleStreak(stats: Stats, updatedAt: number | null, nowMs: 
 const SUBMITTED_ON_TIME = `submitted_at BETWEEN CAST(strftime('%s', date) AS INTEGER) * 1000 - ${14 * 3_600_000}
                           AND CAST(strftime('%s', date) AS INTEGER) * 1000 + ${(36 + 48) * 3_600_000}`
 
-/** Compute verified stats strictly from a player's rows in `scores`. */
+/** Compute verified stats strictly from a player's rows in `scores`, leaving out rows the operator hid. */
 export function statsFromScores(
   db: Database,
   userId: number,
@@ -119,13 +119,13 @@ export function statsFromScores(
   const solved =
     db
       .query<{ n: number }, [number]>(
-        `SELECT COUNT(*) AS n FROM (SELECT DISTINCT date, difficulty FROM scores WHERE user_id = ? AND ${SUBMITTED_ON_TIME})`,
+        `SELECT COUNT(*) AS n FROM (SELECT DISTINCT date, difficulty FROM scores WHERE user_id = ? AND hidden_at IS NULL AND ${SUBMITTED_ON_TIME})`,
       )
       .get(userId)?.n ?? 0
 
   const dayRows = db
     .query<{ date: string }, [number]>(
-      `SELECT DISTINCT date FROM scores WHERE user_id = ? AND date = solved_on AND ${SUBMITTED_ON_TIME}`,
+      `SELECT DISTINCT date FROM scores WHERE user_id = ? AND hidden_at IS NULL AND date = solved_on AND ${SUBMITTED_ON_TIME}`,
     )
     .all(userId)
   const dayNums = dayRows.map((r) => dayNumber(r.date)).filter((d): d is number => d !== null)
@@ -134,7 +134,7 @@ export function statsFromScores(
 
   const bestRows = db
     .query<{ difficulty: Difficulty; best: number }, [number]>(
-      'SELECT difficulty, MIN(seconds) AS best FROM scores WHERE user_id = ? AND hints = 0 GROUP BY difficulty',
+      'SELECT difficulty, MIN(seconds) AS best FROM scores WHERE user_id = ? AND hidden_at IS NULL AND hints = 0 GROUP BY difficulty',
     )
     .all(userId)
   const best: Stats['best'] = { easy: null, medium: null, hard: null }
@@ -143,8 +143,9 @@ export function statsFromScores(
   }
 
   const latestSubmittedAt =
-    db.query<{ at: number | null }, [number]>('SELECT MAX(submitted_at) AS at FROM scores WHERE user_id = ?').get(userId)
-      ?.at ?? null
+    db
+      .query<{ at: number | null }, [number]>('SELECT MAX(submitted_at) AS at FROM scores WHERE user_id = ? AND hidden_at IS NULL')
+      .get(userId)?.at ?? null
 
   return {
     stats: {
