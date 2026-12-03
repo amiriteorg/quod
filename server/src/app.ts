@@ -3,7 +3,7 @@
 import type { Database } from 'bun:sqlite'
 import { createDeps, spend, type Deps } from './deps.ts'
 import { assertDeclaredSize, errorResponse, HttpError } from './http.ts'
-import type { HashCost } from './passwords.ts'
+import type { GateOptions, HashCost } from './passwords.ts'
 import { clientIp, type ServerLike, type TrustProxy } from './ratelimit.ts'
 import { createRouter, type Route } from './router.ts'
 import { authRoutes } from './routes/auth.ts'
@@ -27,6 +27,8 @@ export type AppOptions = {
   log?: (line: string) => void
   /** Lower argon2id cost, for tests only. */
   passwordCost?: HashCost
+  /** How many argon2 runs at once, and how many may queue. Defaults to half the cores and 32. */
+  passwordGate?: GateOptions
 }
 
 export type FetchHandler = (req: Request, server?: ServerLike) => Promise<Response>
@@ -50,6 +52,7 @@ export function createApp(options: AppOptions): FetchHandler {
     now: options.now ?? Date.now,
     version: options.version ?? 'dev',
     passwordCost: options.passwordCost,
+    passwordGate: options.passwordGate,
   })
   reconcileAllUserStats(deps.db, deps.now())
   const router = createRouter(allRoutes(deps))

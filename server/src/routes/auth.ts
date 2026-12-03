@@ -1,6 +1,6 @@
 /** POST /auth/register, /auth/login, /auth/logout, /auth/password */
 
-import { spendAll, type Deps } from '../deps.ts'
+import { ensureUnder, spendAll, type Deps } from '../deps.ts'
 import { utcDate } from '../dates.ts'
 import { empty, HttpError, json, readObject } from '../http.ts'
 import { DEFAULT_LOOK, findUserById, toProfile } from '../profiles.ts'
@@ -66,16 +66,21 @@ async function login(deps: Deps, ctx: Ctx): Promise<Response> {
   const lockKey = username ?? body.username.toLowerCase().slice(0, 64)
   const perAddress = `${lockKey}|${ctx.ip}`
   const { loginsByUsernameAndIp: failures, loginsByUsername: ceiling } = deps.limits
-  // Count the attempt before awaiting argon2, not after: a parallel burst would otherwise all
-  // pass the check before any of them recorded a failure. A success clears the per-address
-  // count; the per-username ceiling keeps counting, so it bounds guesses from many addresses.
-  spendAll([failures, perAddress], [ceiling, lockKey])
+  // Refuse an already-locked caller before it takes a place in the argon2 queue.
+  ensureUnder(failures, perAddress)
+  ensureUnder(ceiling, lockKey)
   const account = username
     ? deps.db
         .query<{ id: number; password_hash: string }, [string]>('SELECT id, password_hash FROM users WHERE username = ?')
         .get(username)
     : null
-  const ok = await deps.passwords.verify(body.password, account?.password_hash ?? null)
+  // The attempt is counted once a hashing slot is free, synchronously right before argon2: never
+  // after the await, or a parallel burst would all pass the check before any failure was recorded;
+  // and never for a caller refused because argon2 is busy. A success clears the per-address count;
+  // the per-username ceiling keeps counting, so it bounds guesses from many addresses.
+  const ok = await deps.passwords.verify(body.password, account?.password_hash ?? null, () =>
+    spendAll([failures, perAddress], [ceiling, lockKey]),
+  )
   if (!account || !ok) throw new HttpError('invalid_credentials')
   failures.reset(perAddress)
   return signedIn(deps, 200, account.id)

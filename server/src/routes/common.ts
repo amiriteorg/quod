@@ -1,6 +1,6 @@
 /** Helpers shared by route modules. */
 
-import { spend, type Deps } from '../deps.ts'
+import { ensureUnder, spend, type Deps } from '../deps.ts'
 import { HttpError } from '../http.ts'
 import { findUserById, findUserByName, hasBlocked, type UserRow } from '../profiles.ts'
 import type { UserCtx } from '../router.ts'
@@ -52,12 +52,13 @@ export function accountOf(deps: Deps, userId: number): Account {
  * Re-check the password of a signed-in account. Attempts count per username and session, so a
  * stolen token cannot be used to guess the password, while failed logins by anyone else never
  * stop the owner changing the password or deleting the account from a signed-in device. The
- * attempt is counted before awaiting argon2, so a parallel burst cannot outrun the limit.
+ * attempt is counted right before argon2 starts (see `login`), so a parallel burst cannot outrun it.
  */
 export async function confirmPassword(deps: Deps, session: Session, account: Account, password: string): Promise<void> {
   const limiter = deps.limits.passwordChecksBySession
   const key = `${account.username}|${session.tokenHash}`
-  spend(limiter, key)
-  if (!(await deps.passwords.verify(password, account.password_hash))) throw new HttpError('invalid_credentials')
+  ensureUnder(limiter, key)
+  const ok = await deps.passwords.verify(password, account.password_hash, () => spend(limiter, key))
+  if (!ok) throw new HttpError('invalid_credentials')
   limiter.reset(key)
 }

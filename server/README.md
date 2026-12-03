@@ -34,6 +34,7 @@ bun run typecheck    # tsc --noEmit, strict
 | `DATABASE_PATH` | `./data/quod.sqlite` (`/data/quod.sqlite` in Docker) | SQLite file. Its directory is created if missing. WAL mode, so keep the `-wal` and `-shm` files with it. |
 | `VERSION` | `dev` | Reported by `GET /v1/health`. Docker: `--build-arg VERSION=…`. |
 | `TRUST_PROXY` | unset | Where rate limits find the client's address. Unset: the TCP peer. `cloudflare`: `CF-Connecting-IP`, which Cloudflare overwrites on every request; use it only when nothing but Cloudflare can reach the proxy (the compose file's Cloudflare IP allowlist), since anyone connecting directly could set it. `1`: the first `X-Forwarded-For` entry; only right when a single proxy *replaces* the client's header, so not behind Cloudflare (which appends to it: the first entry is then client-chosen, or a Cloudflare edge address shared by a whole region). A header value that is not one valid IP falls back to the TCP peer. IPv6 addresses are limited per /64. Any other value stops the server at startup. |
+| `ARGON2_CONCURRENCY` | half the cores | How many argon2id hashes run at once (each takes a core and 64 MiB for about 65 ms); up to 32 more wait, and any further login, sign-up or password check gets `429 rate_limited` with `Retry-After: 1`. Set it to match a container CPU limit, which the core count does not see. |
 
 ## Docker
 
