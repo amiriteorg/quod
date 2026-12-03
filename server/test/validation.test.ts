@@ -42,6 +42,27 @@ describe('usernames', () => {
       expect(canonicalUsername(name)).toBeNull()
     }
     expect(canonicalUsername('admiral')).toBe('admiral')
+    expect(canonicalUsername('rooty')).toBe('rooty')
+  })
+
+  test('refuses staff-sounding words anywhere, including with separators or digits', () => {
+    for (const name of [
+      'quod_team',
+      'quod.support',
+      'admin1',
+      'the_official',
+      'moderator2',
+      'qu0d',
+      '4dmin',
+      'sup.port',
+      'QuodHelp',
+      'm0d3rat0r',
+      'officialada',
+    ]) {
+      expect({ name, canonical: canonicalUsername(name) }).toEqual({ name, canonical: null })
+    }
+    expect(canonicalUsername('quadrant')).toBe('quadrant')
+    expect(canonicalUsername('supper')).toBe('supper')
   })
 
   test('refuses offensive words anywhere, including with separators or digits', () => {

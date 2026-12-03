@@ -57,6 +57,21 @@ describe('register', () => {
     }
   })
 
+  test('names containing a reserved word are refused, but existing accounts still sign in', async () => {
+    const h = setup()
+    for (const username of ['quod_team', 'quod.support', 'admin1']) {
+      expectError(await h.call('POST', '/v1/auth/register', { body: { username, password: PASSWORD }, ip: h.freshIp() }), 400, 'invalid_username')
+    }
+    const hash = await Bun.password.hash(PASSWORD, { algorithm: 'argon2id', memoryCost: 1024, timeCost: 1 })
+    h.db
+      .query(
+        `INSERT INTO users (username, password_hash, joined, created_at, avatar_sticker, avatar_color, showcase, tint, stats)
+         VALUES ('admin1', ?, '2026-12-01', 0, 'pencil', 'tangerine', '[]', 'tangerine', ?)`,
+      )
+      .run(hash, JSON.stringify({ solved: 0, streak: 0, longestStreak: 0, best: { easy: null, medium: null, hard: null }, trophies: 0, stickers: 0 }))
+    expect((await h.login('admin1')).status).toBe(200)
+  })
+
   test('weak passwords are refused', async () => {
     const h = setup()
     for (const password of ['short', 'x'.repeat(129), undefined]) {

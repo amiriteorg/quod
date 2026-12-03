@@ -36,12 +36,22 @@ const OFFENSIVE = [
   'hitler',
 ]
 
+/**
+ * Refused anywhere inside a new username, the same way as OFFENSIVE, so nobody can pass as staff
+ * (quod_team, quod.support, admin1, the_official). Existing accounts keep their names.
+ */
+const STAFF = ['quod', 'admin', 'support', 'official', 'moderator']
+
 const LEET: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b' }
 
-function isOffensive(name: string): boolean {
+function containsAny(name: string, words: readonly string[]): boolean {
   const squashed = name.replace(/[._]/g, '')
   const unleeted = squashed.replace(/[0134578]/g, (digit) => LEET[digit] ?? digit)
-  return OFFENSIVE.some((word) => name.includes(word) || squashed.includes(word) || unleeted.includes(word))
+  return words.some((word) => name.includes(word) || squashed.includes(word) || unleeted.includes(word))
+}
+
+function isOffensive(name: string): boolean {
+  return containsAny(name, OFFENSIVE)
 }
 
 /** The stored (lowercased) form of a valid username, or null when the input breaks a rule. */
@@ -49,7 +59,7 @@ export function canonicalUsername(input: unknown): string | null {
   if (typeof input !== 'string' || !USERNAME_INPUT.test(input)) return null
   const name = input.toLowerCase()
   if (name.startsWith('.') || name.endsWith('.')) return null
-  if (RESERVED.has(name) || isOffensive(name)) return null
+  if (RESERVED.has(name) || containsAny(name, STAFF) || isOffensive(name)) return null
   return name
 }
 
