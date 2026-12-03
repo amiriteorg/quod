@@ -43,7 +43,8 @@ struct PadView: View {
                 countMode: prefs.keyCount,
                 isPencil: session.mode == .pencil,
                 isFinished: finished.contains(digit),
-                isFocus: session.focusDigit == digit
+                isFocus: session.focusDigit == digit,
+                noteAction: { session.toggleNote(digit) }
             ) {
                 session.enter(digit)
             }
@@ -136,7 +137,12 @@ private struct NumberKey: View {
     let isPencil: Bool
     let isFinished: Bool
     let isFocus: Bool
+    /// A long press: toggle this digit's pencil mark without leaving pen mode.
+    let noteAction: () -> Void
     let action: () -> Void
+
+    /// Set when a long press has already written the note, so the same touch lifting writes nothing more.
+    @State private var notedByLongPress = false
 
     private var remaining: Int { max(0, 9 - placed) }
 
@@ -156,14 +162,20 @@ private struct NumberKey: View {
     private var accessibilityHintText: String {
         if isPencil { return "Toggles a pencil mark" }
         switch countMode {
-        case .remaining: return "\(remaining) left"
-        case .placed: return "\(placed) placed"
-        case .off: return ""
+        case .remaining: return "\(remaining) left. Hold for a pencil mark"
+        case .placed: return "\(placed) placed. Hold for a pencil mark"
+        case .off: return "Hold for a pencil mark"
         }
     }
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            if notedByLongPress {
+                notedByLongPress = false
+                return
+            }
+            action()
+        } label: {
             ZStack {
                 keyShape.fill(theme.palette.surface)
                 keyShape.strokeBorder(isFocus ? theme.palette.accent : theme.palette.hairline,
@@ -174,8 +186,18 @@ private struct NumberKey: View {
             .animation(.easeOut(duration: 0.25), value: isFinished)
         }
         .buttonStyle(.press(scale: 0.94, haptic: nil))
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.4)
+                // Each new touch starts clean, even if the last one slid off the key after its note.
+                .onChanged { _ in notedByLongPress = false }
+                .onEnded { _ in
+                    notedByLongPress = true
+                    noteAction()
+                }
+        )
         .accessibilityLabel("\(digit)")
         .accessibilityHint(accessibilityHintText)
+        .accessibilityAction(named: "Pencil mark \(digit)") { noteAction() }
     }
 
     private var keyShape: RoundedRectangle {
