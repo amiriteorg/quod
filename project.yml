@@ -97,9 +97,9 @@ targets:
               - quod
     settings:
       base:
+        # The iPhone app's bundle ID: one App Store record and one purchase for iPhone and Mac
+        # (universal purchase), and the same keychain and associated domains.
         PRODUCT_BUNDLE_IDENTIFIER: app.quod.games
-        # Xcode 27 no longer honors DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER; this is what it derived.
-        "PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]": maccatalyst.app.quod.games
         SUPPORTS_MACCATALYST: YES
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO

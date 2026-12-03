@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- The direct download from quod.app: signed with the Developer ID certificate in the local
+         keychain (the API key cannot use cloud signing for Developer ID) and the "Quod Mac Direct"
+         profile, which carries the associated-domains entitlement. -->
+    <key>method</key>
+    <string>developer-id</string>
+    <key>destination</key>
+    <string>export</string>
+    <key>teamID</key>
+    <string>XKA8CGC2AB</string>
+    <key>signingStyle</key>
+    <string>manual</string>
+    <key>signingCertificate</key>
+    <string>Developer ID Application</string>
+    <key>provisioningProfiles</key>
+    <dict>
+        <key>app.quod.games</key>
+        <string>Quod Mac Direct</string>
+    </dict>
+</dict>
+</plist>

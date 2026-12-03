@@ -303,6 +303,29 @@ svg path {
   margin-top: -3px;
 }
 
+.stores {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+/* The Mac download sits beside the App Store as its quieter twin. */
+.store-mac {
+  background: transparent;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--rule-strong);
+}
+
+.store-mac:hover {
+  box-shadow: inset 0 0 0 1.5px var(--ink), 0 14px 34px var(--shadow);
+}
+
+.store .mac {
+  width: 20px;
+  height: 20px;
+}
+
 .facts {
   margin: 16px auto 0;
   max-width: 30rem;
@@ -734,7 +757,7 @@ svg path {
 
   .stage h1,
   .lede,
-  .store,
+  .stores,
   .facts,
   .phone {
     animation: rise 820ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -742,7 +765,7 @@ svg path {
 
   .stage h1 { animation-delay: 200ms; }
   .lede { animation-delay: 300ms; }
-  .store { animation-delay: 400ms; }
+  .stores { animation-delay: 400ms; }
   .facts { animation-delay: 460ms; }
   .phone { animation-duration: 1100ms; animation-delay: 560ms; }
   .phone.is-mid { animation-delay: 480ms; }
