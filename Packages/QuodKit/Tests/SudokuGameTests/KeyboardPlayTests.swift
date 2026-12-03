@@ -52,6 +52,8 @@ private func map(_ key: KeyEquivalent, _ characters: String? = nil, _ modifiers:
     @Test func editingKeys() {
         #expect(map(.delete) == .erase)
         #expect(map(.deleteForward) == .erase)
+        // UIKit (iPhone, iPad, Mac Catalyst) delivers Forward Delete as U+007F, not SwiftUI's U+F728.
+        #expect(map("\u{7F}") == .erase)
         #expect(map("z", "z", .command) == .undo)
         #expect(map("z", "Z", [.command, .shift]) == .redo)
         #expect(map("u") == .undo)

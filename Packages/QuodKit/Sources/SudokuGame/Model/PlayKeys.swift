@@ -58,7 +58,7 @@ public enum PlayKeys {
         case .downArrow: return .move(rows: 1, cols: 0)
         case .leftArrow: return .move(rows: 0, cols: -1)
         case .rightArrow: return .move(rows: 0, cols: 1)
-        case .delete, .deleteForward: return .erase
+        case .delete, .deleteForward, forwardDelete: return .erase
         case .tab: return modifiers.contains(.shift) ? .previousEmpty : .nextEmpty
         case .space: return .togglePause
         case .return, keypadEnter: return .advanceHint
@@ -80,6 +80,8 @@ public enum PlayKeys {
         return digit
     }
 
+    /// Forward Delete as UIKit delivers it. SwiftUI's `.deleteForward` is AppKit's U+F728.
+    private static let forwardDelete = KeyEquivalent("\u{7F}")
     private static let keypadEnter = KeyEquivalent("\u{3}")
     private static let backTab = KeyEquivalent("\u{19}")
 }
