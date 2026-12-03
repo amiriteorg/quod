@@ -67,6 +67,19 @@ describe('reports', () => {
     expect(h.db.query('SELECT COUNT(*) AS n FROM reports').get()).toEqual({ n: 0 })
   })
 
+  test('control and format characters are stripped from the reason, and it is stored as NFC', async () => {
+    const h = setup()
+    const ada = await h.register('ada')
+    await h.register('bob')
+    const reason = 'x\u001b[31mred\u202eevil\u200b\r\nline two, cafe\u0301 \u{1F468}\u200d\u{1F469}\u200d\u{1F467}'
+    expect((await h.call('POST', '/v1/reports', { token: ada.token, body: { username: 'bob', reason } })).status).toBe(202)
+    expect(h.db.query('SELECT reason FROM reports').get()).toEqual({
+      reason: 'x[31mredevil line two, caf\u00e9 \u{1F468}\u200d\u{1F469}\u200d\u{1F467}',
+    })
+    const invisible = { username: 'bob', reason: '\u202e\u200b\u0007' }
+    expectError(await h.call('POST', '/v1/reports', { token: ada.token, body: invisible }), 400, 'bad_request')
+  })
+
   test('you can report someone who blocked you', async () => {
     const h = setup()
     const ada = await h.register('ada')

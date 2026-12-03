@@ -1,9 +1,12 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { migrate, openDatabase, SCHEMA_VERSION } from '../src/db.ts'
+import { createApp } from '../src/app.ts'
+import { migrate, openDatabase, SCHEMA_VERSION, statementsOf } from '../src/db.ts'
+import { PASSWORD } from './helpers.ts'
+import { jpegWithComment } from './images.ts'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -37,5 +40,95 @@ describe('database', () => {
     migrate(db)
     db.query('INSERT INTO schema_version (version, applied_at) VALUES (?, 0)').run(SCHEMA_VERSION + 1)
     expect(() => migrate(db)).toThrow(/newer/)
+  })
+})
+
+test('migrations run one statement at a time, so a failing statement fails the migration', () => {
+  expect(statementsOf('-- note\nCREATE TABLE a (x);\n  CREATE INDEX ai ON a(x);\n  -- trailing\n')).toEqual([
+    '-- note\nCREATE TABLE a (x)',
+    'CREATE INDEX ai ON a(x)',
+  ])
+})
+
+describe('avatars table migration', () => {
+  const PIXELS = new Uint8Array([1, 2, 3, 4])
+
+  function atVersion3(): Database {
+    const db = new Database(':memory:', { strict: true })
+    db.run('PRAGMA foreign_keys = ON')
+    migrate(db, 3)
+    const insert = db.query(
+      `INSERT INTO users (username, password_hash, joined, created_at, avatar_sticker, avatar_color, showcase, tint, stats,
+                          avatar_image, avatar_image_type, avatar_version)
+       VALUES (?, 'x', '2026-12-01', 0, 'pencil', 'tangerine', '[]', 'tangerine', '{}', ?, ?, ?)`,
+    )
+    insert.run('ada', PIXELS, 'image/png', 'v1')
+    insert.run('bob', null, null, null)
+    return db
+  }
+
+  test('moves stored images out of users into avatars, which cascade with the user', () => {
+    const db = atVersion3()
+    migrate(db)
+    expect(db.query('SELECT u.username, a.type, a.image, u.avatar_version FROM avatars a JOIN users u ON u.id = a.user_id').all()).toEqual([
+      { username: 'ada', type: 'image/png', image: PIXELS, avatar_version: 'v1' },
+    ])
+    const columns = db.query<{ name: string }, []>('PRAGMA table_info(users)').all().map((column) => column.name)
+    expect(columns).not.toContain('avatar_image')
+    expect(columns).not.toContain('avatar_image_type')
+    db.run("DELETE FROM users WHERE username = 'ada'")
+    expect(db.query('SELECT COUNT(*) AS n FROM avatars').get()).toEqual({ n: 0 })
+  })
+
+  test('a migration that fails part-way leaves the database as it was', () => {
+    const db = atVersion3()
+    // An index on the old column makes the last statement (DROP COLUMN) fail, after the avatars
+    // table was created and filled and the image column dropped.
+    db.run('CREATE INDEX users_avatar_type ON users(avatar_image_type)')
+    expect(() => migrate(db)).toThrow()
+    expect(db.query('SELECT MAX(version) AS v FROM schema_version').get()).toEqual({ v: 3 })
+    expect(db.query("SELECT name FROM sqlite_master WHERE name = 'avatars'").get()).toBeNull()
+    expect(db.query("SELECT avatar_image FROM users WHERE username = 'ada'").get()).toEqual({ avatar_image: PIXELS })
+  })
+})
+
+describe('deleted data does not linger in the database file', () => {
+  const MARKER = 'AVATAR-RESIDUE-MARKER-'
+
+  async function residueAfter(remove: 'account' | 'avatar'): Promise<number> {
+    const dir = mkdtempSync(join(tmpdir(), 'quod-residue-'))
+    dirs.push(dir)
+    const path = join(dir, 'quod.sqlite')
+    const db = openDatabase(path)
+    const app = createApp({ db, log: () => {}, passwordCost: { memoryCost: 1024, timeCost: 1 } })
+    const call = async (method: string, route: string, body?: RequestInit['body'], token?: string) =>
+      app(new Request(`http://quod.test/v1${route}`, { method, body, headers: token ? { Authorization: `Bearer ${token}` } : {} }))
+    const registered = await call('POST', '/auth/register', JSON.stringify({ username: 'leaver', password: PASSWORD }))
+    const { token } = (await registered.json()) as { token: string }
+    const avatar = jpegWithComment(new TextEncoder().encode(MARKER.repeat(2000)))
+    expect((await call('PUT', '/me/avatar', avatar, token)).status).toBe(200)
+    db.run('PRAGMA wal_checkpoint(TRUNCATE)')
+    const removed =
+      remove === 'account'
+        ? await call('DELETE', '/me', JSON.stringify({ password: PASSWORD }), token)
+        : await call('DELETE', '/me/avatar', undefined, token)
+    expect(removed.status).toBe(remove === 'account' ? 204 : 200)
+    db.run('PRAGMA wal_checkpoint(TRUNCATE)')
+    const copies = (file: string) => (existsSync(file) ? readFileSync(file).toString('latin1').split(MARKER).length - 1 : 0)
+    const left = copies(path) + copies(`${path}-wal`)
+    db.close()
+    return left
+  }
+
+  test('secure_delete is on', () => {
+    expect(openDatabase(':memory:').query('PRAGMA secure_delete').get()).toEqual({ secure_delete: 1 })
+  })
+
+  test('deleting the account leaves none of the avatar behind', async () => {
+    expect(await residueAfter('account')).toBe(0)
+  })
+
+  test('removing the avatar leaves none of it behind', async () => {
+    expect(await residueAfter('avatar')).toBe(0)
   })
 })

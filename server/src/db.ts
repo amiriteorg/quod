@@ -95,26 +95,65 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE users ADD COLUMN stats_updated_at INTEGER;
   `,
+  // Avatar images out of users: SQLite stores a large BLOB on overflow pages, so every query
+  // reading a users column stored after it walked the whole image. The version stays on users.
+  `
+  CREATE TABLE avatars (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    image BLOB NOT NULL
+  );
+  INSERT INTO avatars (user_id, type, image)
+    SELECT id, avatar_image_type, avatar_image FROM users
+    WHERE avatar_image IS NOT NULL AND avatar_image_type IS NOT NULL;
+  ALTER TABLE users DROP COLUMN avatar_image;
+  ALTER TABLE users DROP COLUMN avatar_image_type;
+  `,
+  // What anonymous viewers see, and what /public/players ranks by: stats computed from verified
+  // scores only (stats.ts), never the client-reported ones in users.stats. The streak is stored as
+  // its latest day (days since 1970-01-01) and the run of days ending there, and ends on reading.
+  `
+  ALTER TABLE users ADD COLUMN verified_solved INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN verified_streak_day INTEGER;
+  ALTER TABLE users ADD COLUMN verified_streak_run INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN verified_longest_streak INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN verified_best TEXT;
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
+
+/**
+ * A migration's statements, one per entry. bun:sqlite's multi-statement `run()` ignores a runtime
+ * error in any statement but the last and carries on, which would commit a failed migration
+ * half-applied. Statements end with `;` at the end of a line (no triggers or `;` in literals).
+ */
+export function statementsOf(sql: string): string[] {
+  return sql
+    .split(/;[ \t]*$/m)
+    .map((statement) => statement.trim())
+    .filter((statement) => statement.replace(/--[^\n]*/g, '').trim().length > 0)
+}
 
 function currentVersion(db: Database): number {
   const row = db.query<{ version: number | null }, []>('SELECT MAX(version) AS version FROM schema_version').get()
   return row?.version ?? 0
 }
 
-/** Apply pending migrations, each in its own transaction. Returns the resulting version. */
-export function migrate(db: Database): number {
+/**
+ * Apply pending migrations, each in its own transaction, so a crash or error part-way leaves the
+ * database at the previous version. `to` stops early (for migration tests). Returns the version.
+ */
+export function migrate(db: Database, to: number = MIGRATIONS.length): number {
   db.run('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL PRIMARY KEY, applied_at INTEGER NOT NULL)')
   const from = currentVersion(db)
   if (from > MIGRATIONS.length) {
     throw new Error(`Database schema ${from} is newer than this server (${MIGRATIONS.length})`)
   }
-  for (let index = from; index < MIGRATIONS.length; index++) {
+  for (let index = from; index < Math.min(to, MIGRATIONS.length); index++) {
     const sql = MIGRATIONS[index] ?? ''
     db.transaction(() => {
-      db.run(sql)
+      for (const statement of statementsOf(sql)) db.run(statement)
       db.query('INSERT INTO schema_version (version, applied_at) VALUES (?, ?)').run(index + 1, Date.now())
     })()
   }
@@ -128,6 +167,10 @@ export function openDatabase(path: string): Database {
   db.run('PRAGMA synchronous = NORMAL')
   db.run('PRAGMA foreign_keys = ON')
   db.run('PRAGMA busy_timeout = 5000')
+  // Overwrite deleted content with zeros, so a deleted account or avatar does not linger in free
+  // pages of the file (the privacy page promises deletion is immediate). The Linux build defaults
+  // to off. Set before migrating, so pages freed by a migration are wiped too.
+  db.run('PRAGMA secure_delete = ON')
   migrate(db)
   return db
 }

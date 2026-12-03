@@ -2,7 +2,7 @@
 
 import type { Database } from 'bun:sqlite'
 import { HttpError } from './http.ts'
-import { createPasswords, type HashCost, type Passwords } from './passwords.ts'
+import { createPasswords, defaultGate, type GateOptions, type HashCost, type Passwords } from './passwords.ts'
 import { createLimits, type Limiter, type Limits } from './ratelimit.ts'
 import { createSessions, type Sessions } from './sessions.ts'
 
@@ -20,15 +20,16 @@ export type DepsOptions = {
   now: () => number
   version: string
   passwordCost?: HashCost
+  passwordGate?: GateOptions
 }
 
-export function createDeps({ db, now, version, passwordCost }: DepsOptions): Deps {
+export function createDeps({ db, now, version, passwordCost, passwordGate }: DepsOptions): Deps {
   return {
     db,
     now,
     version,
     sessions: createSessions(db, now),
-    passwords: createPasswords(passwordCost),
+    passwords: createPasswords(passwordCost, passwordGate ?? defaultGate()),
     limits: createLimits(now),
   }
 }
@@ -47,4 +48,10 @@ export function spend(limiter: Limiter, key: string): void {
 export function ensureUnder(limiter: Limiter, key: string): void {
   const verdict = limiter.check(key)
   if (!verdict.ok) throw rateLimited(verdict.retryAfter)
+}
+
+/** Count one event against every limiter, or against none when any of them is full (then 429). */
+export function spendAll(...entries: ReadonlyArray<readonly [Limiter, string]>): void {
+  for (const [limiter, key] of entries) ensureUnder(limiter, key)
+  for (const [limiter, key] of entries) limiter.record(key)
 }

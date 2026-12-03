@@ -8,7 +8,7 @@ const ERRORS = {
   invalid_username: [400, 'Usernames are 3 to 20 characters: letters, digits, _ and . (not at either end).'],
   weak_password: [400, 'Passwords are 8 to 128 characters.'],
   invalid_profile: [400, 'Ids are 1 to 32 characters of a-z, 0-9 and -, with at most 3 showcase stickers and an 80-character bio.'],
-  invalid_image: [400, 'Avatars must be a JPEG, PNG or WebP image up to 256 KB.'],
+  invalid_image: [400, 'Avatars must be a JPEG, PNG or WebP image up to 256 KB and 1024 pixels a side.'],
   self: [400, 'You cannot do that to yourself.'],
   invalid_solution: [400, 'That grid does not solve the puzzle.'],
   implausible_time: [400, 'That time is not plausible.'],
@@ -109,4 +109,14 @@ export async function readObject(req: Request): Promise<Record<string, unknown>>
     throw new HttpError('bad_request', 'The body must be a JSON object.')
   }
   return parsed as Record<string, unknown>
+}
+
+/**
+ * What the logs say about an unexpected error: its class and, for SQLite, its result code (for
+ * example "SQLiteError SQLITE_BUSY"). Never the message or stack, which can quote request data.
+ */
+export function errorClass(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error
+  const code = 'code' in error && typeof error.code === 'string' && /^[A-Z0-9_]{1,40}$/.test(error.code) ? ` ${error.code}` : ''
+  return `${error.name}${code}`
 }

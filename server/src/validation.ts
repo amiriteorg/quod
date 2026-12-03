@@ -36,12 +36,22 @@ const OFFENSIVE = [
   'hitler',
 ]
 
+/**
+ * Refused anywhere inside a new username, the same way as OFFENSIVE, so nobody can pass as staff
+ * (quod_team, quod.support, admin1, the_official). Existing accounts keep their names.
+ */
+const STAFF = ['quod', 'admin', 'support', 'official', 'moderator']
+
 const LEET: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b' }
 
-function isOffensive(name: string): boolean {
+function containsAny(name: string, words: readonly string[]): boolean {
   const squashed = name.replace(/[._]/g, '')
   const unleeted = squashed.replace(/[0134578]/g, (digit) => LEET[digit] ?? digit)
-  return OFFENSIVE.some((word) => name.includes(word) || squashed.includes(word) || unleeted.includes(word))
+  return words.some((word) => name.includes(word) || squashed.includes(word) || unleeted.includes(word))
+}
+
+function isOffensive(name: string): boolean {
+  return containsAny(name, OFFENSIVE)
 }
 
 /** The stored (lowercased) form of a valid username, or null when the input breaks a rule. */
@@ -49,7 +59,7 @@ export function canonicalUsername(input: unknown): string | null {
   if (typeof input !== 'string' || !USERNAME_INPUT.test(input)) return null
   const name = input.toLowerCase()
   if (name.startsWith('.') || name.endsWith('.')) return null
-  if (RESERVED.has(name) || isOffensive(name)) return null
+  if (RESERVED.has(name) || containsAny(name, STAFF) || isOffensive(name)) return null
   return name
 }
 
@@ -116,47 +126,31 @@ function parseShowcase(input: unknown): string[] | null {
   return input.slice()
 }
 
+/** Control (Cc) and format (Cf) characters, such as ESC, bidi overrides and zero-width spaces. */
+const INVISIBLE = /[\p{Cc}\p{Cf}]/gu
+const ZERO_WIDTH_JOINER = '\u200d'
+
+/**
+ * Free text as other players and the operator will see it: line breaks and tabs become one
+ * space; other control and format characters are removed (they can flip text direction in the
+ * app or inject terminal escapes when reports are read), except the zero-width joiner that emoji
+ * sequences need; the result is NFC and trimmed.
+ */
+export function cleanText(input: string): string {
+  return input
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(INVISIBLE, (char) => (char === ZERO_WIDTH_JOINER ? char : ''))
+    .normalize('NFC')
+    .trim()
+}
+
 function parseBio(input: unknown): string | null | undefined {
   if (input === null) return null
   if (typeof input !== 'string') return undefined
-  const clean = input.replace(/[\r\n\t]+/g, ' ').trim()
+  const clean = cleanText(input)
   if ([...clean].length > 80) return undefined
   if (clean.length > 0 && isOffensive(clean.toLowerCase())) return undefined
   return clean.length === 0 ? null : clean
-}
-
-/** Detect a valid JPEG, PNG or WebP image by its magic bytes, never trusting Content-Type alone. */
-export function detectImageType(bytes: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp' | null {
-  if (bytes.byteLength < 12) return null
-  // JPEG: FF D8 FF
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
-  if (
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  ) {
-    return 'image/png'
-  }
-  // WebP: RIFF....WEBP
-  if (
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
-    return 'image/webp'
-  }
-  return null
 }
 
 /** Validate a PATCH /me/profile body. Unknown keys are ignored; any bad known key fails the patch. */
@@ -238,7 +232,9 @@ export function parseStats(body: Record<string, unknown>): Stats | null {
   return stats
 }
 
-export function isReportReason(input: unknown): input is string {
-  if (typeof input !== 'string' || input.trim().length === 0) return false
-  return [...input].length <= 500
+/** A report reason, cleaned (see cleanText): 1 to 500 characters, or null. */
+export function parseReportReason(input: unknown): string | null {
+  if (typeof input !== 'string') return null
+  const clean = cleanText(input)
+  return clean.length > 0 && [...clean].length <= 500 ? clean : null
 }

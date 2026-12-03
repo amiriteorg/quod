@@ -1,6 +1,37 @@
-# Quod API on optimus, behind the Coolify-managed Traefik proxy.
-# Deploy: server/deploy/deploy.sh (rsyncs server/ to /opt/quod-api and runs `docker compose up -d --build`).
+# Quod API on optimus: Cloudflare -> Coolify-managed Traefik -> this container.
+# Deploy: server/deploy/deploy.sh (refuses uncommitted changes, rsyncs server/ to /opt/quod-api and
+# runs `docker compose up -d --build`).
 name: quod-api
+
+# Cloudflare's published edge ranges, the only addresses Traefik lets through to the API (the
+# quod-api-cloudflare middleware below). That is what makes CF-Connecting-IP trustworthy for
+# TRUST_PROXY=cloudflare: without it, anyone connecting to the origin directly could set it.
+# Source: https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6, fetched 2026-12-03.
+# Cloudflare changes them rarely and announces it; re-fetch, update here and redeploy when it does.
+# One string: each "\" line break joins the next line without a space.
+x-cloudflare-ips: &cloudflare-ips "\
+  173.245.48.0/20,\
+  103.21.244.0/22,\
+  103.22.200.0/22,\
+  103.31.4.0/22,\
+  141.101.64.0/18,\
+  108.162.192.0/18,\
+  190.93.240.0/20,\
+  188.114.96.0/20,\
+  197.234.240.0/22,\
+  198.41.128.0/17,\
+  162.158.0.0/15,\
+  104.16.0.0/13,\
+  104.24.0.0/14,\
+  172.64.0.0/13,\
+  131.0.72.0/22,\
+  2400:cb00::/32,\
+  2606:4700::/32,\
+  2803:f800::/32,\
+  2405:b500::/32,\
+  2405:8100::/32,\
+  2a06:98c0::/29,\
+  2c0f:f248::/32"
 
 services:
   api:
@@ -14,12 +45,31 @@ services:
       PORT: "8787"
       DATABASE_PATH: /data/quod.sqlite
       VERSION: ${VERSION:-dev}
-      # Traefik sets X-Forwarded-For; the client is the first address.
-      TRUST_PROXY: "1"
+      # Rate limits key on CF-Connecting-IP, which Cloudflare overwrites on every request. Only safe
+      # with the Cloudflare allowlist below. (The first X-Forwarded-For entry is not the client
+      # behind Cloudflare: Cloudflare appends to whatever the client sent.)
+      TRUST_PROXY: cloudflare
+      # argon2id hashes at once, matching `cpus`; each takes 64 MiB. Up to 32 more wait, then 429.
+      ARGON2_CONCURRENCY: "2"
     volumes:
       - ./data:/data
-    # The API logs one line per request: method, route pattern, status, time. No IPs, no usernames.
-    # Docker keeps at most 3 x 10 MB of it and drops the oldest.
+    # Hardening: a read-only image with only the database volume and a small /tmp writable, no
+    # Linux capabilities (it listens on 8787 as the unprivileged bun user) and no privilege gain.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Bounded so a burst cannot starve the other services on the host. 512m is safe only because
+    # argon2 is capped at ARGON2_CONCURRENCY x 64 MiB (measured peak 170 MiB under a 300-login burst).
+    mem_limit: 512m
+    cpus: 1.5
+    pids_limit: 128
+    # The API logs one line per request: method, route pattern, status, time; a server error adds
+    # one line with the method, route pattern and error class (no message or stack). No IPs, no
+    # usernames, no request data. Docker keeps at most 3 x 10 MB of it and drops the oldest.
     logging:
       driver: json-file
       options:
@@ -30,11 +80,14 @@ services:
     labels:
       traefik.enable: "true"
       traefik.docker.network: coolify
+      # Only Cloudflare may connect (the TCP peer is checked; forwarded headers are ignored).
+      # Direct requests to the origin's IP get 403 from Traefik.
+      traefik.http.middlewares.quod-api-cloudflare.ipallowlist.sourcerange: *cloudflare-ips
       # The shared proxy keeps an access log with client IPs for other sites; Quod opts out of it.
       traefik.http.routers.quod-api-http.observability.accesslogs: "false"
       traefik.http.routers.quod-api-http.rule: Host(`api.quod.app`)
       traefik.http.routers.quod-api-http.entrypoints: http
-      traefik.http.routers.quod-api-http.middlewares: quod-api-https
+      traefik.http.routers.quod-api-http.middlewares: quod-api-cloudflare,quod-api-https
       traefik.http.middlewares.quod-api-https.redirectscheme.scheme: https
       traefik.http.middlewares.quod-api-https.redirectscheme.permanent: "true"
       traefik.http.routers.quod-api.observability.accesslogs: "false"
@@ -42,7 +95,7 @@ services:
       traefik.http.routers.quod-api.entrypoints: https
       traefik.http.routers.quod-api.tls: "true"
       traefik.http.routers.quod-api.tls.certresolver: letsencrypt
-      traefik.http.routers.quod-api.middlewares: quod-api-headers
+      traefik.http.routers.quod-api.middlewares: quod-api-cloudflare,quod-api-headers
       traefik.http.middlewares.quod-api-headers.headers.stsSeconds: "31536000"
       traefik.http.middlewares.quod-api-headers.headers.contentTypeNosniff: "true"
       traefik.http.middlewares.quod-api-headers.headers.referrerPolicy: no-referrer

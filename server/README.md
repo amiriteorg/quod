@@ -33,17 +33,22 @@ bun run typecheck    # tsc --noEmit, strict
 | `PORT` | `8787` | Listen port. |
 | `DATABASE_PATH` | `./data/quod.sqlite` (`/data/quod.sqlite` in Docker) | SQLite file. Its directory is created if missing. WAL mode, so keep the `-wal` and `-shm` files with it. |
 | `VERSION` | `dev` | Reported by `GET /v1/health`. Docker: `--build-arg VERSION=…`. |
-| `TRUST_PROXY` | unset | Set to `1` behind Traefik. Rate limits then key on the first `X-Forwarded-For` address. Without it every request appears to come from the proxy, so all clients share one auth limit (10 per minute). Only enable it when the proxy overwrites client-supplied `X-Forwarded-For` (Traefik does unless `forwardedHeaders.insecure` or `trustedIPs` say otherwise). |
+| `TRUST_PROXY` | unset | Where rate limits find the client's address. Unset: the TCP peer. `cloudflare`: `CF-Connecting-IP`, which Cloudflare overwrites on every request; use it only when nothing but Cloudflare can reach the proxy (the compose file's Cloudflare IP allowlist), since anyone connecting directly could set it. `1`: the first `X-Forwarded-For` entry; only right when a single proxy *replaces* the client's header, so not behind Cloudflare (which appends to it: the first entry is then client-chosen, or a Cloudflare edge address shared by a whole region). A header value that is not one valid IP falls back to the TCP peer. IPv6 addresses are limited per /64. Any other value stops the server at startup. |
+| `ARGON2_CONCURRENCY` | half the cores | How many argon2id hashes run at once (each takes a core and 64 MiB for about 65 ms); up to 32 more wait, and any further login, sign-up or password check gets `429 rate_limited` with `Retry-After: 1`. Set it to match a container CPU limit, which the core count does not see. |
 
 ## Docker
 
 ```sh
 docker build -t quod-api --build-arg VERSION=$(git rev-parse --short HEAD) .
-docker run -d --name quod-api -p 8787:8787 -e TRUST_PROXY=1 -v quod-data:/data quod-api
+docker run -d --name quod-api -p 8787:8787 -v quod-data:/data quod-api
 ```
 
 The image runs as the unprivileged `bun` user, stores the database on the `/data` volume and has
-a `HEALTHCHECK` on `/v1/health`. It stops cleanly on `SIGTERM`. To back up while it runs, use
+a `HEALTHCHECK` on `/v1/health`. It stops cleanly on `SIGTERM`. `deploy/compose.yml` runs it with a
+read-only root filesystem (only `/data` and a 64 MB `/tmp` are writable), no Linux capabilities,
+`no-new-privileges`, and limits of 512 MB, 1.5 CPUs and 128 processes; Traefik lets only
+Cloudflare's published ranges reach it. `deploy/deploy.sh` refuses a tree with uncommitted changes,
+so what runs is always the commit `/v1/health` reports. To back up while it runs, use
 SQLite's online backup from a host or sidecar that has `sqlite3`
 (`sqlite3 quod.sqlite ".backup backup.sqlite"`); the image itself does not ship `sqlite3`.
 Copying the files is only safe with the container stopped.
@@ -51,16 +56,25 @@ Copying the files is only safe with the container stopped.
 ## Behaviour the contract leaves open
 
 - **Status codes.** One status per error code: 400 for `bad_request`, `invalid_username`,
-  `weak_password`, `invalid_profile`, `self`, `invalid_solution`, `implausible_time`,
-  `future_date`; 401 `unauthorized`, `invalid_credentials`; 404 `not_found`;
+  `weak_password`, `invalid_profile`, `invalid_image`, `self`, `invalid_solution`,
+  `implausible_time`, `future_date`; 401 `unauthorized`, `invalid_credentials`; 404 `not_found`;
   405 `method_not_allowed` (with `Allow`); 409 `username_taken`; 413 `payload_too_large`
-  (bodies over 16 KB); 429 `rate_limited` (with `Retry-After`); 500 `internal`.
+  (JSON bodies over 16 KB, avatars over 256 KB); 429 `rate_limited` (with `Retry-After`);
+  500 `internal`.
 - **Defaults.** A new profile has avatar `{sticker: "pencil", color: "tangerine"}`, tint
   `tangerine`, no title, an empty showcase and zeroed stats.
 - **Rate limits** are in memory and reset on restart. Auth endpoints (`/v1/auth/*`) count per
-  IP. Failed logins count per username, and wrong passwords on `POST /auth/password` and
-  `DELETE /me` count towards the same lockout. Writes are every authenticated non-GET request.
-- **Scores.** The server keeps each player's best ranked and best unranked result per puzzle.
+  IP. Password attempts on login count per username and client address (5 per 15 minutes; a
+  success clears it) and per username across all addresses (50 per hour), so an outsider's
+  guesses lock only their own address out. Each attempt is counted before argon2 runs, so a
+  parallel burst cannot outrun the limit. Current-password checks on `POST /auth/password` and
+  `DELETE /me` count per session (5 per 15 minutes) and are never blocked by failed logins.
+  Writes are every authenticated non-GET request.
+- **Scores.** `seconds` below half a second per blank cell of that puzzle (16 to 30 s) is
+  `implausible_time`. A daily is ranked only while the server's clock is within that date's real
+  time-zone envelope, from 14 h before to 36 h after its UTC midnight, plus 12 h for the app's
+  offline queue; tomorrow's daily is never ranked before it is tomorrow somewhere.
+  The server keeps each player's best ranked and best unranked result per puzzle.
   `best` in the response is the best time of the same kind as the submission. Dates before
   `2026-01-01` are refused with `bad_request`, which bounds how many puzzles a client can make the
   server generate. Ranks are positions on the board the viewer sees (blocked players removed),

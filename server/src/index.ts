@@ -4,7 +4,9 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createApp } from './app.ts'
 import { openDatabase } from './db.ts'
-import { errorResponse, HttpError } from './http.ts'
+import { errorClass, errorResponse, HttpError } from './http.ts'
+import { defaultGate } from './passwords.ts'
+import { parseTrustProxy } from './ratelimit.ts'
 
 function readPort(raw: string | undefined): number {
   const port = Number(raw ?? 8787)
@@ -12,14 +14,23 @@ function readPort(raw: string | undefined): number {
   return port
 }
 
+/** argon2 runs at once. Set it to match a container CPU limit, which the core count does not see. */
+function readConcurrency(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw === '') return undefined
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < 1 || value > 64) throw new Error(`Invalid ARGON2_CONCURRENCY: ${raw}`)
+  return value
+}
+
 const port = readPort(process.env.PORT)
 const databasePath = process.env.DATABASE_PATH ?? './data/quod.sqlite'
 const version = process.env.VERSION ?? 'dev'
-const trustProxy = process.env.TRUST_PROXY === '1'
+const trustProxy = parseTrustProxy(process.env.TRUST_PROXY)
+const passwordGate = defaultGate(readConcurrency(process.env.ARGON2_CONCURRENCY))
 
 if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true })
 const db = openDatabase(databasePath)
-const app = createApp({ db, version, trustProxy })
+const app = createApp({ db, version, trustProxy, passwordGate })
 
 const server = Bun.serve({
   port,
@@ -28,12 +39,12 @@ const server = Bun.serve({
   maxRequestBodySize: 1024 * 1024,
   fetch: (req, srv) => app(req, srv),
   error(error) {
-    console.error(`unhandled: ${error.stack ?? error.message}`)
+    console.error(`unhandled: ${errorClass(error)}`)
     return errorResponse(new HttpError('internal'))
   },
 })
 
-console.log(`quod-api ${version} listening on :${server.port} (trust proxy: ${trustProxy ? 'yes' : 'no'})`)
+console.log(`quod-api ${version} listening on :${server.port} (client address: ${trustProxy}, argon2: ${passwordGate.concurrency} at once)`)
 
 function shutdown(signal: string): void {
   console.log(`${signal}: shutting down`)

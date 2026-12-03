@@ -2,9 +2,9 @@
 
 import type { Database } from 'bun:sqlite'
 import { createDeps, spend, type Deps } from './deps.ts'
-import { assertDeclaredSize, errorResponse, HttpError } from './http.ts'
-import type { HashCost } from './passwords.ts'
-import { clientIp, type ServerLike } from './ratelimit.ts'
+import { assertDeclaredSize, errorClass, errorResponse, HttpError } from './http.ts'
+import type { GateOptions, HashCost } from './passwords.ts'
+import { clientIp, type ServerLike, type TrustProxy } from './ratelimit.ts'
 import { createRouter, type Route } from './router.ts'
 import { authRoutes } from './routes/auth.ts'
 import { friendRoutes } from './routes/friends.ts'
@@ -21,12 +21,17 @@ export type AppOptions = {
   /** Milliseconds since the epoch. Defaults to Date.now. */
   now?: () => number
   version?: string
-  /** Honour X-Forwarded-For (set TRUST_PROXY=1 only behind a proxy that overwrites it). */
-  trustProxy?: boolean
-  /** Receives one line per request: method, path, status, duration. Never bodies or headers. */
+  /** Where the client address comes from; see `TrustProxy` in ratelimit.ts. Defaults to the TCP peer. */
+  trustProxy?: TrustProxy
+  /**
+   * Receives one line per request: method, route pattern, status, duration. An unexpected error
+   * adds one line with the method, route pattern and error class. Never bodies, headers or IPs.
+   */
   log?: (line: string) => void
   /** Lower argon2id cost, for tests only. */
   passwordCost?: HashCost
+  /** How many argon2 runs at once, and how many may queue. Defaults to half the cores and 32. */
+  passwordGate?: GateOptions
 }
 
 export type FetchHandler = (req: Request, server?: ServerLike) => Promise<Response>
@@ -50,10 +55,11 @@ export function createApp(options: AppOptions): FetchHandler {
     now: options.now ?? Date.now,
     version: options.version ?? 'dev',
     passwordCost: options.passwordCost,
+    passwordGate: options.passwordGate,
   })
   reconcileAllUserStats(deps.db, deps.now())
   const router = createRouter(allRoutes(deps))
-  const trustProxy = options.trustProxy ?? false
+  const trustProxy = options.trustProxy ?? 'none'
   const log = options.log ?? ((line: string) => console.log(line))
 
   async function handle(req: Request, url: URL, server: ServerLike | undefined, match: ReturnType<typeof router.match>): Promise<Response> {
@@ -87,7 +93,8 @@ export function createApp(options: AppOptions): FetchHandler {
       if (error instanceof HttpError) {
         response = errorResponse(error)
       } else {
-        log(`error ${req.method} ${routeName}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)
+        // The class only: a message or stack can quote request data, which logs never hold.
+        log(`error ${req.method} ${routeName}: ${errorClass(error)}`)
         response = errorResponse(new HttpError('internal'))
       }
     }

@@ -37,14 +37,26 @@ describe('POST /scores: verification', () => {
     expectError(await h.call('POST', '/v1/scores', { token, body: score(TODAY, { grid: grid.join('') }) }), 400, 'invalid_solution')
   })
 
-  test('seconds outside 10...86400 are implausible', async () => {
+  test('seconds over 86400 are implausible', async () => {
     const h = setup()
     const { token } = await h.register('ada')
     for (const seconds of [9, 0, -5, 86_401]) {
       expectError(await h.call('POST', '/v1/scores', { token, body: score(TODAY, { seconds }) }), 400, 'implausible_time')
     }
-    for (const seconds of [10, 86_400]) {
-      expect((await h.call('POST', '/v1/scores', { token, body: score(TODAY, { seconds }) })).status).toBe(201)
+    expect((await h.call('POST', '/v1/scores', { token, body: score(TODAY, { seconds: 86_400 }) })).status).toBe(201)
+  })
+
+  test('less than half a second per blank cell is implausible', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    for (const difficulty of ['easy', 'medium', 'hard'] as const) {
+      const blanks = [...puzzle(TODAY, difficulty)].filter((digit) => digit === '0').length
+      const floor = Math.ceil(blanks * 0.5)
+      expect(floor).toBeGreaterThan(10)
+      const tooFast = await h.call('POST', '/v1/scores', { token, body: score(TODAY, { difficulty, seconds: floor - 1 }) })
+      expectError(tooFast, 400, 'implausible_time')
+      const fastest = await h.call('POST', '/v1/scores', { token, body: score(TODAY, { difficulty, seconds: floor }) })
+      expect(fastest.status).toBe(201)
     }
   })
 
@@ -72,6 +84,37 @@ describe('POST /scores: verification', () => {
       score('2025-12-31'),
     ]
     for (const body of bad) expectError(await h.call('POST', '/v1/scores', { token, body }), 400, 'bad_request')
+  })
+})
+
+describe('POST /scores: ranked window', () => {
+  // Local day D exists from D - 14 h (UTC+14) to D + 36 h (UTC-12); 12 h more for the offline queue.
+  const at = (iso: string) => setup({ start: Date.parse(iso) })
+
+  test("tomorrow's daily is ranked only once it is that day somewhere on Earth", async () => {
+    for (const [now, ranked] of [
+      ['2026-12-02T00:00:01Z', false],
+      ['2026-12-02T09:59:59Z', false],
+      ['2026-12-02T10:00:00Z', true],
+    ] as const) {
+      const h = at(now)
+      const { token } = await h.register('ada')
+      const reply = await h.call('POST', '/v1/scores', { token, body: score('2026-12-03') })
+      expect(reply.status).toBe(201)
+      expect({ now, ranked: reply.body.ranked }).toEqual({ now, ranked })
+    }
+  })
+
+  test("a day stays ranked until 12 h after it ended everywhere, as it did before", async () => {
+    for (const [now, ranked] of [
+      ['2026-12-02T23:59:59Z', true],
+      ['2026-12-03T00:00:00Z', false],
+    ] as const) {
+      const h = at(now)
+      const { token } = await h.register('ada')
+      const reply = await h.call('POST', '/v1/scores', { token, body: score('2026-12-01') })
+      expect({ now, ranked: reply.body.ranked }).toEqual({ now, ranked })
+    }
   })
 })
 

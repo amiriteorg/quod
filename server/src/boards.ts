@@ -75,11 +75,21 @@ function toEntry(row: EntryRow): LeaderboardEntry {
   }
 }
 
+/** Rank the whole board, keep the top `limit`, and only then join users for those rows. */
+function topOfBoard(limit: number): string {
+  return `, top AS (
+    SELECT b.user_id, b.seconds, b.mistakes,
+           ROW_NUMBER() OVER (ORDER BY b.seconds, b.mistakes, b.submitted_at, b.user_id) AS rank
+    FROM board b
+    ORDER BY rank LIMIT ${Math.trunc(limit)}
+  )
+  SELECT b.rank, ${ENTRY_COLUMNS}
+  FROM top b JOIN users u ON u.id = b.user_id
+  ORDER BY b.rank`
+}
+
 export function boardEntries(db: Database, query: BoardQuery, limit: number): LeaderboardEntry[] {
-  const sql = `${boardCte(query.scope)}
-    SELECT ROW_NUMBER() OVER (ORDER BY b.seconds, b.mistakes, b.submitted_at, b.user_id) AS rank, ${ENTRY_COLUMNS}
-    FROM board b JOIN users u ON u.id = b.user_id
-    ORDER BY rank LIMIT ${Math.trunc(limit)}`
+  const sql = `${boardCte(query.scope)}${topOfBoard(limit)}`
   return db.query<EntryRow, BoardParams>(sql).all(params(query)).map(toEntry)
 }
 
@@ -93,10 +103,7 @@ export function publicBoardEntries(db: Database, date: string, difficulty: Diffi
     SELECT s.user_id, s.seconds, s.mistakes, s.submitted_at
     FROM scores s
     WHERE s.date = $date AND s.difficulty = $difficulty AND s.ranked = 1
-  )
-  SELECT ROW_NUMBER() OVER (ORDER BY b.seconds, b.mistakes, b.submitted_at, b.user_id) AS rank, ${ENTRY_COLUMNS}
-  FROM board b JOIN users u ON u.id = b.user_id
-  ORDER BY rank LIMIT ${Math.trunc(limit)}`
+  )${topOfBoard(limit)}`
   return db.query<EntryRow, { date: string; difficulty: Difficulty }>(sql).all({ date, difficulty }).map(toEntry)
 }
 

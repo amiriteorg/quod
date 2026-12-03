@@ -1,6 +1,6 @@
 /** POST /auth/register, /auth/login, /auth/logout, /auth/password */
 
-import { ensureUnder, type Deps } from '../deps.ts'
+import { ensureUnder, spendAll, type Deps } from '../deps.ts'
 import { utcDate } from '../dates.ts'
 import { empty, HttpError, json, readObject } from '../http.ts'
 import { DEFAULT_LOOK, findUserById, toProfile } from '../profiles.ts'
@@ -64,19 +64,25 @@ async function login(deps: Deps, ctx: Ctx): Promise<Response> {
   }
   const username = lookupUsername(body.username)
   const lockKey = username ?? body.username.toLowerCase().slice(0, 64)
-  const failures = deps.limits.failedLoginsByUsername
-  ensureUnder(failures, lockKey)
+  const perAddress = `${lockKey}|${ctx.ip}`
+  const { loginsByUsernameAndIp: failures, loginsByUsername: ceiling } = deps.limits
+  // Refuse an already-locked caller before it takes a place in the argon2 queue.
+  ensureUnder(failures, perAddress)
+  ensureUnder(ceiling, lockKey)
   const account = username
     ? deps.db
         .query<{ id: number; password_hash: string }, [string]>('SELECT id, password_hash FROM users WHERE username = ?')
         .get(username)
     : null
-  const ok = await deps.passwords.verify(body.password, account?.password_hash ?? null)
-  if (!account || !ok) {
-    failures.record(lockKey)
-    throw new HttpError('invalid_credentials')
-  }
-  failures.reset(lockKey)
+  // The attempt is counted once a hashing slot is free, synchronously right before argon2: never
+  // after the await, or a parallel burst would all pass the check before any failure was recorded;
+  // and never for a caller refused because argon2 is busy. A success clears the per-address count;
+  // the per-username ceiling keeps counting, so it bounds guesses from many addresses.
+  const ok = await deps.passwords.verify(body.password, account?.password_hash ?? null, () =>
+    spendAll([failures, perAddress], [ceiling, lockKey]),
+  )
+  if (!account || !ok) throw new HttpError('invalid_credentials')
+  failures.reset(perAddress)
   return signedIn(deps, 200, account.id)
 }
 
@@ -92,7 +98,7 @@ async function changePassword(deps: Deps, ctx: UserCtx): Promise<Response> {
   }
   if (!isValidPassword(body.newPassword)) throw new HttpError('weak_password')
   const account = accountOf(deps, ctx.session.userId)
-  await confirmPassword(deps, account, body.currentPassword)
+  await confirmPassword(deps, ctx.session, account, body.currentPassword)
   const hash = await deps.passwords.hash(body.newPassword)
   deps.db.transaction(() => {
     deps.db.query('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, ctx.session.userId)

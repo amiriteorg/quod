@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { expectError, PASSWORD, score, setup } from './helpers.ts'
+import { REAL_JPEG } from './images.ts'
 
 const STATS = {
   solved: 42,
@@ -59,6 +60,17 @@ describe('PATCH /me/profile', () => {
     expect(unchanged.body.profile).toEqual(cleared.body.profile)
   })
 
+  test('strips control and format characters from the bio, keeps emoji joiners, and stores NFC', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    const bio = '\u202eflipped\u001b[0m caf\u0065\u0301\u200b \u{1F469}\u200d\u{1F4BB}'
+    const reply = await h.call('PATCH', '/v1/me/profile', { token, body: { bio } })
+    expect(reply.status).toBe(200)
+    expect(reply.body.profile.bio).toBe('flipped[0m caf\u00e9 \u{1F469}\u200d\u{1F4BB}')
+    const cleared = await h.call('PATCH', '/v1/me/profile', { token, body: { bio: '\u202e\u2066\u0000' } })
+    expect(cleared.body.profile.bio).toBeNull()
+  })
+
   test('refuses bad ids, overly long bio and more than 3 showcase stickers', async () => {
     const h = setup()
     const { token } = await h.register('ada')
@@ -83,8 +95,9 @@ describe('PATCH /me/profile', () => {
   })
 })
 
+const AVATAR = REAL_JPEG
+
 describe('PUT/DELETE /me/avatar & GET /users/:username/avatar', () => {
-  const TINY_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9])
 
   test('uploads, serves with immutable cache for versioned URL, and deletes an avatar', async () => {
     const h = setup()
@@ -97,7 +110,7 @@ describe('PUT/DELETE /me/avatar & GET /users/:username/avatar', () => {
       new Request('http://test/v1/me/avatar', {
         method: 'PUT',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg' },
-        body: TINY_JPEG,
+        body: AVATAR,
       }),
     )
     expect(upload.status).toBe(200)
@@ -110,7 +123,7 @@ describe('PUT/DELETE /me/avatar & GET /users/:username/avatar', () => {
     expect(fetched.status).toBe(200)
     expect(fetched.headers.get('content-type')).toBe('image/jpeg')
     expect(fetched.headers.get('cache-control')).toContain('immutable')
-    expect(new Uint8Array(await fetched.arrayBuffer())).toEqual(TINY_JPEG)
+    expect(new Uint8Array(await fetched.arrayBuffer())).toEqual(AVATAR)
 
     const removed = await h.call('DELETE', '/v1/me/avatar', { token })
     expect(removed.status).toBe(200)
@@ -118,6 +131,17 @@ describe('PUT/DELETE /me/avatar & GET /users/:username/avatar', () => {
 
     const gone = await h.app(new Request('http://test/v1/users/ada/avatar'))
     expect(gone.status).toBe(404)
+  })
+
+  test('an upload whose account was deleted meanwhile is unauthorized, not a server error', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    h.db.run('PRAGMA foreign_keys = OFF')
+    h.db.run("DELETE FROM users WHERE username = 'ada'")
+    h.db.run('PRAGMA foreign_keys = ON')
+    const upload = await h.app(new Request('http://test/v1/me/avatar', { method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: AVATAR }))
+    expect(upload.status).toBe(401)
+    expect(h.db.query('SELECT COUNT(*) AS n FROM avatars').get()).toEqual({ n: 0 })
   })
 
   test('rejects non-image payloads and oversized uploads', async () => {
@@ -155,6 +179,27 @@ describe('PUT /me/stats', () => {
     expect(me.body.profile.stats).toEqual(STATS)
   })
 
+  test('refuses a current streak longer than the longest', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    expectError(await h.call('PUT', '/v1/me/stats', { token, body: { ...STATS, streak: 12, longestStreak: 11 } }), 400, 'bad_request')
+    expect((await h.call('PUT', '/v1/me/stats', { token, body: { ...STATS, streak: 11, longestStreak: 11 } })).status).toBe(204)
+  })
+
+  test('clamps impossible values: bests to the time floor, streaks to the archive, solves to the account age', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    const body = { solved: 10_000_000, streak: 10_000_000, longestStreak: 10_000_000, best: { easy: 0, medium: 5, hard: null }, trophies: 9, stickers: 7 }
+    expect((await h.call('PUT', '/v1/me/stats', { token, body })).status).toBe(204)
+    // 2024-01-01 (the first archive day) to tomorrow, 2026-12-03, inclusive.
+    const days = (Date.UTC(2026, 11, 3) - Date.UTC(2024, 0, 1)) / 86_400_000 + 1
+    const stats = (await h.call('GET', '/v1/me', { token })).body.profile.stats
+    expect(stats).toEqual({ solved: 500, streak: days, longestStreak: days, best: { easy: 16, medium: 22, hard: null }, trophies: 9, stickers: 7 })
+    h.advance(24 * 60 * 60_000)
+    await h.call('PUT', '/v1/me/stats', { token, body })
+    expect((await h.call('GET', '/v1/me', { token })).body.profile.stats.solved).toBe(1000)
+  })
+
   test('refuses malformed stats', async () => {
     const h = setup()
     const { token } = await h.register('ada')
@@ -188,6 +233,11 @@ describe('DELETE /me', () => {
     await h.call('POST', '/v1/reports', { token: ada.token, body: { username: 'cyd', reason: 'spam' } })
     await h.call('POST', '/v1/reports', { token: bob.token, body: { username: 'ada', reason: 'rude' } })
 
+    const avatar = await h.app(
+      new Request('http://test/v1/me/avatar', { method: 'PUT', headers: { Authorization: `Bearer ${ada.token}` }, body: AVATAR }),
+    )
+    expect(avatar.status).toBe(200)
+
     const id = h.db.query<{ id: number }, []>("SELECT id FROM users WHERE username = 'ada'").get()?.id ?? -1
     const count = (sql: string) => h.db.query<{ n: number }, [number]>(sql).get(id)?.n ?? -1
     expect(count('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?')).toBe(2)
@@ -202,6 +252,7 @@ describe('DELETE /me', () => {
     expect(count('SELECT COUNT(*) AS n FROM friend_requests WHERE from_id = ?1 OR to_id = ?1')).toBe(0)
     expect(count('SELECT COUNT(*) AS n FROM blocks WHERE blocker_id = ?1 OR blocked_id = ?1')).toBe(0)
     expect(count('SELECT COUNT(*) AS n FROM reports WHERE reporter_id = ?')).toBe(0)
+    expect(count('SELECT COUNT(*) AS n FROM avatars WHERE user_id = ?')).toBe(0)
     // Other players' data stays; a report about the deleted user keeps its text for the operator.
     expect(h.db.query('SELECT COUNT(*) AS n FROM blocks').get()).toEqual({ n: 1 })
     expect(h.db.query('SELECT reported_id, reported_username, reason FROM reports').all()).toEqual([

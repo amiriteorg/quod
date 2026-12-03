@@ -1,6 +1,6 @@
 # Quod API v1
 
-Base URL: `https://api.quod.app/v1`. JSON in and out. Authenticated requests send `Authorization: Bearer <token>`.
+Base URL: `https://api.quod.app/v1`. JSON in and out, except avatar images (raw bytes). Authenticated requests send `Authorization: Bearer <token>`.
 
 Errors always look like `{"error": {"code": "username_taken", "message": "That username is taken."}}` with a matching HTTP status. Clients branch on `code`, never on `message`.
 
@@ -8,13 +8,22 @@ Accounts are a username and a password. Nothing else is collected: no email, no 
 
 ## Conventions
 
-- **Username:** 3–20 characters, `a-z`, `0-9`, `_` and `.`; stored and compared lowercased; cannot start or end with `.`; reserved and offensive names are refused (`invalid_username`).
+- **Username:** 3–20 characters, `a-z`, `0-9`, `_` and `.`; stored and compared lowercased; cannot start or end with `.`. Refused with `invalid_username`: reserved names (`root`, `system`, `api`, …), offensive words anywhere in the name, and `quod`, `admin`, `support`, `official` or `moderator` anywhere in the name. The word checks ignore `.` and `_` and read common digit swaps as letters (`qu0d`, `4dmin`). They apply to new names only; existing accounts keep theirs.
 - **Password:** 8–128 characters (`weak_password` otherwise). Hashed with argon2id. Never logged.
 - **Token:** 32 random bytes, base64url. Stored server-side only as a SHA-256 hash. Valid 180 days, refreshed on use.
 - **Date:** `YYYY-MM-DD`, the player's local calendar day.
 - **Difficulty:** `easy` | `medium` | `hard`.
-- **Ids for cosmetics** (sticker, title, tint, avatar symbol): `^[a-z0-9-]{1,32}$`. The server checks the format only; the app owns the catalogue.
-- **Rate limits:** auth endpoints 10 per minute per IP and 5 failed logins per username per 15 minutes; writes 60 per minute per user. Over the limit: `429 rate_limited` with `Retry-After`.
+- **Ids for cosmetics** (sticker, title, tint, banner, avatar color and frame): `^[a-z0-9-]{1,32}$`. The server checks the format only; the app owns the catalogue.
+- **Free text** (bio, report reason): line breaks and tabs become a space; other control and format characters (Unicode Cc and Cf, such as escape codes, bidi overrides and zero-width spaces) are removed, except the zero-width joiner emoji need; the result is NFC and trimmed. Length limits apply after cleaning.
+- **Body size:** JSON bodies up to 16 KB, avatar images up to 256 KB; larger is `413 payload_too_large`.
+- **Rate limits** (over a limit: `429 rate_limited` with `Retry-After` in seconds):
+  - auth endpoints (`/auth/*`): 10 per minute per client address;
+  - password attempts on login: 5 per 15 minutes per username and client address (a success clears it), and 50 per hour per username from all addresses together;
+  - current-password checks (`POST /auth/password`, `DELETE /me`): 5 per 15 minutes per session, never affected by other people's failed logins;
+  - writes (every authenticated non-GET request): 60 per minute per user;
+  - password hashing is capped server-wide: when it is saturated, login, sign-up, password change and account deletion answer `429 rate_limited` with `Retry-After: 1`, and the attempt does not count against the limits above.
+
+  The client address is Cloudflare's `CF-Connecting-IP`; IPv6 clients are limited per /64.
 
 ## Objects
 
@@ -22,11 +31,17 @@ Accounts are a username and a password. Nothing else is collected: no email, no 
 // Profile: everything another player can see about you.
 {
   "username": "ada",
-  "avatar": { "sticker": "pencil", "color": "tangerine" },
-  "title": "purist",            // or null
+  "avatar": {
+    "sticker": "pencil", "color": "tangerine",
+    "frame": "none",              // cosmetic id
+    "imageVersion": "Xk3_9aQ2"    // or null: no uploaded photo; see GET /users/:username/avatar
+  },
+  "title": "purist",              // or null
   "showcase": ["flame", "crown"], // up to 3 sticker ids
   "tint": "ocean",
-  "stats": {                    // reported by the app; informational only
+  "banner": "wash",               // cosmetic id
+  "bio": "No hints, ever.",       // or null; up to 80 characters
+  "stats": {                      // see "Stats" below
     "solved": 42, "streak": 6, "longestStreak": 11,
     "best": { "easy": 151, "medium": 402, "hard": null },
     "trophies": 9, "stickers": 7
@@ -35,32 +50,40 @@ Accounts are a username and a password. Nothing else is collected: no email, no 
 }
 ```
 
-`LeaderboardEntry`: `{ "rank": 1, "username": "ada", "avatar": {…}, "tint": "ocean", "seconds": 151, "mistakes": 0 }`.
+`LeaderboardEntry`: `{ "rank": 1, "username": "ada", "avatar": {…}, "title": "purist", "tint": "ocean", "seconds": 151, "mistakes": 0 }`.
+
+### Stats
+
+- **Signed-in views** (`/me`, `/users/*`, `/friends`, search, login and sign-up) show the app's reported stats merged with the server's verified ones: the higher count, the faster best. Reported values are bounded on arrival: a best is never faster than its difficulty's time floor (16, 22 and 25 seconds for easy, medium and hard), a streak never longer than the days since 2024-01-01, and `solved` never more than 500 for each day since the account was created. A current streak decays to 0 once no update has arrived for two UTC days and 48 hours.
+- **Public views** (`/public/players`) show only stats the server computed from verified daily scores, and rank by them. `solved` and the streaks count only dailies submitted while that day was current: from 14 hours before its UTC midnight to 84 hours after (every time zone, plus the 48 hours the app's offline queue holds a solve). A streak ends once the following day has ended in every time zone. `best` comes from hint-free verified scores. `trophies` and `stickers` cannot be verified and are 0.
 
 ## Auth
 
 | Method | Path | Body | Success | Errors |
 | --- | --- | --- | --- | --- |
-| POST | `/auth/register` | `{username, password}` | `201 {token, profile}` | `invalid_username`, `weak_password`, `username_taken` |
-| POST | `/auth/login` | `{username, password}` | `200 {token, profile}` | `invalid_credentials`, `rate_limited` |
+| POST | `/auth/register` | `{username, password}` | `201 {token, profile}` | `invalid_username`, `weak_password`, `username_taken`, `rate_limited` |
+| POST | `/auth/login` | `{username, password}` | `200 {token, profile}` | `invalid_credentials`, `rate_limited`, `bad_request` |
 | POST | `/auth/logout` | none | `204` (revokes this token) | |
-| POST | `/auth/password` | `{currentPassword, newPassword}` | `204` (revokes every other token) | `invalid_credentials`, `weak_password` |
+| POST | `/auth/password` | `{currentPassword, newPassword}` | `204` (revokes every other token) | `invalid_credentials`, `weak_password`, `rate_limited`, `bad_request` |
 
 ## Me
 
 | Method | Path | Body | Success |
 | --- | --- | --- | --- |
-| GET | `/me` | none | `200 {profile, blocked: [username]}` |
-| PATCH | `/me/profile` | any of `{avatar, title, showcase, tint}` | `200 {profile}` (`invalid_profile` on bad ids or more than 3 showcase stickers) |
-| PUT | `/me/stats` | the `stats` object | `204` |
-| DELETE | `/me` | `{password}` | `204`. Deletes the account, sessions, scores, friendships, blocks and reports filed by the user. |
+| GET | `/me` | none | `200 {profile, blocked: [username], incomingRequests: number}` |
+| PATCH | `/me/profile` | any of `{avatar: {sticker, color, frame?}, title, showcase, tint, banner, bio}` | `200 {profile}`. `invalid_profile` on a bad id, more than 3 showcase stickers, or a bio over 80 characters or with an offensive word. A `null` title or an empty bio clears it. |
+| PUT | `/me/avatar` | the image bytes | `200 {profile}` with a new `avatar.imageVersion`. JPEG, PNG or WebP, judged by its bytes (not `Content-Type`), well formed, at most 1024 pixels a side; otherwise `400 invalid_image`. Over 256 KB: `413 payload_too_large`. |
+| DELETE | `/me/avatar` | none | `200 {profile}`; the image is deleted at once. |
+| PUT | `/me/stats` | the `stats` object | `204`. All six fields are required non-negative integers (`best` values may be `null`), else `bad_request`; so is a `streak` longer than `longestStreak`. Impossible values are bounded (see Stats). |
+| DELETE | `/me` | `{password}` | `204`. Deletes the account, avatar, sessions, scores, friendships, requests, blocks and reports filed by the user. `invalid_credentials`, `rate_limited`, `bad_request`. |
 
 ## Players
 
 | Method | Path | Success |
 | --- | --- | --- |
 | GET | `/users/:username` | `200 {profile, relation}`. `relation` is `self`, `friends`, `outgoing`, `incoming`, `blocked` or `none`. `404 not_found` if missing or if they blocked you. |
-| GET | `/users?q=ad` | `200 {users: [profile]}`. Prefix match, up to 20, excludes blocked in either direction. |
+| GET | `/users?q=ad` | `200 {users: [profile]}`. Prefix match, up to 20, excludes blocked in either direction. A query that cannot match a username returns no users; a missing `q` is `bad_request`. |
+| GET | `/users/:username/avatar?v=<imageVersion>` | No auth. `200` with the image and its type, or `404 not_found`. When `v` is the current `imageVersion` the response is cacheable for a year (`immutable`); otherwise `no-store`. `Access-Control-Allow-Origin: *`. |
 
 ## Scores and leaderboards
 
@@ -71,15 +94,24 @@ Accounts are a username and a password. Nothing else is collected: no email, no 
   "grid": "548961273…81 digits", "solvedOn": "2026-12-02" }
 ```
 
-The server regenerates that day's puzzle with the same seeded generator as the app and accepts the score only if `grid` is the unique solution and agrees with every given (`invalid_solution` otherwise). `seconds` must be between 10 and 86400 (`implausible_time`). `date` may not be later than one day after the server's UTC date (`future_date`).
+The server regenerates that day's puzzle with the same seeded generator as the app and accepts the score only if `grid` is the unique solution and agrees with every given (`invalid_solution` otherwise). `seconds` must be at most 86400 and at least half a second per blank cell of that puzzle, rounded up (16 to 30 seconds; `implausible_time` otherwise). `date` may not be later than one day after the server's UTC date (`future_date`), nor earlier than 2026-01-01 (`bad_request`).
 
-A score is **ranked** when it has no hints and `solvedOn == date` and that day is within one day of the server's UTC date (time zones). Unranked scores are kept for the player's own history but never appear on boards. Only each player's best ranked time per puzzle counts.
+A score is **ranked** when it has no hints, `solvedOn == date`, and the server's clock is within that date's real time-zone envelope: from 14 hours before its UTC midnight (UTC+14) to 36 hours after (UTC−12), plus 12 hours for the app's offline queue. Tomorrow's daily is never ranked before it is tomorrow somewhere. Unranked scores are kept for the player's own history but never appear on boards. Only each player's best ranked time per puzzle counts.
 
-Response `201 {ranked, rank, total, best}`. `rank` and `total` are on the global board, null when unranked.
+Response `201 {ranked, rank, total, best}`. `rank` and `total` are on the global board, null when unranked. `best` is the player's best time of the same kind (ranked or not) for that puzzle.
 
 `GET /leaderboards/:date/:difficulty?scope=global|friends&limit=50`
 
-`200 {date, difficulty, scope, total, entries: [LeaderboardEntry], me: LeaderboardEntry|null}`. Ordered by seconds, then mistakes, then earliest submission. The friends scope includes you. Players you blocked, or who blocked you, are left out.
+`200 {date, difficulty, scope, total, entries: [LeaderboardEntry], me: LeaderboardEntry|null}`. Ordered by seconds, then mistakes, then earliest submission. The friends scope includes you. Players you blocked, or who blocked you, are left out, and ranks are positions on the board you see. `limit` defaults to 50 and is clamped to 1–100.
+
+### Public (no auth)
+
+For quod.app. `Access-Control-Allow-Origin: *`, `Cache-Control: public, max-age=15`.
+
+| Method | Path | Success |
+| --- | --- | --- |
+| GET | `/public/leaderboards/:date/:difficulty?limit=50` | `200 {date, difficulty, total, entries: [LeaderboardEntry]}`. `date` may be `today` (the server's UTC date). Same order as above, with no blocks applied. |
+| GET | `/public/players?limit=50` | `200 {total, players: [profile]}`. Ranked by verified dailies solved, then current and longest verified streak; `stats` are the public, verified ones (see Stats). `total` counts every account. |
 
 ## Friends
 
@@ -97,8 +129,21 @@ Friendship is mutual. Asking someone who already asked you makes you friends at 
 | --- | --- | --- | --- |
 | POST | `/blocks/:username` | none | `204`. Also removes any friendship or request between you. |
 | DELETE | `/blocks/:username` | none | `204` |
-| POST | `/reports` | `{username, reason}` (`reason` ≤ 500 chars) | `202`. Stored for the operator to review. |
+| POST | `/reports` | `{username, reason}` (`reason` 1–500 characters after cleaning) | `202`. Stored for the operator to review. `400 self` for yourself, `404` for an unknown user. |
 
 ## Health
 
 `GET /health` → `200 {"ok": true, "version": "…"}`. No auth.
+
+## Error codes
+
+| Status | Codes |
+| --- | --- |
+| 400 | `bad_request`, `invalid_username`, `weak_password`, `invalid_profile`, `invalid_image`, `self`, `invalid_solution`, `implausible_time`, `future_date` |
+| 401 | `unauthorized` (missing, invalid or expired token), `invalid_credentials` |
+| 404 | `not_found` |
+| 405 | `method_not_allowed` (with `Allow`) |
+| 409 | `username_taken` |
+| 413 | `payload_too_large` |
+| 429 | `rate_limited` (with `Retry-After`) |
+| 500 | `internal` |

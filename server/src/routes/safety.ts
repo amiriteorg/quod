@@ -3,7 +3,7 @@
 import type { Deps } from '../deps.ts'
 import { empty, HttpError, readObject } from '../http.ts'
 import { userRoute, type Route, type UserCtx } from '../router.ts'
-import { isReportReason, lookupUsername } from '../validation.ts'
+import { lookupUsername, parseReportReason } from '../validation.ts'
 import { existingUser, notSelf, pathUsername } from './common.ts'
 import { severTies } from './friends.ts'
 
@@ -32,7 +32,8 @@ function unblock(deps: Deps, ctx: UserCtx): Response {
 async function report(deps: Deps, ctx: UserCtx): Promise<Response> {
   const body = await readObject(ctx.req)
   if (typeof body.username !== 'string') throw new HttpError('bad_request', 'Send the username to report.')
-  if (!isReportReason(body.reason)) throw new HttpError('bad_request', 'A reason is 1 to 500 characters.')
+  const reason = parseReportReason(body.reason)
+  if (!reason) throw new HttpError('bad_request', 'A reason is 1 to 500 characters.')
   const name = lookupUsername(body.username)
   if (!name) throw new HttpError('not_found')
   const viewer = ctx.session.userId
@@ -42,7 +43,7 @@ async function report(deps: Deps, ctx: UserCtx): Promise<Response> {
     .query(
       'INSERT INTO reports (reporter_id, reported_id, reported_username, reason, created_at) VALUES (?, ?, ?, ?, ?)',
     )
-    .run(viewer, target.id, target.username, body.reason, deps.now())
+    .run(viewer, target.id, target.username, reason, deps.now())
   return empty(202)
 }
 
