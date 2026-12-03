@@ -4,6 +4,10 @@ import SwiftUI
 
 @main
 struct QuodApp: App {
+    #if targetEnvironment(macCatalyst)
+    @UIApplicationDelegateAdaptor(MacAppDelegate.self) private var macDelegate
+    #endif
+
     init() {
         DigitFace.register()
     }
@@ -13,7 +17,17 @@ struct QuodApp: App {
             ThemeHost {
                 QuodRoot()
             }
+            #if targetEnvironment(macCatalyst)
+            // Small enough for a 13-inch screen beside other windows; large enough for the
+            // board and keypad side by side.
+            .frame(minWidth: 880, minHeight: 620)
+            .firstLaunchWindowSize(CGSize(width: 1180, height: 840))
+            #endif
         }
+        #if targetEnvironment(macCatalyst)
+        .windowResizability(.contentMinSize)
+        .commands { SudokuCommands() }
+        #endif
     }
 }
 

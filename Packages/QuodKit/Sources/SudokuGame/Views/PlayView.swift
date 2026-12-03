@@ -40,6 +40,7 @@ struct PlayView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(SudokuRouter.self) private var router
 
     @State private var session: GameSession
@@ -62,27 +63,7 @@ struct PlayView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 4).frame(maxHeight: 36)
-            subtitle
-                .padding(.bottom, 12)
-            BoardView(session: session, prefs: prefs, hidden: session.isPaused)
-                .padding(.horizontal, 10)
-                .overlay { if session.isPaused { pausedCard } }
-                .layoutPriority(1)
-            Spacer(minLength: 10)
-            if let hint = session.hint {
-                HintBanner(hint: hint, session: session)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 10)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            PadView(session: session, prefs: prefs)
-                .padding(.horizontal, 10)
-                .padding(.bottom, 6)
-                .disabled(session.isPaused || session.isSolved)
-                .opacity(session.isSolved ? 0.4 : 1)
-        }
+        playArea
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: session.hint)
         .background(ThemedBackground())
         .overlay(alignment: .top) { notQuiteToast }
@@ -109,10 +90,117 @@ struct PlayView: View {
             focused = true
         }
         .onDisappear { session.setActive(false) }
+        // The board keeps the keyboard: take it back when a sheet or dialog closes.
+        .onChange(of: showSettings) { _, shown in if !shown { focused = true } }
+        .onChange(of: confirmRestart) { _, shown in if !shown { focused = true } }
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
         .onKeyPress(phases: .down, action: handleKey)
+        .focusedSceneValue(\.sudokuPlay, PlayMenuTarget(
+            state: menuState,
+            perform: { perform($0) },
+            setAutoNotes: { on in withAnimation(.easeOut(duration: 0.2)) { session.setAutoNotes(on) } },
+            restart: { confirmRestart = true },
+            newPuzzle: { next() },
+            showSettings: { showSettings = true }))
+        #if targetEnvironment(macCatalyst)
+        // Menu shortcuts keep the enabled state of the last validation, and a disabled one swallows
+        // its key. Revalidate once the board is up and whenever what the menu shows changes.
+        .task { UIMenuSystem.main.setNeedsRevalidate() }
+        .onChange(of: menuState) { UIMenuSystem.main.setNeedsRevalidate() }
+        #endif
+    }
+
+    private var menuState: PlayMenuState { PlayMenuState(session) }
+
+    // MARK: Layout
+
+    /// iPhone: board above the keypad. A wide window (the Mac): board on the left as large as the
+    /// window allows, keypad beside it. A tall regular-width window keeps the iPhone stack, narrowed.
+    @ViewBuilder
+    private var playArea: some View {
+        if sizeClass == .regular {
+            GeometryReader { proxy in
+                if proxy.size.width > proxy.size.height * 1.1 {
+                    wideLayout(proxy.size)
+                } else {
+                    tallLayout(regular: true)
+                        .frame(maxWidth: 600)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        } else {
+            tallLayout(regular: false)
+        }
+    }
+
+    private func tallLayout(regular: Bool) -> some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 4).frame(maxHeight: 36)
+            if regular {
+                header
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 16)
+            } else {
+                subtitle
+                    .padding(.bottom, 12)
+            }
+            board
+                .padding(.horizontal, 10)
+                .layoutPriority(1)
+            Spacer(minLength: 10)
+            if let hint = session.hint {
+                HintBanner(hint: hint, session: session)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            pad
+                .padding(.horizontal, 10)
+                .padding(.bottom, 6)
+        }
+    }
+
+    private func wideLayout(_ size: CGSize) -> some View {
+        let margin: CGFloat = 32, gap: CGFloat = 40, column: CGFloat = 320
+        let side = max(0, min(size.height - margin * 2, size.width - margin * 2 - gap - column))
+        return HStack(alignment: .top, spacing: gap) {
+            board
+                .frame(width: side, height: side)
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                    .padding(.horizontal, 4)
+                #if targetEnvironment(macCatalyst)
+                // Only where it fits: a hint banner needs the room first.
+                if side >= (session.hint == nil ? 600 : 760) {
+                    KeyLegend()
+                        .padding(.top, 22)
+                        .padding(.horizontal, 4)
+                        .transition(.opacity)
+                }
+                #endif
+                Spacer(minLength: 0)
+                if let hint = session.hint {
+                    HintBanner(hint: hint, session: session)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+                pad
+            }
+            .frame(width: column, height: side)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var board: some View {
+        BoardView(session: session, prefs: prefs, hidden: session.isPaused)
+            .overlay { if session.isPaused { pausedCard } }
+    }
+
+    private var pad: some View {
+        PadView(session: session, prefs: prefs)
+            .disabled(session.isPaused || session.isSolved)
+            .opacity(session.isSolved ? 0.4 : 1)
     }
 
     // MARK: Chrome
@@ -139,20 +227,16 @@ struct PlayView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            HStack(spacing: 10) {
-                Text(title)
-                    .font(theme.uiFont(17, weight: .semibold))
-                    .foregroundStyle(theme.palette.ink)
-                if prefs.showTimer {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text(Clock.format(session.elapsed(at: context.date)))
-                            .font(theme.clockFont(17, weight: .medium))
-                            .foregroundStyle(theme.palette.inkSoft)
-                            .contentTransition(.numericText(countsDown: false))
-                            .animation(.snappy, value: Int(session.elapsed(at: context.date)))
-                            // Inside the timeline, so VoiceOver reads the time now, not the time at first draw.
-                            .accessibilityLabel("Time \(Clock.spoken(session.elapsed(at: context.date)))")
+        // A regular-width window (the Mac) shows these in the content instead: Catalyst folds the
+        // navigation bar into the title bar, where a principal item does not survive.
+        if sizeClass != .regular {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 10) {
+                    Text(title)
+                        .font(theme.uiFont(17, weight: .semibold))
+                        .foregroundStyle(theme.palette.ink)
+                    if prefs.showTimer {
+                        clock(size: 17, color: theme.palette.inkSoft)
                     }
                 }
             }
@@ -182,6 +266,33 @@ struct PlayView: View {
             }
             .accessibilityLabel("More")
         }
+    }
+
+    private func clock(size: CGFloat, color: Color) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            Text(Clock.format(session.elapsed(at: context.date)))
+                .font(theme.clockFont(size, weight: .medium))
+                .foregroundStyle(color)
+                .contentTransition(.numericText(countsDown: false))
+                .animation(.snappy, value: Int(session.elapsed(at: context.date)))
+                // Inside the timeline, so VoiceOver reads the time now, not the time at first draw.
+                .accessibilityLabel("Time \(Clock.spoken(session.elapsed(at: context.date)))")
+        }
+    }
+
+    /// Difficulty, puzzle and clock above the keypad, for a regular-width window.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(theme.uiFont(24, weight: .semibold))
+                .foregroundStyle(theme.palette.ink)
+            subtitle
+            if prefs.showTimer {
+                clock(size: 40, color: theme.palette.ink)
+                    .padding(.top, 10)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var pausedCard: some View {

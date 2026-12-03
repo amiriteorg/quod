@@ -31,6 +31,7 @@ public struct SudokuRootView: View {
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab = 0
+    @State private var showSettings = false
     private let account: Account = .shared
     private let store: SudokuStore = .shared
 
@@ -94,6 +95,7 @@ public struct SudokuRootView: View {
         .task {
             await syncAccountState()
         }
+        .settingsCommand($showSettings)
     }
 
     private func syncAccountState() async {
