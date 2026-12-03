@@ -1,13 +1,13 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../src/app.ts'
 import { migrate, openDatabase } from '../src/db.ts'
 import { escapeText, runAdmin } from '../src/tools/admin.ts'
 import { expectError, MINUTE, PASSWORD, score, setup, type Harness } from './helpers.ts'
-import { REAL_JPEG } from './images.ts'
+import { jpegWithComment, REAL_JPEG } from './images.ts'
 
 const TODAY = '2026-12-02'
 const PUBLIC_BOARD = `/v1/public/leaderboards/${TODAY}/medium`
@@ -400,7 +400,8 @@ describe('admin command line', () => {
     return join(dir, 'quod.sqlite')
   }
 
-  test('runs against DATABASE_PATH with foreign keys on, so delete-account cascades', async () => {
+  test('runs against DATABASE_PATH with foreign keys and secure_delete on, as the server does', async () => {
+    const MARKER = 'ADMIN-AVATAR-RESIDUE-'
     const path = tempPath()
     const db = openDatabase(path)
     const app = createApp({ db, log: () => {}, passwordCost: { memoryCost: 1024, timeCost: 1 } })
@@ -409,10 +410,18 @@ describe('admin command line', () => {
         new Request('http://quod.test/v1/auth/register', { method: 'POST', body: JSON.stringify({ username, password: PASSWORD }) }),
       )
       expect(reply.status).toBe(201)
+      const { token } = (await reply.json()) as { token: string }
+      const avatar = jpegWithComment(new TextEncoder().encode(MARKER.repeat(2000)))
+      const put = await app(new Request('http://quod.test/v1/me/avatar', { method: 'PUT', body: avatar, headers: { Authorization: `Bearer ${token}` } }))
+      expect(put.status).toBe(200)
     }
     db.close()
+    const copies = () =>
+      [path, `${path}-wal`].reduce((sum, file) => sum + (existsSync(file) ? readFileSync(file).toString('latin1').split(MARKER).length - 1 : 0), 0)
+    expect(copies()).toBeGreaterThan(0)
 
-    const run = cli(path, 'delete-account', 'bob', '--yes')
+    expect(cli(path, 'clear-avatar', 'ada').status).toBe(0)
+    let run = cli(path, 'delete-account', 'bob', '--yes')
     expect(run.err).toBe('')
     expect(run.status).toBe(0)
     expect(run.out).toStartWith('Deleted bob with 1 session,')
@@ -420,8 +429,12 @@ describe('admin command line', () => {
     const reopened = new Database(path, { strict: true })
     expect(reopened.query('SELECT username FROM users').all()).toEqual([{ username: 'ada' }])
     expect(reopened.query('SELECT COUNT(*) AS n FROM sessions WHERE user_id NOT IN (SELECT id FROM users)').get()).toEqual({ n: 0 })
+    expect(reopened.query('SELECT COUNT(*) AS n FROM avatars').get()).toEqual({ n: 0 })
     reopened.close()
-    expect(cli(path, 'reports')).toMatchObject({ status: 0, out: '0 open reports.\n' })
+    // Neither image is left in the file's free pages.
+    expect(copies()).toBe(0)
+    run = cli(path, 'reports')
+    expect(run).toMatchObject({ status: 0, out: '0 open reports.\n' })
   })
 
   test('never creates a database, and refuses one at another schema version', () => {
