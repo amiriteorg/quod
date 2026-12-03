@@ -274,6 +274,17 @@ private func accomplishment(_ id: String) -> Accomplishment { Accomplishments.al
         #expect(store.best(.easy) == 250)
     }
 
+    /// Losing meta.json must not hand out practice numbers that already have solves.
+    @Test func lostMetaDoesNotReusePracticeNumbers() async throws {
+        let (storeRoot, profileRoot) = roots()
+        let first = SudokuStore(root: storeRoot, today: { today }, profile: ProfileStore(root: profileRoot))
+        for n in 1...3 { _ = first.finish(finished(.easy, .practice(n), seconds: 200), style: .clean, appearance: .system) }
+        try FileManager.default.removeItem(at: storeRoot.appendingPathComponent("sudoku/meta.json"))
+        let after = SudokuStore(root: storeRoot, today: { today }, profile: ProfileStore(root: profileRoot))
+        #expect(after.practiceNumber(.easy) == 4)
+        #expect(after.practiceNumber(.hard) == 1)
+    }
+
     @Test func reconcileBackfillsRewardsForEarlierSolves() {
         let (storeRoot, profileRoot) = roots()
         let before = SudokuStore(root: storeRoot, today: { today }, profile: ProfileStore(root: profileRoot))

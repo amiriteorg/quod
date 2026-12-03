@@ -32,18 +32,26 @@ private struct Sample: Codable, Equatable {
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = JSONStore<Sample>(namespace: "games", name: "box", root: root)
-        let aside = root.appendingPathComponent("games/box.unreadable.json")
-        try FileManager.default.createDirectory(at: store.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let folder = store.url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func setAside() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("box.unreadable-") }.sorted()
+        }
 
         try Data("not json".utf8).write(to: store.url)
         #expect(store.load() == nil)
         #expect(!FileManager.default.fileExists(atPath: store.url.path))
-        #expect(try String(contentsOf: aside, encoding: .utf8) == "not json")
+        let first = try setAside()
+        #expect(first.count == 1)
+        #expect(try String(contentsOf: folder.appendingPathComponent(first[0]), encoding: .utf8) == "not json")
 
-        // A second bad file replaces the first one set aside.
+        // A second bad file is kept beside the first; it used to replace it, losing the only copy.
         try Data(#"{"name":"x"}"#.utf8).write(to: store.url)
         #expect(store.load() == nil)
-        #expect(try String(contentsOf: aside, encoding: .utf8) == #"{"name":"x"}"#)
+        let both = try setAside()
+        #expect(both.count == 2)
+        let texts = try Set(both.map { try String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) })
+        #expect(texts == ["not json", #"{"name":"x"}"#])
 
         // Saving again starts clean.
         store.save(Sample(name: "fresh", count: 0))
@@ -166,5 +174,43 @@ private struct Sample: Codable, Equatable {
 
         reloaded.saveLocalAvatar(nil)
         #expect(ProfileStore(root: root).localAvatarData == nil)
+    }
+}
+
+/// A file that will not decode in full must not take the player's history with it.
+@Suite struct LossyStorageTests {
+    struct Item: Codable, Equatable { var name: String; var score: Int }
+
+    private func store() -> (JSONStore<[Item]>, URL) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("quod-lossy-\(UUID())")
+        let store = JSONStore<[Item]>(namespace: "t", name: "items", root: root)
+        return (store, store.url.deletingLastPathComponent())
+    }
+
+    @Test func oneBadElementCostsOnlyThatElement() throws {
+        let (store, folder) = store()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"[{"name":"a","score":1},{"name":"b","score":"oops"},{"name":"c","score":3}]"#.utf8).write(to: store.url)
+        #expect(store.loadLossy() == [Item(name: "a", score: 1), Item(name: "c", score: 3)])
+        let copies = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.contains("unreadable") }
+        #expect(copies.count == 1, "The original is kept for inspection")
+    }
+
+    @Test func aReadableFileIsLeftAlone() throws {
+        let (store, folder) = store()
+        store.save([Item(name: "a", score: 1)])
+        #expect(store.loadLossy() == [Item(name: "a", score: 1)])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["items.json"])
+    }
+
+    @Test func secondFailureKeepsTheFirstCopy() throws {
+        let (store, folder) = store()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: store.url)
+        #expect(store.load() == nil)
+        try Data("still not json".utf8).write(to: store.url)
+        #expect(store.load() == nil)
+        let copies = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.contains("unreadable") }
+        #expect(copies.count == 2, "Same-second failures get distinct names")
     }
 }

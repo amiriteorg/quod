@@ -17,12 +17,43 @@ public struct JSONStore<Value: Codable>: Sendable {
         do {
             return try JSONDecoder().decode(Value.self, from: data)
         } catch {
-            // Keep the unreadable file for inspection rather than overwriting it silently.
-            let aside = url.deletingPathExtension().appendingPathExtension("unreadable.json")
-            try? FileManager.default.removeItem(at: aside)
-            try? FileManager.default.moveItem(at: url, to: aside)
+            setAside(moving: true)
             return nil
         }
+    }
+
+    /// Keep a file that could not be read in full, rather than losing it to the next save. Each copy
+    /// gets its own timestamp, so a second failure never deletes the first. A file that yielded
+    /// nothing moves aside; one that was partly read is copied, since the next save replaces it.
+    func setAside(moving: Bool) {
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        var aside = url.deletingPathExtension().appendingPathExtension("unreadable-\(stamp).json")
+        var n = 2
+        while FileManager.default.fileExists(atPath: aside.path) {
+            aside = url.deletingPathExtension().appendingPathExtension("unreadable-\(stamp)-\(n).json")
+            n += 1
+        }
+        if moving {
+            try? FileManager.default.moveItem(at: url, to: aside)
+        } else {
+            try? FileManager.default.copyItem(at: url, to: aside)
+        }
+    }
+
+    /// One element that will not decode (after a downgrade, say) costs that element, not the file.
+    public func loadLossy<Element: Codable>() -> [Element]? where Value == [Element] {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if let whole = try? JSONDecoder().decode(Value.self, from: data) { return whole }
+        setAside(moving: false)
+        return (try? JSONDecoder().decode([Lossy<Element>].self, from: data))?.compactMap(\.value)
+    }
+
+    /// As `loadLossy`, for a dictionary keyed by string.
+    public func loadLossy<Element: Codable>() -> [String: Element]? where Value == [String: Element] {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if let whole = try? JSONDecoder().decode(Value.self, from: data) { return whole }
+        setAside(moving: false)
+        return (try? JSONDecoder().decode([String: Lossy<Element>].self, from: data))?.compactMapValues(\.value)
     }
 
     public func save(_ value: Value) {
@@ -34,5 +65,13 @@ public struct JSONStore<Value: Codable>: Sendable {
         } catch {
             assertionFailure("Could not save \(url.lastPathComponent): \(error)")
         }
+    }
+}
+
+/// Decodes to nil instead of throwing, so one bad element does not fail its whole container.
+struct Lossy<Wrapped: Decodable>: Decodable {
+    let value: Wrapped?
+    init(from decoder: Decoder) throws {
+        value = try? Wrapped(from: decoder)
     }
 }

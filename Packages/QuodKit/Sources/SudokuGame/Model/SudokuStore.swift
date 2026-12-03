@@ -66,13 +66,30 @@ public final class SudokuStore {
         metaFile = JSONStore(namespace: "sudoku", name: "meta", root: root)
         self.today = today
         lastObservedDay = today()
-        games = gamesFile.load() ?? [:]
-        records = recordsFile.load() ?? []
+        games = gamesFile.loadLossy() ?? [:]
+        records = recordsFile.loadLossy() ?? []
         let meta = metaFile.load() ?? Meta(trophies: [:], nextPractice: [:])
         trophies = meta.trophies
         nextPractice = meta.nextPractice
+        healPracticeNumbers()
         reconcileRewards()
         publishWidgetSnapshot()
+    }
+
+    /// Never hand out a practice number that already has a solve or a game, even if meta was lost:
+    /// a reused number would make the new puzzle look like a replay of the old one.
+    private func healPracticeNumbers() {
+        var used: [String: Int] = [:]
+        let kinds = records.map { ($0.kind, $0.difficulty) } + games.values.map { ($0.kind, $0.difficulty) }
+        for (kind, difficulty) in kinds {
+            if case let .practice(n) = kind { used[difficulty.rawValue] = max(used[difficulty.rawValue] ?? 0, n) }
+        }
+        var changed = false
+        for (level, highest) in used where (nextPractice[level] ?? 1) <= highest {
+            nextPractice[level] = highest + 1
+            changed = true
+        }
+        if changed { saveMeta() }
     }
 
     /// Grant any stickers and titles already earned, for example by solves made before stickers existed.
