@@ -288,26 +288,14 @@ struct MeView: View {
     private var bests: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionLabel("Personal bests")
-            HStack(spacing: 10) {
-                ForEach(Difficulty.allCases) { difficulty in
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 6) {
-                            DifficultyDots(difficulty: difficulty)
-                            Text(difficulty.title)
-                                .font(theme.uiFont(14, weight: .semibold))
-                                .foregroundStyle(theme.palette.ink)
-                        }
-                        Text(store.best(difficulty).map(Clock.format) ?? "—")
-                            .font(theme.clockFont(26, weight: .semibold))
-                            .foregroundStyle(theme.palette.ink)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                        VStack(alignment: .leading, spacing: 3) {
-                            row("Average", store.average(difficulty).map(Clock.format) ?? "—")
-                            row("Solved", "\(store.solvedCount(difficulty))")
-                        }
-                    }
-                    .card(padding: 14)
+            // Three cards side by side when they fit; otherwise (small screens, large text) one row
+            // per level, rather than breaking "Medium" and "Average" mid-word.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    ForEach(Difficulty.allCases) { bestCard($0) }
+                }
+                VStack(spacing: 10) {
+                    ForEach(Difficulty.allCases) { bestRow($0) }
                 }
             }
             Text("Solves with hints don’t set a best.")
@@ -317,9 +305,54 @@ struct MeView: View {
         }
     }
 
+    private func bestCard(_ difficulty: Difficulty) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                DifficultyDots(difficulty: difficulty)
+                Text(difficulty.title)
+                    .font(theme.uiFont(14, weight: .semibold))
+                    .foregroundStyle(theme.palette.ink)
+                    .lineLimit(1)
+            }
+            Text(store.best(difficulty).map(Clock.format) ?? "—")
+                .font(theme.clockFont(26, weight: .semibold))
+                .foregroundStyle(theme.palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            VStack(alignment: .leading, spacing: 3) {
+                row("Average", store.average(difficulty).map(Clock.format) ?? "—")
+                row("Solved", "\(store.solvedCount(difficulty))")
+            }
+        }
+        .card(padding: 14)
+    }
+
+    private func bestRow(_ difficulty: Difficulty) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    DifficultyDots(difficulty: difficulty)
+                    Text(difficulty.title)
+                        .font(theme.uiFont(14, weight: .semibold))
+                        .foregroundStyle(theme.palette.ink)
+                }
+                Text("Average \(store.average(difficulty).map(Clock.format) ?? "—") · Solved \(store.solvedCount(difficulty))")
+                    .font(theme.uiFont(12))
+                    .foregroundStyle(theme.palette.inkSoft)
+            }
+            Spacer(minLength: 8)
+            Text(store.best(difficulty).map(Clock.format) ?? "—")
+                .font(theme.clockFont(24, weight: .semibold))
+                .foregroundStyle(theme.palette.ink)
+                .lineLimit(1)
+        }
+        .card(padding: 14)
+        .accessibilityElement(children: .combine)
+    }
+
     private func row(_ label: String, _ value: String) -> some View {
         HStack {
-            Text(label).font(theme.uiFont(12)).foregroundStyle(theme.palette.inkSoft)
+            Text(label).font(theme.uiFont(12)).foregroundStyle(theme.palette.inkSoft).lineLimit(1)
             Spacer(minLength: 4)
             Text(value).font(theme.clockFont(12, weight: .medium)).foregroundStyle(theme.palette.ink)
         }
