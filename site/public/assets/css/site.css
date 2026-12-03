@@ -15,7 +15,7 @@
   --surface: #151519;
   --ink: #f4f1ea;
   --soft: #a29e96;
-  --faint: #6f6c66;
+  --faint: #8a877f;
   --rule: rgba(255, 255, 255, 0.08);
   --rule-strong: rgba(255, 255, 255, 0.14);
   --rim: #2a2a2e;
@@ -52,7 +52,7 @@
     --surface: #ffffff;
     --ink: #111114;
     --soft: #5f5f66;
-    --faint: #8a8a92;
+    --faint: #6c6c74;
     --rule: rgba(17, 17, 20, 0.09);
     --rule-strong: rgba(17, 17, 20, 0.16);
     --rim: #1c1c1f;
@@ -61,7 +61,8 @@
     --cube-t: #4a4a52;
     --cube-r: #0e0e10;
     --accent: #f0782a;
-    --accent-ink: #ffffff;
+    /* White on tangerine is 2.8:1; ink is 6.7:1. */
+    --accent-ink: #111114;
     --cell: #ffffff;
     --grid-rule: #dcdce2;
     --box: #2a2a2e;
@@ -489,13 +490,14 @@ svg path {
   object-fit: cover;
 }
 
-.av-tangerine { background: #f0782a; }
-.av-amber { background: #d99a1e; }
-.av-coral { background: #e8604c; }
-.av-rose { background: #e0457b; }
+/* Deep enough for white initials at 4.5:1 or better. */
+.av-tangerine { background: #b85310; }
+.av-amber { background: #946300; }
+.av-coral { background: #c0412f; }
+.av-rose { background: #c93a6c; }
 .av-iris { background: #6a55d6; }
-.av-ocean { background: #1f7ae0; }
-.av-mint { background: #0e9c78; }
+.av-ocean { background: #1f6fd0; }
+.av-mint { background: #0a7a5d; }
 .av-graphite { background: #55555c; }
 
 .who-name {
