@@ -68,8 +68,9 @@ services:
     mem_limit: 512m
     cpus: 1.5
     pids_limit: 128
-    # The API logs one line per request: method, route pattern, status, time. No IPs, no usernames.
-    # Docker keeps at most 3 x 10 MB of it and drops the oldest.
+    # The API logs one line per request: method, route pattern, status, time; a server error adds
+    # one line with the method, route pattern and error class (no message or stack). No IPs, no
+    # usernames, no request data. Docker keeps at most 3 x 10 MB of it and drops the oldest.
     logging:
       driver: json-file
       options:

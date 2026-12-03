@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createApp } from './app.ts'
 import { openDatabase } from './db.ts'
-import { errorResponse, HttpError } from './http.ts'
+import { errorClass, errorResponse, HttpError } from './http.ts'
 import { defaultGate } from './passwords.ts'
 import { parseTrustProxy } from './ratelimit.ts'
 
@@ -39,7 +39,7 @@ const server = Bun.serve({
   maxRequestBodySize: 1024 * 1024,
   fetch: (req, srv) => app(req, srv),
   error(error) {
-    console.error(`unhandled: ${error.stack ?? error.message}`)
+    console.error(`unhandled: ${errorClass(error)}`)
     return errorResponse(new HttpError('internal'))
   },
 })

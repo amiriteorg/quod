@@ -2,7 +2,7 @@
 
 import type { Database } from 'bun:sqlite'
 import { createDeps, spend, type Deps } from './deps.ts'
-import { assertDeclaredSize, errorResponse, HttpError } from './http.ts'
+import { assertDeclaredSize, errorClass, errorResponse, HttpError } from './http.ts'
 import type { GateOptions, HashCost } from './passwords.ts'
 import { clientIp, type ServerLike, type TrustProxy } from './ratelimit.ts'
 import { createRouter, type Route } from './router.ts'
@@ -23,7 +23,10 @@ export type AppOptions = {
   version?: string
   /** Where the client address comes from; see `TrustProxy` in ratelimit.ts. Defaults to the TCP peer. */
   trustProxy?: TrustProxy
-  /** Receives one line per request: method, path, status, duration. Never bodies or headers. */
+  /**
+   * Receives one line per request: method, route pattern, status, duration. An unexpected error
+   * adds one line with the method, route pattern and error class. Never bodies, headers or IPs.
+   */
   log?: (line: string) => void
   /** Lower argon2id cost, for tests only. */
   passwordCost?: HashCost
@@ -90,7 +93,8 @@ export function createApp(options: AppOptions): FetchHandler {
       if (error instanceof HttpError) {
         response = errorResponse(error)
       } else {
-        log(`error ${req.method} ${routeName}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)
+        // The class only: a message or stack can quote request data, which logs never hold.
+        log(`error ${req.method} ${routeName}: ${errorClass(error)}`)
         response = errorResponse(new HttpError('internal'))
       }
     }

@@ -119,4 +119,18 @@ describe('errors', () => {
     expect(reply.text).not.toContain('blocks')
     expect(h.lines.some((line) => line.startsWith('error GET /v1/me'))).toBe(true)
   })
+
+  test('the error log line names the route pattern and the error class only', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    h.db.run('DROP TABLE reports')
+    const reply = await h.call('POST', '/v1/reports', { token, body: { username: 'ada', reason: 'secret-reason' } })
+    expectError(reply, 400, 'self')
+    await h.register('bob')
+    const failed = await h.call('POST', '/v1/reports', { token, body: { username: 'bob', reason: 'secret-reason' } })
+    expectError(failed, 500, 'internal')
+    const errors = h.lines.filter((line) => line.startsWith('error '))
+    expect(errors).toEqual(['error POST /v1/reports: SQLiteError SQLITE_ERROR'])
+    expect(h.lines.join('\n')).not.toMatch(/secret-reason|bob|no such table|\n\s+at /)
+  })
 })

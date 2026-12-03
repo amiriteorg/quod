@@ -110,3 +110,13 @@ export async function readObject(req: Request): Promise<Record<string, unknown>>
   }
   return parsed as Record<string, unknown>
 }
+
+/**
+ * What the logs say about an unexpected error: its class and, for SQLite, its result code (for
+ * example "SQLiteError SQLITE_BUSY"). Never the message or stack, which can quote request data.
+ */
+export function errorClass(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error
+  const code = 'code' in error && typeof error.code === 'string' && /^[A-Z0-9_]{1,40}$/.test(error.code) ? ` ${error.code}` : ''
+  return `${error.name}${code}`
+}
