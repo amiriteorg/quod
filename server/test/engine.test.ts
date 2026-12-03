@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { isCompleteValid } from '../src/engine/bits.ts'
 import { assertBaseValid, generate } from '../src/engine/generate.ts'
-import type { Difficulty } from '../src/engine/grader.ts'
+import { grade, proof, type Difficulty } from '../src/engine/grader.ts'
 import { hashString } from '../src/engine/rng.ts'
 import { countSolutions } from '../src/engine/solver.ts'
 import { dailyPuzzle, dailySeed, solves } from '../src/puzzles.ts'
@@ -90,5 +90,32 @@ describe('daily puzzles', () => {
     const firstOpen = daily.puzzle.indexOf('0')
     swapped[firstOpen] = swapped[firstOpen] === '1' ? '2' : '1'
     expect(solves(swapped.join(''), daily)).toBe(false)
+  })
+})
+
+describe('proof', () => {
+  test.each(FIXTURES)('replays $seed to its solution, step by step', ({ puzzle, solution }) => {
+    const givens = [...puzzle].map(Number)
+    const { steps, solved } = proof(givens)
+    expect(solved).toBe(true)
+    const board = givens.slice()
+    for (const step of steps) {
+      expect(step.text.length).toBeGreaterThan(0)
+      if (step.placement) board[step.placement.cell] = step.placement.digit
+    }
+    expect(board.join('')).toBe(solution)
+    // The same placements, in the same order, as the grader that sets the difficulty.
+    const placements = steps.flatMap((s) => (s.placement ? [s.placement] : []))
+    expect(placements).toEqual(grade(givens).placements.map(({ cell, digit }) => ({ cell, digit })))
+  })
+
+  test('medium and hard proofs include eliminations, not only placements', () => {
+    const hard = FIXTURES.find((f) => f.difficulty === 'hard')!
+    const { steps } = proof([...hard.puzzle].map(Number))
+    expect(steps.some((s) => s.placement === null)).toBe(true)
+  })
+
+  test('an invalid board has no proof', () => {
+    expect(proof(Array(81).fill(0).map((_, i) => (i < 2 ? 5 : 0)))).toEqual({ steps: [], solved: false })
   })
 })

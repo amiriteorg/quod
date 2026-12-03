@@ -608,6 +608,25 @@ export function grade(puzzle: readonly number[], maxRank: number = TECHNIQUE_RAN
   return emptyGrade()
 }
 
+/**
+ * Every step of the human solve, in order: eliminations as well as placements, each with its
+ * technique, explanation and cells. Candidates carry over between steps, which `nextStep` cannot
+ * do. Ends early, with `solved: false`, if the known techniques get stuck. quod.app replays this.
+ */
+export function proof(puzzle: readonly number[]): { steps: Step[]; solved: boolean } {
+  const board = prepare(puzzle)
+  if (!board) return { steps: [], solved: false }
+  const { values, cand } = board
+  const steps: Step[] = []
+  for (let guard = 0; guard < 320; guard++) {
+    if (countClues(values) === 81) return { steps, solved: true }
+    const step = findStep(values, cand, TECHNIQUE_RANK.swordfish)
+    if (!step) break
+    steps.push(step)
+  }
+  return { steps, solved: false }
+}
+
 /** The next logical step on a partial board, or null when the known techniques are stuck. */
 export function nextStep(board: readonly number[]): Step | null {
   const prepared = prepare(board)

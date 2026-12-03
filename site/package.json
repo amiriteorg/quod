@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "bun build src/main.ts --outfile public/assets/js/quod.js --minify --target browser",
     "marks": "bun scripts/marks.ts",
     "serve": "cd public && python3 -m http.server 8790 --bind 127.0.0.1"
   }

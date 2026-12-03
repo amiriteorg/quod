@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Quod · Logic puzzles, made properly</title>
-<meta name="description" content="Quod: daily Sudoku for iPhone, graded by real human techniques. Smart notes, streak widgets, custom profiles, live leaderboards. Free, with no ads and no tracking.">
+<meta name="description" content="Quod: three daily Sudoku for iPhone, the same for everyone, graded by the hardest human technique each one needs. Free, with no ads and no tracking.">
 <link rel="canonical" href="https://quod.app/">
 <meta name="apple-itunes-app" content="app-id=6841768134">
 <meta name="theme-color" content="#0B0B0D">
@@ -14,186 +14,100 @@
 <meta property="og:site_name" content="Quod">
 <meta property="og:url" content="https://quod.app/">
 <meta property="og:title" content="Quod · Logic puzzles, made properly">
-<meta property="og:description" content="Daily Sudoku for iPhone, graded by real techniques. Smart notes, streak widgets, live leaderboards. Free, no ads, no tracking.">
+<meta property="og:description" content="Three daily Sudoku for iPhone, the same for everyone, graded by the hardest step they take. Free, no ads, no tracking.">
 <meta property="og:image" content="https://quod.app/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A flat pixel letter Q in ivory with a 3D tangerine tail, beside the line: Logic puzzles, made properly.">
+<meta property="og:image:alt" content="A letter Q built from ivory cubes with a tangerine tail, beside the line: Logic puzzles, made properly.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/assets/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/css/site.css">
+<script type="module" src="/assets/js/quod.js"></script>
 </head>
 <body class="home">
 <a class="skip" href="#main">Skip to content</a>
-<div class="shell">
-  <header class="top">
-    <a class="wordmark" href="/" aria-label="Quod, home"><svg viewBox="0 0 200 60" aria-hidden="true" focusable="false"><path class="tail-t" d="M20 30h10l3.15 -3.15h-10zM30 40h10l3.15 -3.15h-10zM40 50h10l3.15 -3.15h-10z"/><path class="tail-r" d="M30 30l3.15 -3.15v10l-3.15 3.15zM40 40l3.15 -3.15v10l-3.15 3.15zM50 50l3.15 -3.15v10l-3.15 3.15z"/><path fill="currentColor" d="M10 0h10v10h-10zM20 0h10v10h-10zM30 0h10v10h-10zM190 0h10v10h-10zM0 10h10v10h-10zM40 10h10v10h-10zM190 10h10v10h-10zM0 20h10v10h-10zM40 20h10v10h-10zM60 20h10v10h-10zM90 20h10v10h-10zM120 20h10v10h-10zM130 20h10v10h-10zM170 20h10v10h-10zM180 20h10v10h-10zM190 20h10v10h-10zM0 30h10v10h-10zM40 30h10v10h-10zM60 30h10v10h-10zM90 30h10v10h-10zM110 30h10v10h-10zM140 30h10v10h-10zM160 30h10v10h-10zM190 30h10v10h-10zM0 40h10v10h-10zM60 40h10v10h-10zM90 40h10v10h-10zM110 40h10v10h-10zM140 40h10v10h-10zM160 40h10v10h-10zM190 40h10v10h-10zM10 50h10v10h-10zM20 50h10v10h-10zM70 50h10v10h-10zM80 50h10v10h-10zM90 50h10v10h-10zM120 50h10v10h-10zM130 50h10v10h-10zM170 50h10v10h-10zM180 50h10v10h-10zM190 50h10v10h-10z"/><path class="tail-f" d="M20 30h10v10h-10zM30 40h10v10h-10zM40 50h10v10h-10z"/></svg></a>
-    <nav class="top-nav" aria-label="Primary">
-      <a href="#leaderboard">Leaderboard</a>
-      <a href="#features">Features</a>
-      <a href="/privacy/">Privacy</a>
-      <a href="/support/">Support</a>
-      <a class="nav-cta" href="https://apps.apple.com/app/id6841768134" rel="noopener">Get the app</a>
-    </nav>
-  </header>
 
-  <main id="main">
-    <section class="hero-grid">
-      <div class="hero-copy">
-        <div class="eyebrow">
-          <span class="live-dot" aria-hidden="true"></span>
-          <span>No. 01 · Daily Sudoku for iPhone</span>
-        </div>
-        <h1>Logic puzzles, made properly.<svg class="qed" viewBox="0 0 13.15 13.15" aria-hidden="true" focusable="false"><path class="tail-t" d="M0 3.15h10l3.15 -3.15h-10z"/><path class="tail-r" d="M10 3.15l3.15 -3.15v10l-3.15 3.15z"/><path class="tail-f" d="M0 3.15h10v10h-10z"/></svg></h1>
-        <p class="hero-lead">Three shared Sudoku dailies every day, graded by the reasoning they take rather than the clues they leave out. Smart notes, Home &amp; Lock Screen streak widgets, custom profiles, and live leaderboards.</p>
+<header class="top wrap">
+  <a class="wordmark" href="/" aria-label="Quod, home"><svg viewBox="0 0 200 60" aria-hidden="true" focusable="false"><path class="tail-t" d="M20 30h10l3.15 -3.15h-10zM30 40h10l3.15 -3.15h-10zM40 50h10l3.15 -3.15h-10z"/><path class="tail-r" d="M30 30l3.15 -3.15v10l-3.15 3.15zM40 40l3.15 -3.15v10l-3.15 3.15zM50 50l3.15 -3.15v10l-3.15 3.15z"/><path fill="currentColor" d="M10 0h10v10h-10zM20 0h10v10h-10zM30 0h10v10h-10zM190 0h10v10h-10zM0 10h10v10h-10zM40 10h10v10h-10zM190 10h10v10h-10zM0 20h10v10h-10zM40 20h10v10h-10zM60 20h10v10h-10zM90 20h10v10h-10zM120 20h10v10h-10zM130 20h10v10h-10zM170 20h10v10h-10zM180 20h10v10h-10zM190 20h10v10h-10zM0 30h10v10h-10zM40 30h10v10h-10zM60 30h10v10h-10zM90 30h10v10h-10zM110 30h10v10h-10zM140 30h10v10h-10zM160 30h10v10h-10zM190 30h10v10h-10zM0 40h10v10h-10zM60 40h10v10h-10zM90 40h10v10h-10zM110 40h10v10h-10zM140 40h10v10h-10zM160 40h10v10h-10zM190 40h10v10h-10zM10 50h10v10h-10zM20 50h10v10h-10zM70 50h10v10h-10zM80 50h10v10h-10zM90 50h10v10h-10zM120 50h10v10h-10zM130 50h10v10h-10zM170 50h10v10h-10zM180 50h10v10h-10zM190 50h10v10h-10z"/><path class="tail-f" d="M20 30h10v10h-10zM30 40h10v10h-10zM40 50h10v10h-10z"/></svg></a>
+  <nav class="top-nav" aria-label="Primary">
+    <a href="#today">Today’s proof</a>
+    <a href="/support/">Support</a>
+    <a class="nav-cta" href="https://apps.apple.com/app/id6841768134" rel="noopener">App Store</a>
+  </nav>
+</header>
 
-        <div class="cta-row">
-          <a class="cta" href="https://apps.apple.com/app/id6841768134" rel="noopener">
-            <svg class="cta-apple" viewBox="0 0 170 170" aria-hidden="true" focusable="false"><path fill="currentColor" d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.13-1.9-14.34-6.08-3.69-3.03-7.61-7.82-11.77-14.37-5.93-9.15-10.72-19.61-14.38-31.38C6.07 101.66 4.2 89.9 4.2 78.9c0-13.51 3.41-24.75 10.22-33.68 6.82-8.94 15.32-13.57 25.5-13.89 4.8 0 10.38 1.48 16.75 4.44 6.37 2.96 10.48 4.47 12.33 4.53 1.45 0 5.99-1.74 13.6-5.21 7.6-3.47 14.03-4.92 19.29-4.36 14.23 1.15 24.94 6.76 32.12 16.84-12.74 7.72-19.04 18.54-18.9 32.45.14 10.82 4.06 19.83 11.77 27.03 5.26 4.92 11.33 8.15 18.21 9.69-1.46 4.48-3.03 8.85-4.72 13.51zM119.22 31.01c0 8.51-3.1 16.46-9.28 23.82-7.45 8.71-16.48 13.74-26.28 12.95-.13-1.02-.2-2.09-.2-3.22 0-8.17 3.55-16.92 10.65-24.94 3.41-3.9 7.74-7.14 12.99-9.73 5.24-2.58 10.21-4.01 14.89-4.29.18 1.84.23 3.64.23 5.41z"/></svg>
-            <span>Download on the App Store</span>
-          </a>
-          <a class="cta-ghost" href="#leaderboard">View live boards</a>
-        </div>
-
-        <p class="facts">Free · iOS 17+ · No ads · No tracking · No email required</p>
-
-        <div class="tint-card card">
-          <div class="tint-head">
-            <span class="sec-kicker">App accent &amp; matching icon</span>
-            <span class="tint-name" id="tint-label">Tangerine</span>
-          </div>
-          <div class="tint-swatches" role="radiogroup" aria-label="Preview app accent color">
-            <button type="button" class="tint-btn is-active" data-tint="tangerine" aria-checked="true" role="radio" aria-label="Tangerine">
-              <span class="mini-icon mini-tangerine"><svg viewBox="0 0 53.15 60" aria-hidden="true"><path class="mi-t" d="M20 30h10l3.15-3.15h-10zM30 40h10l3.15-3.15h-10zM40 50h10l3.15-3.15h-10z"/><path class="mi-r" d="M30 30l3.15-3.15v10l-3.15 3.15zM40 40l3.15-3.15v10l-3.15 3.15zM50 50l3.15-3.15v10l-3.15 3.15z"/><path class="mi-b" d="M10 0h30v10h-30zM0 10h10v40h-10zM40 10h10v30h-10zM10 50h20v10h-20z"/><path class="mi-f" d="M20 30h10v10h-10zM30 40h10v10h-10zM40 50h10v10h-10z"/></svg></span>
-            </button>
-            <button type="button" class="tint-btn" data-tint="ocean" aria-checked="false" role="radio" aria-label="Ocean">
-              <span class="mini-icon mini-ocean"><svg viewBox="0 0 53.15 60" aria-hidden="true"><path class="mi-t" d="M20 30h10l3.15-3.15h-10zM30 40h10l3.15-3.15h-10zM40 50h10l3.15-3.15h-10z"/><path class="mi-r" d="M30 30l3.15-3.15v10l-3.15 3.15zM40 40l3.15-3.15v10l-3.15 3.15zM50 50l3.15-3.15v10l-3.15 3.15z"/><path class="mi-b" d="M10 0h30v10h-30zM0 10h10v40h-10zM40 10h10v30h-10zM10 50h20v10h-20z"/><path class="mi-f" d="M20 30h10v10h-10zM30 40h10v10h-10zM40 50h10v10h-10z"/></svg></span>
-            </button>
-            <button type="button" class="tint-btn" data-tint="iris" aria-checked="false" role="radio" aria-label="Iris">
-              <span class="mini-icon mini-iris"><svg viewBox="0 0 53.15 60" aria-hidden="true"><path class="mi-t" d="M20 30h10l3.15-3.15h-10zM30 40h10l3.15-3.15h-10zM40 50h10l3.15-3.15h-10z"/><path class="mi-r" d="M30 30l3.15-3.15v10l-3.15 3.15zM40 40l3.15-3.15v10l-3.15 3.15zM50 50l3.15-3.15v10l-3.15 3.15z"/><path class="mi-b" d="M10 0h30v10h-30zM0 10h10v40h-10zM40 10h10v30h-10zM10 50h20v10h-20z"/><path class="mi-f" d="M20 30h10v10h-10zM30 40h10v10h-10zM40 50h10v10h-10z"/></svg></span>
-            </button>
-            <button type="button" class="tint-btn" data-tint="rose" aria-checked="false" role="radio" aria-label="Rose">
-              <span class="mini-icon mini-rose"><svg viewBox="0 0 53.15 60" aria-hidden="true"><path class="mi-t" d="M20 30h10l3.15-3.15h-10zM30 40h10l3.15-3.15h-10zM40 50h10l3.15-3.15h-10z"/><path class="mi-r" d="M30 30l3.15-3.15v10l-3.15 3.15zM40 40l3.15-3.15v10l-3.15 3.15zM50 50l3.15-3.15v10l-3.15 3.15z"/><path class="mi-b" d="M10 0h30v10h-30zM0 10h10v40h-10zM40 10h10v30h-10zM10 50h20v10h-20z"/><path class="mi-f" d="M20 30h10v10h-10zM30 40h10v10h-10zM40 50h10v10h-10z"/></svg></span>
-            </button>
-            <button type="button" class="tint-btn" data-tint="graphite" aria-checked="false" role="radio" aria-label="Graphite">
-              <span class="mini-icon mini-graphite"><svg viewBox="0 0 53.15 60" aria-hidden="true"><path class="mi-t" d="M20 30h10l3.15-3.15h-10zM30 40h10l3.15-3.15h-10zM40 50h10l3.15-3.15h-10z"/><path class="mi-r" d="M30 30l3.15-3.15v10l-3.15 3.15zM40 40l3.15-3.15v10l-3.15 3.15zM50 50l3.15-3.15v10l-3.15 3.15z"/><path class="mi-b" d="M10 0h30v10h-30zM0 10h10v40h-10zM40 10h10v30h-10zM10 50h20v10h-20z"/><path class="mi-f" d="M20 30h10v10h-10zM30 40h10v10h-10zM40 50h10v10h-10z"/></svg></span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div class="hero-stage">
-        <div class="phone-frame">
-          <img id="preview-img" src="/assets/img/play.jpg" alt="Quod Sudoku board on iPhone" width="516" height="1120" decoding="async">
-        </div>
-        <div class="segmented stage-tabs" role="tablist" aria-label="App screen preview">
-          <button type="button" role="tab" data-shot="play" aria-selected="true" class="is-active">Play</button>
-          <button type="button" role="tab" data-shot="today" aria-selected="false">Today</button>
-          <button type="button" role="tab" data-shot="themes" aria-selected="false">Themes</button>
-          <button type="button" role="tab" data-shot="profile" aria-selected="false">Profile</button>
-        </div>
-      </div>
-    </section>
-
-    <section class="section" id="leaderboard" aria-labelledby="lb-heading">
-      <div class="section-head">
-        <div>
-          <span class="sec-kicker">Live from api.quod.app</span>
-          <h2 id="lb-heading">Daily leaderboard &amp; players</h2>
-        </div>
-        <button class="refresh-btn" id="lb-refresh" type="button">Refresh</button>
-      </div>
-
-      <div class="boards-grid">
-        <div class="card board-card">
-          <div class="card-head">
-            <div>
-              <h3>Today’s daily board</h3>
-              <p class="card-sub" id="daily-meta">Loading today’s times…</p>
-            </div>
-          </div>
-          <div class="segmented" role="tablist" aria-label="Daily difficulty">
-            <button type="button" role="tab" data-diff="easy" aria-selected="true" class="is-active">Easy</button>
-            <button type="button" role="tab" data-diff="medium" aria-selected="false">Medium</button>
-            <button type="button" role="tab" data-diff="hard" aria-selected="false">Hard</button>
-          </div>
-          <ol class="lb-list" id="daily-list" aria-live="polite">
-            <li class="lb-empty">Loading…</li>
-          </ol>
-        </div>
-
-        <div class="card board-card">
-          <div class="card-head">
-            <div>
-              <h3>Players &amp; streaks</h3>
-              <p class="card-sub" id="players-meta">Loading players…</p>
-            </div>
-          </div>
-          <ol class="lb-list" id="players-list" aria-live="polite">
-            <li class="lb-empty">Loading…</li>
-          </ol>
-          <p class="card-hint">Tap any player to inspect their personal bests and profile.</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="section" id="features" aria-labelledby="feat-heading">
-      <div class="section-head">
-        <div>
-          <span class="sec-kicker">Crafted like an instrument</span>
-          <h2 id="feat-heading">Everything a daily puzzle needs. Nothing it doesn’t.</h2>
-        </div>
-      </div>
-
-      <div class="feat-grid">
-        <article class="card feat-card">
-          <div class="feat-num">01</div>
-          <h3>Graded by real techniques</h3>
-          <p>Easy takes singles. Medium adds pairs and pointing. Hard requires triples, X-Wings and Y-Wings. Never random clue counts.</p>
-        </article>
-        <article class="card feat-card">
-          <div class="feat-num">02</div>
-          <h3>Shared dailies &amp; archive</h3>
-          <p>Every player gets the exact same three grids each day — generated deterministically on-device, plus every daily back to January 2024.</p>
-        </article>
-        <article class="card feat-card">
-          <div class="feat-num">03</div>
-          <h3>Smart notes &amp; flow</h3>
-          <p>Manual pencil marks, live Auto-notes for cells with 2+ candidates, remaining digit counts, conflict checks, and tactile haptics.</p>
-        </article>
-        <article class="card feat-card">
-          <div class="feat-num">04</div>
-          <h3>Three looks, five icons</h3>
-          <p>Clean, Editorial Book, and crisp Pixel faces across Light, Dark, and low-glow Night mode — each with a matching flat-Q app icon.</p>
-        </article>
-        <article class="card feat-card">
-          <div class="feat-num">05</div>
-          <h3>Home &amp; Lock Screen widgets</h3>
-          <p>Keep your streak count and 7-day pips in sight, get a gentle 6 PM reminder, and tap straight into today’s unfinished daily.</p>
-        </article>
-        <article class="card feat-card">
-          <div class="feat-num">06</div>
-          <h3>Private by design</h3>
-          <p>Play completely offline with no account. Optional accounts use only a username and password — Bitwarden &amp; iCloud Keychain ready.</p>
-        </article>
-      </div>
-    </section>
-  </main>
-
-  <footer class="foot">
-    <div class="foot-brand">
-      <a href="mailto:hello@quod.app">hello@quod.app</a>
+<main id="main">
+  <section class="stage" aria-labelledby="hero-title">
+    <div class="stage-q"><svg class="vq" viewBox="0 0 53.15 60" role="img" aria-label="The Quod mark: a flat pixel Q with a 3D tangerine tail"><g class="faces"><g></g><g></g><g></g><g></g><g></g><g></g><g></g><g></g><g></g><g></g><g></g><g></g><g><path class="tail-t" d="M20 30h10l3.15 -3.15h-10z"/><path class="tail-r" d="M30 30l3.15 -3.15v10l-3.15 3.15z"/></g><g><path class="tail-t" d="M30 40h10l3.15 -3.15h-10z"/><path class="tail-r" d="M40 40l3.15 -3.15v10l-3.15 3.15z"/></g><g><path class="tail-t" d="M40 50h10l3.15 -3.15h-10z"/><path class="tail-r" d="M50 50l3.15 -3.15v10l-3.15 3.15z"/></g></g><g class="fronts"><g><path class="cube-f" d="M10 50h10v10h-10z"/></g><g><path class="cube-f" d="M20 50h10v10h-10z"/></g><g><path class="cube-f" d="M0 40h10v10h-10z"/></g><g><path class="cube-f" d="M0 30h10v10h-10z"/></g><g><path class="cube-f" d="M40 30h10v10h-10z"/></g><g><path class="cube-f" d="M0 20h10v10h-10z"/></g><g><path class="cube-f" d="M40 20h10v10h-10z"/></g><g><path class="cube-f" d="M0 10h10v10h-10z"/></g><g><path class="cube-f" d="M40 10h10v10h-10z"/></g><g><path class="cube-f" d="M10 0h10v10h-10z"/></g><g><path class="cube-f" d="M20 0h10v10h-10z"/></g><g><path class="cube-f" d="M30 0h10v10h-10z"/></g><g><path class="tail-f" d="M20 30h10v10h-10z"/></g><g><path class="tail-f" d="M30 40h10v10h-10z"/></g><g><path class="tail-f" d="M40 50h10v10h-10z"/></g></g></svg></div>
+    <h1 id="hero-title">Logic puzzles, made properly.</h1>
+    <p class="lede">Three Sudoku a day, the same for everyone, graded by the hardest step each one takes. Free, private, and built like an instrument.</p>
+    <a class="store" href="https://apps.apple.com/app/id6841768134" rel="noopener"><svg class="apple" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16.37 1.43c0 1.14-.49 2.27-1.18 3.08-.74.9-1.99 1.57-2.99 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.57-2.27 1.21-2.98.8-.94 2.14-1.64 3.25-1.68.03.13.05.28.05.43zm4.56 15.71c-.03.07-.46 1.58-1.52 3.12-.94 1.34-1.94 2.71-3.43 2.71-1.52 0-1.9-.88-3.63-.88-1.7 0-2.3.91-3.67.91-1.38 0-2.33-1.26-3.43-2.8-1.29-1.82-2.32-4.63-2.32-7.28 0-4.28 2.8-6.55 5.55-6.55 1.45 0 2.68.95 3.6.95.87 0 2.22-1.01 3.9-1.01.61 0 2.89.06 4.37 2.19-.13.09-2.38 1.37-2.38 4.19 0 3.26 2.85 4.42 2.96 4.45z"/></svg><span>Download on the App Store</span></a>
+    <p class="facts">For iPhone · No ads · No tracking · No account needed</p>
+    <div class="phones" aria-label="Quod on iPhone">
+      <figure class="phone"><img src="/assets/img/today.jpg" width="515" height="1120" alt="Today: the three daily puzzles, a preview of the easy grid and practice levels." loading="lazy" decoding="async"></figure>
+      <figure class="phone is-mid"><img src="/assets/img/play.jpg" width="515" height="1120" alt="Playing the easy daily: the grid, notes and hint buttons, and a two-row number pad." decoding="async" fetchpriority="high"></figure>
+      <figure class="phone"><img src="/assets/img/themes.jpg" width="515" height="1120" alt="Settings: Clean, Book and Pixel looks, appearance, and five app colors." loading="lazy" decoding="async"></figure>
     </div>
-    <nav aria-label="Site">
-      <a href="https://apps.apple.com/app/id6841768134" rel="noopener">App Store</a>
-      <a href="/privacy/">Privacy</a>
-      <a href="/terms/">Terms</a>
-      <a href="/support/">Support</a>
-    </nav>
-  </footer>
-</div>
-<script src="/assets/js/leaderboard.js" defer></script>
+  </section>
+
+  <section class="today wrap" id="today" aria-labelledby="today-title" data-proof>
+    <div class="today-copy">
+      <p class="eyebrow"><span class="pip" aria-hidden="true"></span><span data-today-date>Today</span></p>
+      <h2 id="today-title">Today’s <span data-level-name>Easy</span>, proving itself.</h2>
+      <p>Every Quod puzzle has exactly one solution, and its level is the hardest step a person needs, not the number of clues left out. This is today’s grid, composed in your browser by the app’s own engine, solving one technique at a time.</p>
+      <div class="levels" role="group" aria-label="Level">
+        <button type="button" data-level="easy" aria-pressed="true">Easy</button>
+        <button type="button" data-level="medium" aria-pressed="false">Medium</button>
+        <button type="button" data-level="hard" aria-pressed="false">Hard</button>
+      </div>
+    </div>
+    <div class="fastest">
+      <h3>Fastest today</h3>
+      <ol data-fastest></ol>
+      <p class="fastest-note" data-fastest-note>Loading today’s times…</p>
+    </div>
+    <div class="proof">
+      <div class="grid" data-grid role="img" aria-label="Today’s Sudoku grid"></div>
+      <div class="caption">
+        <p><b data-tech>Today’s grid.</b> <span data-text>It needs JavaScript to solve itself here; in the app, it waits for you.</span></p>
+        <span class="count" data-count></span>
+      </div>
+      <div class="bar" aria-hidden="true"><i data-bar></i></div>
+      <div class="controls">
+        <button type="button" data-play aria-pressed="false">Play</button>
+        <button type="button" data-step>Next step</button>
+        <span class="qed-mark" aria-hidden="true"><svg class="qed" viewBox="0 0 13.15 13.15" aria-hidden="true" focusable="false"><path class="tail-t" d="M0 3.15h10l3.15 -3.15h-10z"/><path class="tail-r" d="M10 3.15l3.15 -3.15v10l-3.15 3.15z"/><path class="tail-f" d="M0 3.15h10v10h-10z"/></svg></span>
+      </div>
+      <p class="sr-only" role="status" data-status></p>
+    </div>
+  </section>
+
+  <section class="tenets wrap" aria-label="What Quod promises">
+    <div>
+      <h3>Real difficulty</h3>
+      <p>Easy needs singles. Medium adds pairs and pointing. Hard needs triples, wings and fish. Hints teach the step instead of handing over the digit.</p>
+    </div>
+    <div>
+      <h3>One daily for everyone</h3>
+      <p>The same three grids worldwide, made on your phone from the date. Race friends on the board, or play every daily since January 2024.</p>
+    </div>
+    <div>
+      <h3>Yours alone</h3>
+      <p>No ads, no tracking, no email. Play without an account; if you want friends and leaderboards, an account is a username and a password.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot wrap">
+  <div class="foot-brand"><a href="mailto:hello@quod.app">hello@quod.app</a></div>
+  <nav aria-label="Site">
+    <a href="https://apps.apple.com/app/id6841768134" rel="noopener">App Store</a>
+    <a href="/privacy/">Privacy</a>
+    <a href="/terms/">Terms</a>
+    <a href="/support/">Support</a>
+  </nav>
+</footer>
 </body>
 </html>
