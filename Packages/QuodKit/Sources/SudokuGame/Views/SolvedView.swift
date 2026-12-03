@@ -224,6 +224,8 @@ struct SolvedView: View {
                     .foregroundStyle(theme.palette.ink)
             }
             .buttonStyle(.press)
+            // From a keyboard: Return goes on, Escape is done.
+            .keyboardShortcut(hasNext ? .cancelAction : .defaultAction)
             if hasNext {
                 Button(action: onNext) {
                     Text(nextTitle)
@@ -233,6 +235,7 @@ struct SolvedView: View {
                         .foregroundStyle(theme.palette.accentInk)
                 }
                 .buttonStyle(.press)
+                .keyboardShortcut(.defaultAction)
             }
         }
         .opacity(stage >= 2 ? 1 : 0)

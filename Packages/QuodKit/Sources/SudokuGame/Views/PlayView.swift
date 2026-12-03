@@ -277,32 +277,25 @@ struct PlayView: View {
     }
 
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
-        if let digit = Int(press.characters), (1...9).contains(digit) {
-            session.enter(digit)
-            return .handled
+        guard let action = PlayKeys.action(key: press.key, characters: press.characters, modifiers: press.modifiers) else {
+            return .ignored
         }
-        switch press.key {
-        case .upArrow: session.moveSelection(rows: -1, cols: 0)
-        case .downArrow: session.moveSelection(rows: 1, cols: 0)
-        case .leftArrow: session.moveSelection(rows: 0, cols: -1)
-        case .rightArrow: session.moveSelection(rows: 0, cols: 1)
-        case .delete, .deleteForward: session.erase()
-        case .space: session.togglePause()
-        case .return:
-            guard session.hint != nil else { return .ignored }
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.advanceHint() }
-        case .escape:
-            guard session.hint != nil else { return .ignored }
-            withAnimation { session.dismissHint() }
+        return perform(action) ? .handled : .ignored
+    }
+
+    /// Keys and the Mac menu bar both land here, with the motion each action has on screen.
+    @discardableResult
+    private func perform(_ action: PlayAction) -> Bool {
+        switch action {
+        case .hint:
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) { session.perform(action) }
+        case .advanceHint, .togglePause:
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.perform(action) }
+        case .dismissHint:
+            withAnimation { session.perform(action) }
         default:
-            switch press.characters.lowercased() {
-            case "n": session.toggleMode()
-            case "u", "z": session.undo()
-            case "h": withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) { session.requestHint() }
-            default: return .ignored
-            }
+            session.perform(action)
         }
-        return .handled
     }
 }
 #endif
