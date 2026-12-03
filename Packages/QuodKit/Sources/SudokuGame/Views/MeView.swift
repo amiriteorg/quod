@@ -184,7 +184,9 @@ struct MeView: View {
             .background(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : theme.cornerRadius + 8, style: .continuous).fill(theme.palette.surface))
             .overlay(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : theme.cornerRadius + 8, style: .continuous)
                 .strokeBorder(theme.palette.hairline, lineWidth: theme.isPixel ? 2 : 0.5))
-            Text("Your username, look, stats and daily times, and your puzzles in progress and finished solves, are stored on api.quod.app, so every device you sign in on has them. Deleting the account deletes them there.")
+            Text(account.isSignedIn
+                 ? "Your username, look, stats and daily times, and your puzzles in progress and finished solves, are stored on api.quod.app, so every device you sign in on has them. Deleting the account deletes them there."
+                 : "Without an account, your puzzles and progress stay on this device. Signed in, your username, look, stats, daily times, puzzles in progress and finished solves are stored on api.quod.app to keep your devices in step.")
                 .font(theme.uiFont(12))
                 .foregroundStyle(theme.palette.inkSoft)
                 .padding(.leading, 4)
