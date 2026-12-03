@@ -48,3 +48,9 @@ export function ensureUnder(limiter: Limiter, key: string): void {
   const verdict = limiter.check(key)
   if (!verdict.ok) throw rateLimited(verdict.retryAfter)
 }
+
+/** Count one event against every limiter, or against none when any of them is full (then 429). */
+export function spendAll(...entries: ReadonlyArray<readonly [Limiter, string]>): void {
+  for (const [limiter, key] of entries) ensureUnder(limiter, key)
+  for (const [limiter, key] of entries) limiter.record(key)
+}

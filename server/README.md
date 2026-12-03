@@ -58,8 +58,12 @@ Copying the files is only safe with the container stopped.
 - **Defaults.** A new profile has avatar `{sticker: "pencil", color: "tangerine"}`, tint
   `tangerine`, no title, an empty showcase and zeroed stats.
 - **Rate limits** are in memory and reset on restart. Auth endpoints (`/v1/auth/*`) count per
-  IP. Failed logins count per username, and wrong passwords on `POST /auth/password` and
-  `DELETE /me` count towards the same lockout. Writes are every authenticated non-GET request.
+  IP. Password attempts on login count per username and client address (5 per 15 minutes; a
+  success clears it) and per username across all addresses (50 per hour), so an outsider's
+  guesses lock only their own address out. Each attempt is counted before argon2 runs, so a
+  parallel burst cannot outrun the limit. Current-password checks on `POST /auth/password` and
+  `DELETE /me` count per session (5 per 15 minutes) and are never blocked by failed logins.
+  Writes are every authenticated non-GET request.
 - **Scores.** The server keeps each player's best ranked and best unranked result per puzzle.
   `best` in the response is the best time of the same kind as the submission. Dates before
   `2026-01-01` are refused with `bad_request`, which bounds how many puzzles a client can make the

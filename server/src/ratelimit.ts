@@ -68,7 +68,16 @@ export function createLimiter({ limit, windowMs, now }: LimiterOptions): Limiter
   }
 }
 
-export type Limits = { authByIp: Limiter; failedLoginsByUsername: Limiter; writesByUser: Limiter }
+export type Limits = {
+  authByIp: Limiter
+  /** Password attempts per username and client address: an outsider's guesses lock only them out. */
+  loginsByUsernameAndIp: Limiter
+  /** A looser ceiling per username across every address, against guessing from many addresses. */
+  loginsByUsername: Limiter
+  /** Current-password checks (password change, account deletion) per username and session. */
+  passwordChecksBySession: Limiter
+  writesByUser: Limiter
+}
 
 const MINUTE = 60_000
 
@@ -76,7 +85,9 @@ const MINUTE = 60_000
 export function createLimits(now: () => number): Limits {
   return {
     authByIp: createLimiter({ limit: 10, windowMs: MINUTE, now }),
-    failedLoginsByUsername: createLimiter({ limit: 5, windowMs: 15 * MINUTE, now }),
+    loginsByUsernameAndIp: createLimiter({ limit: 5, windowMs: 15 * MINUTE, now }),
+    loginsByUsername: createLimiter({ limit: 50, windowMs: 60 * MINUTE, now }),
+    passwordChecksBySession: createLimiter({ limit: 5, windowMs: 15 * MINUTE, now }),
     writesByUser: createLimiter({ limit: 60, windowMs: MINUTE, now }),
   }
 }

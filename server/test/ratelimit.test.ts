@@ -64,20 +64,45 @@ describe('auth endpoints per IP', () => {
   })
 })
 
-describe('failed logins per username', () => {
-  test('5 failures in 15 minutes lock the username, even for the right password', async () => {
+describe('failed logins', () => {
+  const ATTACKER = '203.0.113.66'
+  const OWNER = '198.51.100.1'
+
+  test('5 failures in 15 minutes from one address lock that username there, even for the right password', async () => {
     const h = setup()
     await h.register('ada')
-    for (let i = 0; i < 5; i++) expectError(await h.login('ada', 'wrong password'), 401, 'invalid_credentials')
-    const locked = await h.login('ada', PASSWORD)
+    for (let i = 0; i < 5; i++) expectError(await h.login('ada', 'wrong password', ATTACKER), 401, 'invalid_credentials')
+    const locked = await h.login('ada', PASSWORD, ATTACKER)
     expectError(locked, 429, 'rate_limited')
     expect(Number(locked.headers.get('Retry-After'))).toBeGreaterThan(14 * 60)
     // Case does not dodge the lock; other accounts are unaffected.
-    expectError(await h.login('ADA', PASSWORD), 429, 'rate_limited')
+    expectError(await h.login('ADA', PASSWORD, ATTACKER), 429, 'rate_limited')
     await h.register('bob')
-    expect((await h.login('bob')).status).toBe(200)
+    expect((await h.login('bob', PASSWORD, ATTACKER)).status).toBe(200)
     h.advance(15 * MINUTE)
-    expect((await h.login('ada', PASSWORD)).status).toBe(200)
+    expect((await h.login('ada', PASSWORD, ATTACKER)).status).toBe(200)
+  })
+
+  test("an outsider's failures do not lock the owner out of signing in from their own address", async () => {
+    const h = setup()
+    await h.register('ada')
+    for (let i = 0; i < 6; i++) await h.login('ada', 'wrong password', ATTACKER)
+    expectError(await h.login('ada', PASSWORD, ATTACKER), 429, 'rate_limited')
+    expect((await h.login('ada', PASSWORD, OWNER)).status).toBe(200)
+  })
+
+  test('at most 50 attempts per username per hour, from all addresses together', async () => {
+    const h = setup()
+    await h.register('ada')
+    const statuses: number[] = []
+    for (let i = 0; i < 60; i++) statuses.push((await h.login('ada', 'wrong password')).status)
+    expect(statuses.filter((status) => status === 401)).toHaveLength(50)
+    expect(statuses.filter((status) => status === 429)).toHaveLength(10)
+    const capped = await h.login('ada', PASSWORD)
+    expectError(capped, 429, 'rate_limited')
+    expect(Number(capped.headers.get('Retry-After'))).toBeGreaterThan(59 * 60)
+    h.advance(60 * MINUTE)
+    expect((await h.login('ada')).status).toBe(200)
   })
 
   test('parallel wrong logins cannot outrun the lockout', async () => {
@@ -105,24 +130,37 @@ describe('failed logins per username', () => {
   test('a successful login clears earlier failures', async () => {
     const h = setup()
     await h.register('ada')
-    for (let i = 0; i < 4; i++) await h.login('ada', 'wrong password')
-    expect((await h.login('ada')).status).toBe(200)
-    for (let i = 0; i < 4; i++) await h.login('ada', 'wrong password')
-    expect((await h.login('ada')).status).toBe(200)
+    for (let i = 0; i < 4; i++) await h.login('ada', 'wrong password', OWNER)
+    expect((await h.login('ada', PASSWORD, OWNER)).status).toBe(200)
+    for (let i = 0; i < 4; i++) await h.login('ada', 'wrong password', OWNER)
+    expect((await h.login('ada', PASSWORD, OWNER)).status).toBe(200)
   })
 
-  test('wrong current passwords on password change count too', async () => {
+  test('wrong current passwords lock password checks for that session only', async () => {
     const h = setup()
     const { token } = await h.register('ada')
-    for (let i = 0; i < 5; i++) {
-      const reply = await h.call('POST', '/v1/auth/password', {
-        token,
-        body: { currentPassword: 'not the password', newPassword: 'whatever works' },
-        ip: h.freshIp(),
-      })
-      expectError(reply, 401, 'invalid_credentials')
-    }
+    const other = (await h.login('ada')).body.token
+    const change = (session: string, currentPassword: string) =>
+      h.call('POST', '/v1/auth/password', { token: session, body: { currentPassword, newPassword: 'whatever works' }, ip: h.freshIp() })
+    for (let i = 0; i < 5; i++) expectError(await change(token, 'not the password'), 401, 'invalid_credentials')
+    expectError(await change(token, PASSWORD), 429, 'rate_limited')
+    expectError(await h.call('DELETE', '/v1/me', { token, body: { password: PASSWORD } }), 429, 'rate_limited')
+    // Another signed-in device, and signing in, are unaffected.
+    expect((await h.login('ada')).status).toBe(200)
+    expect((await change(other, PASSWORD)).status).toBe(204)
+  })
+
+  test("an outsider can never stop the owner changing the password or deleting the account", async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    for (let i = 0; i < 60; i++) await h.login('ada', 'wrong password')
     expectError(await h.login('ada'), 429, 'rate_limited')
+    const changed = await h.call('POST', '/v1/auth/password', {
+      token,
+      body: { currentPassword: PASSWORD, newPassword: 'a brand new secret' },
+    })
+    expect(changed.status).toBe(204)
+    expect((await h.call('DELETE', '/v1/me', { token, body: { password: 'a brand new secret' } })).status).toBe(204)
   })
 })
 

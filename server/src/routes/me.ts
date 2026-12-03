@@ -78,10 +78,10 @@ async function deleteMe(deps: Deps, ctx: UserCtx): Promise<Response> {
   const body = await readObject(ctx.req)
   if (typeof body.password !== 'string') throw new HttpError('bad_request', 'Send your password to delete the account.')
   const account = accountOf(deps, ctx.session.userId)
-  await confirmPassword(deps, account, body.password)
+  await confirmPassword(deps, ctx.session, account, body.password)
   // ON DELETE CASCADE removes sessions, scores, friendships, requests, blocks and filed reports.
   deps.db.query('DELETE FROM users WHERE id = ?').run(ctx.session.userId)
-  deps.limits.failedLoginsByUsername.reset(account.username)
+  deps.limits.loginsByUsername.reset(account.username)
   return empty(204)
 }
 
