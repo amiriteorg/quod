@@ -420,7 +420,9 @@ struct AccomplishmentRow: View {
                     Text(next.map { accomplishment.detail($0) } ?? "All 3 tiers complete")
                         .font(theme.uiFont(12))
                         .foregroundStyle(next == nil ? theme.palette.accent : theme.palette.inkSoft)
-                        .lineLimit(1)
+                        // Two lines, so larger text sizes wrap instead of cutting the goal short.
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     if let progressLabel = progressText(next: next) {
                         Text(progressLabel)

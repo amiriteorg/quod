@@ -201,7 +201,8 @@ public struct Theme: Sendable {
 
     /// Editorial titles such as "Today".
     public func titleFont(_ size: CGFloat) -> Font {
-        switch style {
+        let size = size * displayScale
+        return switch style {
         case .clean: .system(size: size, weight: .bold)
         case .book: .system(size: size, weight: .semibold, design: .serif)
         case .pixel: .system(size: size * 0.82, weight: .heavy, design: .monospaced)
@@ -210,7 +211,8 @@ public struct Theme: Sendable {
 
     /// Interface labels.
     public func uiFont(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {
-        switch style {
+        let size = size * textScale
+        return switch style {
         case .pixel: .system(size: size * 0.92, weight: weight, design: .monospaced)
         default: .system(size: size, weight: weight)
         }
@@ -218,7 +220,38 @@ public struct Theme: Sendable {
 
     /// Timers and records, with tabular figures.
     public func clockFont(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
-        DigitFace.clock(for: style, size: size, weight: weight)
+        DigitFace.clock(for: style, size: size * displayScale, weight: weight)
+    }
+
+    // MARK: Dynamic Type
+
+    /// How far interface text follows the reader's text size. Labels follow it fully; titles and
+    /// clocks by half; digits on the board and keypad not at all, because they are sized to their
+    /// cells. Capped at 1.4, so screens built for one-handed play still hold.
+    public var textScale: CGFloat = 1
+
+    /// Titles and clocks are large already, so they grow by half as much.
+    var displayScale: CGFloat { 1 + (textScale - 1) / 2 }
+
+    /// This look at the reader's text size.
+    public func scaled(for size: DynamicTypeSize) -> Theme {
+        var copy = self
+        copy.textScale = Self.textScale(for: size)
+        return copy
+    }
+
+    public static func textScale(for size: DynamicTypeSize) -> CGFloat {
+        switch size {
+        case .xSmall: 0.88
+        case .small: 0.94
+        case .medium: 0.97
+        case .large: 1
+        case .xLarge: 1.08
+        case .xxLarge: 1.16
+        case .xxxLarge: 1.24
+        case .accessibility1: 1.32
+        default: 1.4
+        }
     }
 }
 

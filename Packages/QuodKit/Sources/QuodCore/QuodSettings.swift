@@ -95,6 +95,7 @@ public protocol QuodGame {
 /// Applies the resolved theme to a subtree and keeps it in step with the system appearance.
 public struct ThemeHost<Content: View>: View {
     @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let settings: QuodSettings
     private let content: Content
 
@@ -104,7 +105,7 @@ public struct ThemeHost<Content: View>: View {
     }
 
     public var body: some View {
-        let theme = settings.theme(system: systemScheme)
+        let theme = settings.theme(system: systemScheme).scaled(for: typeSize)
         content
             .environment(\.theme, theme)
             .tint(theme.palette.accent)
