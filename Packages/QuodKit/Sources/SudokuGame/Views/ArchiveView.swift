@@ -45,6 +45,10 @@ struct ArchiveView: View {
             .overlay { if router.isLoading { LoadingVeil() } }
         }
         .environment(router)
+        // Open past midnight into a new month: if the calendar was on the current month, follow it.
+        .onChange(of: store.currentDay) { old, new in
+            if month == Month(old) { month = Month(new) }
+        }
     }
 
     private func calendar(_ today: Day) -> some View {

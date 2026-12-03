@@ -111,7 +111,7 @@ struct TodayView: View {
                 Spacer()
                 Text("Same grids for everyone")
                     .font(theme.uiFont(12))
-                    .foregroundStyle(theme.palette.inkFaint)
+                    .foregroundStyle(theme.palette.inkSoft)
             }
             DifficultyPicker(selected: $selected) { difficulty in
                 store.status(.daily(today), difficulty)
@@ -132,7 +132,7 @@ struct TodayView: View {
                     if let best = store.best(selected, dailyOnly: true) {
                         Text("Daily best \(Clock.format(best))")
                             .font(theme.clockFont(13, weight: .medium))
-                            .foregroundStyle(theme.palette.inkFaint)
+                            .foregroundStyle(theme.palette.inkSoft)
                     }
                     Spacer(minLength: 6)
                     PlayButton(status: store.status(.daily(today), selected)) {
@@ -204,7 +204,7 @@ struct TodayView: View {
                 .strokeBorder(theme.palette.hairline, lineWidth: theme.isPixel ? 2 : 0.5))
             Text("Unlimited puzzles, graded by the techniques they need.")
                 .font(theme.uiFont(12))
-                .foregroundStyle(theme.palette.inkFaint)
+                .foregroundStyle(theme.palette.inkSoft)
                 .padding(.leading, 4)
         }
     }
@@ -328,12 +328,16 @@ struct PlayButton: View {
             Button(action: action) {
                 HStack(spacing: 6) {
                     Image(systemName: "play.fill").font(.system(size: 12, weight: .bold))
+                    // "Resume · 12:34" is wider than the column beside the preview on most iPhones:
+                    // keep it to one line and let it shrink a little rather than wrap.
                     Text(title)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
                 .font(theme.uiFont(16, weight: .semibold))
                 .foregroundStyle(theme.palette.accentInk)
-                .padding(.horizontal, 20)
-                .frame(height: 44)
+                .padding(.horizontal, 18)
+                .frame(minHeight: 44)
                 .background(Capsule().fill(theme.palette.accent))
             }
             .buttonStyle(.press(scale: 0.94))

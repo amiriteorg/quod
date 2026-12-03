@@ -31,8 +31,9 @@ final class AvatarImageCache {
             guard let (data, response) = try? await URLSession.shared.data(for: request),
                   let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode),
-                  let image = UIImage(data: data) else { return nil }
-            return image
+                  // Another player's upload: never decode it at full size (see SafeImage).
+                  let cg = SafeImage.cgImage(from: data, maxPixelSize: 480, sourceLimit: 2048) else { return nil }
+            return UIImage(cgImage: cg)
         }
         inFlight[url] = task
         let image = await task.value
@@ -45,7 +46,9 @@ final class AvatarImageCache {
 /// Center-crops any UIImage to a square and compresses it to a JPEG under 220 KB for avatar upload.
 enum AvatarCompressor {
     static func prepareJPEG(from data: Data, maxSide: CGFloat = 320, maxBytes: Int = 220_000) -> Data? {
-        guard let original = UIImage(data: data) else { return nil }
+        // A 48 MP photo is 8064 px wide; a thumbnail of it is all an avatar needs.
+        guard let thumbnail = SafeImage.cgImage(from: data, maxPixelSize: 1024, sourceLimit: 16_384) else { return nil }
+        let original = UIImage(cgImage: thumbnail)
         let normalized = normalizeOrientation(original)
         guard let cg = normalized.cgImage else { return nil }
         let side = min(cg.width, cg.height)

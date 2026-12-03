@@ -56,22 +56,24 @@ public final class PendingScoreQueue {
     public func flush(using account: Account, today: Day) async -> Int {
         prune(today: today)
         guard account.isSignedIn, !items.isEmpty else { return 0 }
-        var remaining: [ScoreSubmission] = []
+        var settled: [ScoreSubmission] = []
         var submitted = 0
         let snapshot = items
         for entry in snapshot {
             do {
                 _ = try await account.submit(entry)
                 submitted += 1
+                settled.append(entry)
             } catch let error as APIError where Self.permanentErrors.contains(error.code) {
                 // Server permanently rejected this submission; don't retry forever.
-                continue
+                settled.append(entry)
             } catch {
                 // Offline, unauthorized, rate-limited, or server 5xx: keep for retry.
-                remaining.append(entry)
             }
         }
-        items = remaining
+        // Remove only what this flush settled. A score queued or improved while it was awaiting the
+        // network stays; replacing the list wholesale used to lose it.
+        items.removeAll { settled.contains($0) }
         save()
         return submitted
     }

@@ -29,30 +29,41 @@ struct SolvedView: View {
                 .ignoresSafeArea()
                 .onTapGesture {}
 
-            VStack(spacing: 22) {
-                header
-                time
-                stats
-                if result.record.kind.isDaily { streak }
-                if !result.stickers.isEmpty { stickerReveal }
-                if !result.earned.isEmpty { trophies }
-                buttons
+            // Early solves bring stickers and trophies, and the card can outgrow a small screen:
+            // then it scrolls instead of clipping its top.
+            ViewThatFits(in: .vertical) {
+                card
+                ScrollView { card }
+                    .scrollIndicators(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 28)
-            .padding(.bottom, 20)
-            .frame(maxWidth: 520)
-            .background(
-                RoundedRectangle(cornerRadius: theme.isPixel ? 4 : 32, style: .continuous)
-                    .fill(theme.palette.surface)
-                    .shadow(color: .black.opacity(0.18), radius: 30, y: 10))
-            .overlay(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : 32, style: .continuous)
-                .strokeBorder(theme.palette.hairline, lineWidth: theme.isPixel ? 2 : 0.5))
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .offset(y: stage >= 1 ? 0 : 500)
         }
         .task { await play() }
+    }
+
+    private var card: some View {
+        VStack(spacing: 22) {
+            header
+            time
+            stats
+            if result.record.kind.isDaily { streak }
+            if !result.stickers.isEmpty { stickerReveal }
+            if !result.earned.isEmpty { trophies }
+            buttons
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 28)
+        .padding(.bottom, 20)
+        .frame(maxWidth: 520)
+        .background(
+            RoundedRectangle(cornerRadius: theme.isPixel ? 4 : 32, style: .continuous)
+                .fill(theme.palette.surface)
+                .shadow(color: .black.opacity(0.18), radius: 30, y: 10))
+        .overlay(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : 32, style: .continuous)
+            .strokeBorder(theme.palette.hairline, lineWidth: theme.isPixel ? 2 : 0.5))
     }
 
     // MARK: Pieces

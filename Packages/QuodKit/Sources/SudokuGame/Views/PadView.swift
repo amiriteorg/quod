@@ -201,7 +201,7 @@ private struct NumberKey: View {
                 Spacer(minLength: 0)
                 Text(countText ?? " ")
                     .font(theme.clockFont(10, weight: .medium))
-                    .foregroundStyle(theme.palette.inkFaint)
+                    .foregroundStyle(theme.palette.inkSoft)
                     .opacity(countText == nil ? 0 : 1)
                     .padding(.bottom, 5)
             }
@@ -273,7 +273,7 @@ struct HintBanner: View {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { session.advanceHint() }
                     }
                     .font(theme.uiFont(14, weight: .semibold))
-                    .foregroundStyle(isMistake ? Color.white : theme.palette.accentInk)
+                    .foregroundStyle(isMistake ? theme.palette.errorInk : theme.palette.accentInk)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(Capsule().fill(isMistake ? theme.palette.error : theme.palette.accent))
@@ -300,7 +300,7 @@ struct HintBanner: View {
             }
             Text("\(current + 1)/\(total)")
                 .font(theme.clockFont(11, weight: .medium))
-                .foregroundStyle(theme.palette.inkFaint)
+                .foregroundStyle(theme.palette.inkSoft)
         }
     }
 

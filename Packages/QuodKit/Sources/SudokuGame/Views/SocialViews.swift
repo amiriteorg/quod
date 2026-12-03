@@ -142,7 +142,7 @@ struct SignInView: View {
                              ? "Just a username and a password. Works with Bitwarden, 1Password and iCloud Keychain. Keep usernames, bios and avatars respectful."
                              : "Forgot your password? There’s no email on file, so it can’t be reset. Create a new account if needed.")
                             .font(theme.uiFont(12))
-                            .foregroundStyle(theme.palette.inkFaint)
+                            .foregroundStyle(theme.palette.inkSoft)
                             .multilineTextAlignment(.center)
                         HStack(spacing: 14) {
                             Link("Privacy Policy", destination: URL(string: "https://quod.app/privacy/")!)
@@ -280,7 +280,7 @@ struct AccountActionSheet: View {
                         if busy { ProgressView().tint(action == .delete ? .white : theme.palette.accentInk) }
                     }
                     .font(theme.uiFont(17, weight: .semibold))
-                    .foregroundStyle(action == .delete ? Color.white : theme.palette.accentInk)
+                    .foregroundStyle(action == .delete ? theme.palette.errorInk : theme.palette.accentInk)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(Capsule().fill(action == .delete ? theme.palette.error : theme.palette.accent))
                 }
@@ -546,7 +546,7 @@ struct LeaderboardPanel: View {
                     }
                     Text("\(board.total) \(board.total == 1 ? "player" : "players") · unassisted solves on the day")
                         .font(theme.uiFont(12))
-                        .foregroundStyle(theme.palette.inkFaint)
+                        .foregroundStyle(theme.palette.inkSoft)
                         .padding(.leading, 4)
                 } else {
                     VStack(spacing: 10) {
@@ -643,6 +643,8 @@ struct LeaderboardPanel: View {
                 self.error = "Couldn’t load the leaderboard."
             }
         }
+        // A newer load replaced this one: leave the spinner to it, rather than flashing "No times yet".
+        guard !Task.isCancelled else { return }
         loading = false
     }
 }
@@ -696,7 +698,7 @@ private struct LeaderRow: View {
                     } else {
                         Text("\(entry.mistakes) \(entry.mistakes == 1 ? "mistake" : "mistakes")")
                             .font(theme.uiFont(10, weight: .medium))
-                            .foregroundStyle(theme.palette.inkFaint)
+                            .foregroundStyle(theme.palette.inkSoft)
                     }
                 }
             }
@@ -739,6 +741,7 @@ struct FriendsPanel: View {
     @State private var query = ""
     @State private var searching = false
     @State private var results: [RemoteProfile] = []
+    @State private var searchError: String?
     @State private var list: FriendsList = .empty
     @State private var loaded = false
     @State private var player: String?
@@ -777,18 +780,26 @@ struct FriendsPanel: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(theme.palette.hairline, lineWidth: 0.5))
             .task(id: query) {
                 let q = trimmedQuery
-                guard !q.isEmpty else { results = []; searching = false; return }
+                guard !q.isEmpty else { results = []; searchError = nil; searching = false; return }
                 searching = true
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled else { return }
-                results = (try? await account.search(q)) ?? []
+                do {
+                    results = try await account.search(q)
+                    searchError = nil
+                } catch {
+                    // Typing on cancels the request; only a real failure is worth saying.
+                    guard !Task.isCancelled else { return }
+                    results = []
+                    searchError = (error as? APIError)?.friendlyMessage ?? "Search isn’t reachable right now."
+                }
                 searching = false
             }
 
             if !trimmedQuery.isEmpty {
                 let filtered = results.filter { $0.username != account.username }
                 if filtered.isEmpty && !searching {
-                    Text("No players found matching “\(trimmedQuery)”.")
+                    Text(searchError ?? "No players found matching “\(trimmedQuery)”.")
                         .font(theme.uiFont(13))
                         .foregroundStyle(theme.palette.inkSoft)
                         .frame(maxWidth: .infinity, alignment: .leading)

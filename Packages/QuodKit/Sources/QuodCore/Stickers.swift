@@ -194,15 +194,24 @@ struct HoloFilm: View {
     let shape: Sticker.Shape
     let inset: CGFloat
     @State private var tilt = TiltSource.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let foil: [Color] = [Color.red, .orange, .yellow, .green, .cyan, .blue, .purple, .red].map { $0.opacity(0.55) }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30)) { (context: TimelineViewDefaultContext) in
-            film(at: context.date)
+        if reduceMotion {
+            // A still foil: no drift, no tilt.
+            StickerShape(kind: shape)
+                .inset(by: inset)
+                .fill(AngularGradient(colors: Self.foil, center: .center, angle: .degrees(35)))
+                .blendMode(.overlay)
+        } else {
+            TimelineView(.animation(minimumInterval: 1 / 30)) { (context: TimelineViewDefaultContext) in
+                film(at: context.date)
+            }
+            .onAppear { tilt.retain() }
+            .onDisappear { tilt.release() }
         }
-        .onAppear { tilt.retain() }
-        .onDisappear { tilt.release() }
     }
 
     private func film(at date: Date) -> some View {

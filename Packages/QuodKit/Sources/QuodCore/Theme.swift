@@ -131,6 +131,8 @@ public struct Palette: Sendable {
     public var sameWash: Color
     public var error: Color
     public var errorWash: Color
+    /// Text on a filled error colour.
+    public var errorInk: Color = .white
 }
 
 /// A resolved look: palette plus type and texture.
@@ -166,18 +168,21 @@ public struct Theme: Sendable {
             accent = accent.mix(with: .black, by: 0.32)
             pen = pen.mix(with: .black, by: 0.38)
         }
+        let darkInk = Color(hex: 0x0B0B0C)
+        let error = Color(hex: tone == .light ? 0xD63C35 : 0xFF6A5C).mix(with: .black, by: tone == .night ? 0.35 : 0)
         palette = Palette(
             background: neutrals.background, surface: neutrals.surface, surfaceHigh: neutrals.surfaceHigh,
             ink: neutrals.ink, inkSoft: neutrals.inkSoft, inkFaint: neutrals.inkFaint,
             hairline: neutrals.hairline, rule: neutrals.rule, boxRule: neutrals.boxRule,
             accent: accent,
-            accentInk: tone == .light ? .white : Color(hex: 0x0B0B0C),
+            accentInk: accent.legibleInk(darkInk),
             givenInk: neutrals.ink, userInk: pen, noteInk: neutrals.inkSoft,
             givenFill: neutrals.givenFill, cellFill: neutrals.cellFill,
             houseWash: accent.opacity(tone == .light ? 0.075 : 0.10),
             sameWash: accent.opacity(tone == .light ? 0.20 : 0.26),
-            error: Color(hex: tone == .light ? 0xD63C35 : 0xFF6A5C).mix(with: .black, by: tone == .night ? 0.35 : 0),
-            errorWash: Color(hex: tone == .light ? 0xD63C35 : 0xFF6A5C).opacity(tone == .light ? 0.12 : 0.18))
+            error: error,
+            errorWash: Color(hex: tone == .light ? 0xD63C35 : 0xFF6A5C).opacity(tone == .light ? 0.12 : 0.18),
+            errorInk: error.legibleInk(darkInk))
         switch style {
         case .clean:
             texture = .none
@@ -306,6 +311,24 @@ private struct Neutrals {
 
 public extension Color {
     /// Linear blend toward `other`.
+    /// WCAG relative luminance, from the colour resolved without an environment.
+    var relativeLuminance: Double {
+        let c = resolve(in: EnvironmentValues())
+        return 0.2126 * Double(c.linearRed) + 0.7152 * Double(c.linearGreen) + 0.0722 * Double(c.linearBlue)
+    }
+
+    /// WCAG contrast ratio between two colours, from 1 to 21.
+    func contrast(with other: Color) -> Double {
+        let a = relativeLuminance, b = other.relativeLuminance
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    /// Text to set on this colour: white when it reads at AA (4.5:1), otherwise whichever of white
+    /// and `dark` reads better. White on light tangerine is 2.8:1, so it gets dark ink.
+    func legibleInk(_ dark: Color) -> Color {
+        contrast(with: .white) >= 4.5 || contrast(with: .white) >= contrast(with: dark) ? .white : dark
+    }
+
     func mix(with other: Color, by amount: Double) -> Color {
         guard amount > 0 else { return self }
         let a = resolve(in: EnvironmentValues())

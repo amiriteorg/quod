@@ -185,7 +185,7 @@ struct MeView: View {
                 .strokeBorder(theme.palette.hairline, lineWidth: theme.isPixel ? 2 : 0.5))
             Text("Your username, look, stats and daily times are stored on api.quod.app. Puzzles, notes and progress stay on this device.")
                 .font(theme.uiFont(12))
-                .foregroundStyle(theme.palette.inkFaint)
+                .foregroundStyle(theme.palette.inkSoft)
                 .padding(.leading, 4)
         }
     }
@@ -278,7 +278,7 @@ struct MeView: View {
             }
             Text("Solve any daily on its own day to keep the flame lit.")
                 .font(theme.uiFont(12))
-                .foregroundStyle(theme.palette.inkFaint)
+                .foregroundStyle(theme.palette.inkSoft)
         }
         .card()
     }
@@ -312,7 +312,7 @@ struct MeView: View {
             }
             Text("Solves with hints don’t set a best.")
                 .font(theme.uiFont(12))
-                .foregroundStyle(theme.palette.inkFaint)
+                .foregroundStyle(theme.palette.inkSoft)
                 .padding(.leading, 4)
         }
     }
