@@ -133,6 +133,17 @@ describe('PUT/DELETE /me/avatar & GET /users/:username/avatar', () => {
     expect(gone.status).toBe(404)
   })
 
+  test('an upload whose account was deleted meanwhile is unauthorized, not a server error', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    h.db.run('PRAGMA foreign_keys = OFF')
+    h.db.run("DELETE FROM users WHERE username = 'ada'")
+    h.db.run('PRAGMA foreign_keys = ON')
+    const upload = await h.app(new Request('http://test/v1/me/avatar', { method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: AVATAR }))
+    expect(upload.status).toBe(401)
+    expect(h.db.query('SELECT COUNT(*) AS n FROM avatars').get()).toEqual({ n: 0 })
+  })
+
   test('rejects non-image payloads and oversized uploads', async () => {
     const h = setup()
     const { token } = await h.register('ada')

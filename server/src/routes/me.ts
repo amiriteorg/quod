@@ -56,7 +56,8 @@ async function putAvatar(deps: Deps, ctx: UserCtx): Promise<Response> {
   if (!image) throw new HttpError('invalid_image')
   const { type } = image
   const version = randomBytes(6).toString('base64url')
-  const user = ctx.session.userId
+  // 401, not a foreign-key error, if the account was deleted while the upload was read.
+  const user = viewerRow(deps, ctx).id
   deps.db.transaction(() => {
     deps.db
       .query(
