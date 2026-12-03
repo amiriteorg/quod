@@ -112,6 +112,16 @@ export function findActiveUserByName(db: Database, username: string): UserRow | 
     .get(username)
 }
 
+/**
+ * Delete an account, for DELETE /me and the operator's `admin.ts delete-account`. ON DELETE CASCADE
+ * removes its avatar, sessions, scores, friendships, requests, blocks and the reports it filed;
+ * reports about it keep the username, unlinked. Needs PRAGMA foreign_keys = ON. Returns whether
+ * a row was deleted.
+ */
+export function deleteAccount(db: Database, userId: number): boolean {
+  return db.query('DELETE FROM users WHERE id = ?').run(userId).changes === 1
+}
+
 /** SQL predicate: no block between `$viewer` and the user id in `column`, in either direction. */
 export function notBlockedSql(column: string): string {
   return `NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.blocker_id = $viewer AND k.blocked_id = ${column}) OR (k.blocker_id = ${column} AND k.blocked_id = $viewer))`

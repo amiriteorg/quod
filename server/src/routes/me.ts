@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto'
 import type { Deps } from '../deps.ts'
 import { empty, HttpError, json, MAX_AVATAR_BYTES, readBinary, readObject } from '../http.ts'
-import { toProfile } from '../profiles.ts'
+import { deleteAccount, toProfile } from '../profiles.ts'
 import { userRoute, type Route, type UserCtx } from '../router.ts'
 import { reconcileUserStats } from '../stats.ts'
 import { avatarImage } from '../images.ts'
@@ -98,8 +98,7 @@ async function deleteMe(deps: Deps, ctx: UserCtx): Promise<Response> {
   if (typeof body.password !== 'string') throw new HttpError('bad_request', 'Send your password to delete the account.')
   const account = accountOf(deps, ctx.session.userId)
   await confirmPassword(deps, ctx.session, account, body.password)
-  // ON DELETE CASCADE removes the avatar, sessions, scores, friendships, requests, blocks and filed reports.
-  deps.db.query('DELETE FROM users WHERE id = ?').run(ctx.session.userId)
+  deleteAccount(deps.db, ctx.session.userId)
   deps.limits.loginsByUsername.reset(account.username)
   return empty(204)
 }
