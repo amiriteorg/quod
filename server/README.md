@@ -71,8 +71,18 @@ A failed run is retried every 10 minutes, up to 4 times; `systemctl status quod-
 is down) checks the bucket every day at 07:00 UTC. It emails the owner from alerts@quod.app when
 last night's backup or erasure notes are missing, more than 6 hours old, or implausibly small. It
 writes only when something is wrong. The address is the Worker secret `TO`, a verified Email
-Routing destination. To test the alert path, deploy once with `--var TEST_ALERT:yes` and a
-`* * * * *` schedule, then deploy normally again.
+Routing destination.
+
+To test the alert path, run the check by hand. A temporary schedule is no use: Cloudflare can take
+up to 15 minutes to roll out a new one.
+
+1. Deploy once with `"workers_dev": true`.
+2. Send `POST /?test=yes` to its workers.dev URL with `Authorization: Bearer <TRIGGER_KEY>`.
+   The key is a Worker secret; the owner's copy is in `~/.config/quod/watch-trigger-key`.
+3. Read the answer: `{"problems": [...], "emailed": true}`, or the send error.
+4. Deploy normally again, which removes the URL.
+
+Tested this way on 2026-12-04: the email reached the owner's inbox.
 
 **Deleted accounts stay deleted** (`src/erasures.ts`). Deleting an account, or removing or
 replacing an avatar image, writes a note in the same transaction:

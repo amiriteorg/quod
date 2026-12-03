@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { alertEmail, findProblems, type Listed, type Lister } from '../src/check.ts'
+import { alertEmail, authorized, findProblems, type Listed, type Lister } from '../src/check.ts'
 
 const HOUR = 60 * 60 * 1000
 /** 2026-12-05T07:00:00Z, when the check runs. */
@@ -56,6 +56,24 @@ describe('the morning check', () => {
     const list = bucket(objects, 2)
     expect(await findProblems(list, NOW)).toEqual([])
     expect(list.calls).toEqual(['daily/@0', 'daily/@2', 'daily/@4', 'erasures/@0'])
+  })
+})
+
+describe('the trigger key', () => {
+  const key = 'k'.repeat(64)
+
+  test('opens only for the exact bearer key', () => {
+    expect(authorized(`Bearer ${key}`, key)).toBe(true)
+    expect(authorized(`Bearer ${key.slice(1)}x`, key)).toBe(false)
+    expect(authorized(`Bearer ${key}x`, key)).toBe(false)
+    expect(authorized(key, key)).toBe(false)
+    expect(authorized(null, key)).toBe(false)
+  })
+
+  test('never opens without a configured key of real length', () => {
+    expect(authorized('Bearer ', undefined)).toBe(false)
+    expect(authorized('Bearer ', '')).toBe(false)
+    expect(authorized('Bearer short', 'short')).toBe(false)
   })
 })
 

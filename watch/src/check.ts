@@ -53,6 +53,19 @@ export async function findProblems(list: Lister, now: number): Promise<string[]>
   return problems
 }
 
+/**
+ * Whether an Authorization header carries the trigger key. No key configured: never. The
+ * comparison takes the same time wherever the first difference is.
+ */
+export function authorized(header: string | null, key: string | undefined): boolean {
+  if (!key || key.length < 32 || header === null) return false
+  const expected = `Bearer ${key}`
+  if (header.length !== expected.length) return false
+  let difference = 0
+  for (let i = 0; i < expected.length; i++) difference |= header.charCodeAt(i) ^ expected.charCodeAt(i)
+  return difference === 0
+}
+
 /** A plain-text email as raw MIME, which Cloudflare's send_email binding takes. */
 export function alertEmail(options: { from: string; to: string; problems: string[]; test: boolean; now: Date; id: string }): string {
   const { from, to, problems, test, now, id } = options

@@ -1,5 +1,6 @@
 // quod-watch: the morning check of the backup bucket (src/index.ts). Deploy from this folder with
-// `npx wrangler deploy`; the alert address is a secret: `npx wrangler secret put TO`.
+// `npx wrangler deploy`. Secrets: the alert address (`npx wrangler secret put TO`) and the key that
+// runs the check by hand (TRIGGER_KEY; see server/README.md, "Backups").
 {
   "$schema": "https://unpkg.com/wrangler@latest/config-schema.json",
   "name": "quod-watch",
