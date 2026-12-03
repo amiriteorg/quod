@@ -1,5 +1,6 @@
 #if os(iOS)
 import QuodCore
+import QuodOnline
 import SwiftUI
 
 /// Settings → Your data: take a copy of everything, or start over on this device.
@@ -8,6 +9,7 @@ struct DataSettingsSection: View {
     @State private var confirmReset = false
     @State private var exportFailed = false
     private let store: SudokuStore = .shared
+    private let account: Account = .shared
 
     var body: some View {
         let solves = store.records.count
@@ -34,8 +36,16 @@ struct DataSettingsSection: View {
                 Haptics.shared.play(.erase)
             }
         } message: {
-            Text("Deletes from this iPhone: games in progress, every solve and its time, your streak, bests, accomplishments and trophies.\n\nKeeps your settings, look, stickers, titles and account, and times already on the leaderboard.\n\nThis can’t be undone. Export first if you might want them.")
+            Text(resetMessage)
         }
+    }
+
+    private var resetMessage: String {
+        let synced = account.isSignedIn
+            ? "\n\nYour account keeps its copy: its puzzles and solves come back here on the next sync."
+            : ""
+        return "Deletes from this iPhone: games in progress, every solve and its time, your streak, bests, accomplishments and trophies.\n\nKeeps your settings, look, stickers, titles and account, and times already on the leaderboard."
+            + synced + "\n\nThis can’t be undone. Export first if you might want them."
     }
 
     /// Build the file now, from what is on the device this moment, and offer it to the share sheet.

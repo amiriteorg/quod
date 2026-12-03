@@ -83,7 +83,7 @@ struct SudokuSettingsView: View {
                     }
                     .padding(.vertical, 4)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Quod is free. No ads and no tracking. An account is optional, just a username and a password, and only for friends and leaderboards. Your puzzles and progress stay on this device. More at quod.app.")
+                        Text("Quod is free. No ads and no tracking. An account is optional, just a username and a password, for friends, leaderboards and keeping your puzzles in step across your devices. Without one, your puzzles and progress stay on this device. More at quod.app.")
                         Text("Numerals are set in Inter Display by Rasmus Andersson and Libre Baskerville by Pablo Impallari, both under the SIL Open Font License.")
                     }
                     .font(theme.uiFont(13, weight: .regular))

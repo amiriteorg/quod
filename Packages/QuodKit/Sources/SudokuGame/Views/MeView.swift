@@ -76,7 +76,7 @@ struct MeView: View {
             .confirmationDialog("Sign out of \(account.username ?? "Quod")?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) { Task { await account.logout() } }
             } message: {
-                Text("Your local puzzles, stats and stickers stay on this phone.")
+                Text("Your puzzles, stats and stickers stay on this device, and stop syncing until you sign in again.")
             }
             .navigationDestination(for: String.self) { _ in StickerBookView(profile: profile, account: account) }
             .navigationDestination(for: HistoryRoute.self) { _ in HistoryView(store: store) }
@@ -184,7 +184,7 @@ struct MeView: View {
             .background(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : theme.cornerRadius + 8, style: .continuous).fill(theme.palette.surface))
             .overlay(RoundedRectangle(cornerRadius: theme.isPixel ? 4 : theme.cornerRadius + 8, style: .continuous)
                 .strokeBorder(theme.palette.hairline, lineWidth: theme.isPixel ? 2 : 0.5))
-            Text("Your username, look, stats and daily times are stored on api.quod.app. Puzzles, notes and progress stay on this device.")
+            Text("Your username, look, stats and daily times, and your puzzles in progress and finished solves, are stored on api.quod.app, so every device you sign in on has them. Deleting the account deletes them there.")
                 .font(theme.uiFont(12))
                 .foregroundStyle(theme.palette.inkSoft)
                 .padding(.leading, 4)

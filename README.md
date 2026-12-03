@@ -4,7 +4,7 @@
 
 A free, open-source puzzle app for iPhone and iPad. Sudoku comes first; the app is built so more games can join it.
 
-No ads, no tracking, no account. Everything stays on the device.
+No ads, no tracking. An account is optional; without one, everything stays on the device. Signed in, your puzzles in progress and finished solves sync across your devices through api.quod.app.
 
 ## Sudoku
 

@@ -139,8 +139,8 @@ struct SignInView: View {
 
                     VStack(spacing: 8) {
                         Text(creating
-                             ? "Just a username and a password. Works with Bitwarden, 1Password and iCloud Keychain. Keep usernames, bios and avatars respectful."
-                             : "Forgot your password? There’s no email on file, so it can’t be reset. Create a new account if needed.")
+                             ? "Just a username and a password. Your puzzles and solves sync to it, so your other devices have them. Works with Bitwarden, 1Password and iCloud Keychain. Keep usernames, bios and avatars respectful."
+                             : "The puzzles and solves on this device join the account’s. Forgot your password? There’s no email on file, so it can’t be reset. Create a new account if needed.")
                             .font(theme.uiFont(12))
                             .foregroundStyle(theme.palette.inkSoft)
                             .multilineTextAlignment(.center)
@@ -247,7 +247,7 @@ struct AccountActionSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 18) {
                 Text(action == .delete
-                     ? "This deletes your account, your daily times, friends and profile from the server. Your puzzles and stickers on this phone stay."
+                     ? "This deletes your account, your daily times, friends, profile and synced puzzles and solves from the server. Your puzzles and stickers on this device stay."
                      : "Other devices signed in to this account will be signed out.")
                     .font(theme.uiFont(14))
                     .foregroundStyle(theme.palette.inkSoft)
