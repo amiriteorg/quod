@@ -29,6 +29,8 @@
   --tail-r: #b8520f;
   --accent: #ff9b48;
   --accent-ink: #0b0b0c;
+  /* The accent as text on the page: 9:1 in dark, and a deeper tangerine in light. */
+  --accent-text: #ff9b48;
   /* The board, as in the app's Clean dark. */
   --cell: #0c0c0d;
   --grid-rule: #262629;
@@ -61,6 +63,7 @@
     --cube-t: #4a4a52;
     --cube-r: #0e0e10;
     --accent: #f0782a;
+    --accent-text: #a84a0c;
     /* White on tangerine is 2.8:1; ink is 6.7:1. */
     --accent-ink: #111114;
     --cell: #ffffff;
@@ -927,7 +930,7 @@ svg path {
 .sec-num {
   margin-right: 0.55em;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
   font-variant-numeric: tabular-nums;
 }
 
