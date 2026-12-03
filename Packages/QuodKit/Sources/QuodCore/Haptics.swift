@@ -1,11 +1,11 @@
-#if canImport(UIKit)
+#if canImport(UIKit) && !targetEnvironment(macCatalyst)
 import UIKit
 @preconcurrency import CoreHaptics
 #endif
 
 /// The feel of the app in one place. Each event has a distinct, quiet signature so the hand
 /// learns them: a tick to move, a soft knock to write, a double pulse when a line closes, and a
-/// rising swell when the grid is done.
+/// rising swell when the grid is done. Silent on the Mac, which has no Taptic Engine to drive.
 @MainActor
 public final class Haptics {
     public static let shared = Haptics()
@@ -37,7 +37,7 @@ public final class Haptics {
 
     public var isEnabled = true
 
-    #if canImport(UIKit)
+    #if canImport(UIKit) && !targetEnvironment(macCatalyst)
     private let selection = UISelectionFeedbackGenerator()
     private let light = UIImpactFeedbackGenerator(style: .light)
     private let soft = UIImpactFeedbackGenerator(style: .soft)
@@ -52,7 +52,7 @@ public final class Haptics {
 
     /// Wake the Taptic Engine ahead of a burst of input, so the first tap is not late.
     public func prepare() {
-        #if canImport(UIKit)
+        #if canImport(UIKit) && !targetEnvironment(macCatalyst)
         guard isEnabled else { return }
         selection.prepare()
         soft.prepare()
@@ -62,7 +62,7 @@ public final class Haptics {
 
     public func play(_ event: Event) {
         guard isEnabled else { return }
-        #if canImport(UIKit)
+        #if canImport(UIKit) && !targetEnvironment(macCatalyst)
         switch event {
         case .tick:
             selection.selectionChanged()
@@ -100,7 +100,7 @@ public final class Haptics {
         #endif
     }
 
-    #if canImport(UIKit)
+    #if canImport(UIKit) && !targetEnvironment(macCatalyst)
     private func playPattern(_ events: [CHHapticEvent]) -> Bool {
         guard supportsCore else { return false }
         do {

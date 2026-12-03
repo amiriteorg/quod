@@ -9,6 +9,14 @@ struct SudokuSettingsView: View {
     @Bindable private var settings = QuodSettings.shared
     @Bindable private var prefs = SudokuPreferences.shared
 
+    private var lookFooter: String {
+        #if targetEnvironment(macCatalyst)
+        "The color sets the accent. Night is a low-glow dark for playing late."
+        #else
+        "The color sets the accent and the app icon. Night is a low-glow dark for playing in bed."
+        #endif
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -26,7 +34,7 @@ struct SudokuSettingsView: View {
                 } header: {
                     Text("Look")
                 } footer: {
-                    Text("The color sets the accent and the app icon. Night is a low-glow dark for playing in bed.")
+                    Text(lookFooter)
                 }
                 .listRowBackground(theme.palette.surface)
 
@@ -50,10 +58,13 @@ struct SudokuSettingsView: View {
                 }
                 .listRowBackground(theme.palette.surface)
 
+                #if !targetEnvironment(macCatalyst)
+                // The Mac has no Taptic Engine to drive.
                 Section("Feel") {
                     SettingToggle("Haptics", detail: "Taps, ticks and a swell when you finish", isOn: $settings.haptics)
                 }
                 .listRowBackground(theme.palette.surface)
+                #endif
 
                 Section {
                     HStack(spacing: 14) {
