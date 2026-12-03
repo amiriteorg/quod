@@ -44,7 +44,11 @@ docker run -d --name quod-api -p 8787:8787 -v quod-data:/data quod-api
 ```
 
 The image runs as the unprivileged `bun` user, stores the database on the `/data` volume and has
-a `HEALTHCHECK` on `/v1/health`. It stops cleanly on `SIGTERM`. To back up while it runs, use
+a `HEALTHCHECK` on `/v1/health`. It stops cleanly on `SIGTERM`. `deploy/compose.yml` runs it with a
+read-only root filesystem (only `/data` and a 64 MB `/tmp` are writable), no Linux capabilities,
+`no-new-privileges`, and limits of 512 MB, 1.5 CPUs and 128 processes. `deploy/deploy.sh`
+refuses a tree with uncommitted changes,
+so what runs is always the commit `/v1/health` reports. To back up while it runs, use
 SQLite's online backup from a host or sidecar that has `sqlite3`
 (`sqlite3 quod.sqlite ".backup backup.sqlite"`); the image itself does not ship `sqlite3`.
 Copying the files is only safe with the container stopped.
