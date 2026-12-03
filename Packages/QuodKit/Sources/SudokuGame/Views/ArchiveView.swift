@@ -9,14 +9,18 @@ struct ArchiveView: View {
     @State private var router = SudokuRouter()
     @State private var month = Month(SudokuStore.shared.currentDay)
     @State private var chosen: Day?
+    /// Picked in the day sheet; opened once the sheet has gone, since a cover cannot present while
+    /// a sheet is still animating away.
+    @State private var pending: (day: Day, difficulty: Difficulty)?
     @State private var direction = 1
+    @Namespace private var zoom
     private let store: SudokuStore = .shared
 
     static let start = Day(year: 2024, month: 1, day: 1)
 
     var body: some View {
         let today = store.currentDay
-        NavigationStack(path: $router.path) {
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     ThemedTitle("Archive", size: 40)
@@ -31,14 +35,21 @@ struct ArchiveView: View {
             }
             .scrollIndicators(.hidden)
             .background(ThemedBackground())
-            .navigationDestination(for: PlayRoute.self) { route in
-                PlayHost(route: route).id(route.id)
+            .fullScreenCover(item: $router.presented) { route in
+                PlayCover(route: route, zoom: zoom, sourceID: router.sourceID)
+                    .environment(router)
             }
-            .sheet(item: $chosen) { day in
+            .sheet(item: $chosen, onDismiss: {
+                guard let pending else { return }
+                self.pending = nil
+                router.open(from: "day-\(pending.day.key)") { await store.daily(pending.day, pending.difficulty) }
+            }) { day in
                 DaySheet(day: day, store: store) { difficulty in
+                    pending = (day, difficulty)
                     chosen = nil
-                    router.open { await store.daily(day, difficulty) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .sheetCloseButton()
                 .presentationDetents([.height(340)])
                 .presentationCornerRadius(theme.isPixel ? 4 : 28)
             }
@@ -82,6 +93,7 @@ struct ArchiveView: View {
                             Haptics.shared.play(.tick)
                             chosen = day
                         }
+                        .zoomSource("day-\(day.key)", in: zoom)
                     } else {
                         Color.clear.frame(height: 52)
                     }

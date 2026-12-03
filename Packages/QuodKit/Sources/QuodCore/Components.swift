@@ -201,3 +201,34 @@ public struct SettingToggle: View {
         .onChange(of: isOn) { Haptics.shared.play(.toggle) }
     }
 }
+
+/// A close button for sheets that have no navigation bar. The Mac has no swipe-to-dismiss, so every
+/// sheet needs a way out you can see; Escape presses it too.
+public struct SheetCloseButton: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
+
+    public init() {}
+
+    public var body: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(theme.palette.inkSoft)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(theme.palette.surfaceHigh))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.cancelAction)
+        .accessibilityLabel("Close")
+    }
+}
+
+public extension View {
+    /// Puts a `SheetCloseButton` in the top-trailing corner of a sheet's content.
+    func sheetCloseButton() -> some View {
+        overlay(alignment: .topTrailing) { SheetCloseButton().padding(6) }
+    }
+}

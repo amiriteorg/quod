@@ -525,7 +525,7 @@ struct AccomplishmentDetailSheet: View {
                 .padding(20)
             }
             .background(ThemedBackground())
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) } }
         }
         .presentationDetents([.medium, .large])
     }
@@ -814,6 +814,8 @@ struct StickerDetailSheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(ThemedBackground())
+        .frame(maxWidth: .infinity)
+        .sheetCloseButton()
         .presentationDetents([allowEquip && owned ? .height(390) : .height(320)])
     }
 

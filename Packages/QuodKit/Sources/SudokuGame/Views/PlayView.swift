@@ -4,7 +4,7 @@ import QuodOnline
 import SudokuEngine
 import SwiftUI
 
-struct PlayRoute: Hashable {
+struct PlayRoute: Hashable, Identifiable {
     let id: String
 }
 
@@ -12,28 +12,28 @@ struct PlayRoute: Hashable {
 @MainActor
 @Observable
 final class SudokuRouter {
-    var path: [PlayRoute] = []
+    /// The puzzle on screen, full screen over the tabs (see PlayCover); nil when none is open.
+    var presented: PlayRoute?
+    /// What it zooms out of: the card or row that opened it.
+    var sourceID = "daily"
     var isLoading = false
 
-    /// Show a game. If it is already open, go back to it instead of stacking a second copy, whose
-    /// stale session would later save over the newer one.
+    /// Show a game. Only one is ever on screen, so opening the one already open changes nothing:
+    /// there is no second, stale copy to save over newer moves.
     func open(_ game: SavedGame) {
-        let route = PlayRoute(id: game.id)
-        if let index = path.firstIndex(of: route) {
-            path = Array(path.prefix(through: index))
-        } else {
-            path.append(route)
-        }
+        presented = PlayRoute(id: game.id)
     }
 
+    /// Swap the open puzzle for the next one, in place.
     func replace(with game: SavedGame) {
-        if path.isEmpty { path = [PlayRoute(id: game.id)] } else { path[path.count - 1] = PlayRoute(id: game.id) }
+        presented = PlayRoute(id: game.id)
     }
 
-    /// Generate (or resume) off the main thread, then push.
-    func open(_ load: @escaping @MainActor () async -> SavedGame) {
+    /// Generate (or resume) off the main thread, then show it.
+    func open(from source: String = "daily", _ load: @escaping @MainActor () async -> SavedGame) {
         guard !isLoading else { return }
         isLoading = true
+        sourceID = source
         Task { @MainActor in
             let game = await load()
             isLoading = false
@@ -83,7 +83,6 @@ struct PlayView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
-        .toolbar(.hidden, for: .tabBar)
         .sheet(isPresented: $showSettings) { SudokuSettingsView() }
         .confirmationDialog("Start this puzzle again?", isPresented: $confirmRestart, titleVisibility: .visible) {
             Button("Restart", role: .destructive) { withAnimation { session.restart() } }
@@ -245,7 +244,14 @@ struct PlayView: View {
         // A regular-width window (the Mac) shows these in the content instead: Catalyst folds the
         // navigation bar into the title bar, where a principal item does not survive.
         if sizeClass != .regular {
-            ToolbarItem(placement: .principal) {
+            // Puzzles open full screen in their own stack, so Back is ours: it closes the cover.
+        ToolbarItem(placement: .topBarLeading) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+            }
+            .accessibilityLabel("Back")
+        }
+        ToolbarItem(placement: .principal) {
                 HStack(spacing: 10) {
                     Text(title)
                         .font(theme.uiFont(17, weight: .semibold))

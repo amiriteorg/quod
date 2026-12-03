@@ -22,11 +22,12 @@ struct TodayView: View {
     @State private var selected: Difficulty = .easy
     @State private var preview: [Difficulty: Puzzle] = [:]
     @State private var showSettings = false
+    @Namespace private var zoom
     private let store: SudokuStore = .shared
 
     var body: some View {
         let today = store.currentDay
-        NavigationStack(path: $router.path) {
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     header(today)
@@ -44,8 +45,9 @@ struct TodayView: View {
             .scrollIndicators(.hidden)
             .background(ThemedBackground())
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: PlayRoute.self) { route in
-                PlayHost(route: route).id(route.id)
+            .fullScreenCover(item: $router.presented) { route in
+                PlayCover(route: route, zoom: zoom, sourceID: router.sourceID)
+                    .environment(router)
             }
             .sheet(isPresented: $showSettings) { SudokuSettingsView() }
             .overlay { if router.isLoading { LoadingVeil() } }
@@ -120,6 +122,7 @@ struct TodayView: View {
                 MiniGrid(givens: preview[selected]?.givens, game: store.games[PuzzleSeed.id(.daily(today), selected)],
                          solved: isSolved(store.status(.daily(today), selected)))
                     .frame(width: 128, height: 128)
+                    .zoomSource("daily", in: zoom)
                     .id(selected)
                     .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .opacity))
                 VStack(alignment: .leading, spacing: 6) {
@@ -153,7 +156,7 @@ struct TodayView: View {
     }
 
     private func continueCard(_ game: SavedGame) -> some View {
-        Button { router.open(game) } label: {
+        Button { router.sourceID = "continue"; router.open(game) } label: {
             HStack(spacing: 14) {
                 ProgressRing(progress: game.progress)
                     .frame(width: 36, height: 36)
@@ -171,6 +174,7 @@ struct TodayView: View {
                     .foregroundStyle(theme.palette.inkFaint)
             }
             .card(padding: 16)
+            .zoomSource("continue", in: zoom)
         }
         .buttonStyle(.press(scale: 0.98))
     }
@@ -191,8 +195,9 @@ struct TodayView: View {
             VStack(spacing: 0) {
                 ForEach(Difficulty.allCases) { difficulty in
                     PracticeRow(difficulty: difficulty, store: store) {
-                        router.open { await store.practice(difficulty) }
+                        router.open(from: "practice-\(difficulty.rawValue)") { await store.practice(difficulty) }
                     }
+                    .zoomSource("practice-\(difficulty.rawValue)", in: zoom)
                     if difficulty != .hard {
                         Rectangle().fill(theme.palette.hairline).frame(height: 0.5).padding(.leading, 16)
                     }

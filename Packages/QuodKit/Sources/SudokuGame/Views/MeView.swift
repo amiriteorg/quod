@@ -392,6 +392,8 @@ struct MeView: View {
         }
         .sheet(item: $selectedTrophy) { trophy in
             TrophyDetail(trophy: trophy, earned: store.trophies[trophy.id])
+                .frame(maxWidth: .infinity)
+                .sheetCloseButton()
                 .presentationDetents([.height(300)])
                 .presentationCornerRadius(theme.isPixel ? 4 : 28)
         }

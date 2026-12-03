@@ -1127,7 +1127,7 @@ struct PlayerSheet: View {
             }
             .background(ThemedBackground())
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
                 if let page, page.relation != .self {
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
@@ -1368,7 +1368,7 @@ struct BlockedAccountsSheet: View {
             .background(ThemedBackground())
             .navigationTitle("Blocked accounts")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) } }
         }
         .presentationDetents([.medium, .large])
     }
