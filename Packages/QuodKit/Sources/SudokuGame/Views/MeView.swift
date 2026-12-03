@@ -79,6 +79,7 @@ struct MeView: View {
                 Text("Your local puzzles, stats and stickers stay on this phone.")
             }
             .navigationDestination(for: String.self) { _ in StickerBookView(profile: profile, account: account) }
+            .navigationDestination(for: HistoryRoute.self) { _ in HistoryView(store: store) }
         }
     }
 
@@ -287,7 +288,18 @@ struct MeView: View {
 
     private var bests: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionLabel("Personal bests")
+            HStack {
+                SectionLabel("Personal bests")
+                Spacer()
+                NavigationLink(value: HistoryRoute()) {
+                    HStack(spacing: 4) {
+                        Text("History")
+                        Image(systemName: "chevron.right").font(theme.uiFont(11, weight: .bold))
+                    }
+                    .font(theme.uiFont(13, weight: .semibold))
+                    .foregroundStyle(theme.palette.accent)
+                }
+            }
             HStack(spacing: 10) {
                 ForEach(Difficulty.allCases) { difficulty in
                     VStack(alignment: .leading, spacing: 10) {
@@ -310,7 +322,7 @@ struct MeView: View {
                     .card(padding: 14)
                 }
             }
-            Text("Solves with hints don’t set a best.")
+            Text("Solves with hints don’t count toward bests or averages.")
                 .font(theme.uiFont(12))
                 .foregroundStyle(theme.palette.inkFaint)
                 .padding(.leading, 4)

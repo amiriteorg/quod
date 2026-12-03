@@ -356,10 +356,9 @@ public final class SudokuStore {
             .map(\.seconds).min()
     }
 
+    /// Mean unassisted time for a level. Like bests, it leaves out solves with hints.
     public func average(_ difficulty: Difficulty) -> TimeInterval? {
-        let times = records.filter { $0.difficulty == difficulty }.map(\.seconds)
-        guard !times.isEmpty else { return nil }
-        return times.reduce(0, +) / Double(times.count)
+        SolveHistory.average(records, level: difficulty)
     }
 
     public func solvedCount(_ difficulty: Difficulty? = nil) -> Int {
