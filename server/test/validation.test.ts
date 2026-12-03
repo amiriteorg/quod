@@ -3,7 +3,8 @@ import { dayNumber } from '../src/dates.ts'
 import {
   canonicalUsername,
   isCosmeticId,
-  isReportReason,
+  cleanText,
+  parseReportReason,
   isValidPassword,
   parseProfilePatch,
   parseStats,
@@ -102,10 +103,19 @@ describe('cosmetic ids and profile patches', () => {
   })
 
   test('report reasons are 1 to 500 characters', () => {
-    expect(isReportReason('spam')).toBe(true)
-    expect(isReportReason('x'.repeat(500))).toBe(true)
-    expect(isReportReason('x'.repeat(501))).toBe(false)
-    expect(isReportReason('   ')).toBe(false)
+    expect(parseReportReason('spam')).toBe('spam')
+    expect(parseReportReason('x'.repeat(500))).toBe('x'.repeat(500))
+    expect(parseReportReason('x'.repeat(501))).toBeNull()
+    expect(parseReportReason('   ')).toBeNull()
+    expect(parseReportReason(42)).toBeNull()
+  })
+
+  test('free text loses control and format characters except emoji joiners, and is NFC', () => {
+    expect(cleanText(' a\u0000b\u001b[1m\u007f\u0085c ')).toBe('ab[1mc')
+    expect(cleanText('l\u200etr \u202ertl\u2066iso\u2069 \ufeffbom\u00adsoft')).toBe('ltr rtliso bomsoft')
+    expect(cleanText('one\r\ntwo\tthree')).toBe('one two three')
+    expect(cleanText('\u{1F3F3}\uFE0F\u200d\u{1F308}')).toBe('\u{1F3F3}\uFE0F\u200d\u{1F308}')
+    expect(cleanText('A\u030a')).toBe('\u00c5')
   })
 })
 

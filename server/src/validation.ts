@@ -116,10 +116,28 @@ function parseShowcase(input: unknown): string[] | null {
   return input.slice()
 }
 
+/** Control (Cc) and format (Cf) characters, such as ESC, bidi overrides and zero-width spaces. */
+const INVISIBLE = /[\p{Cc}\p{Cf}]/gu
+const ZERO_WIDTH_JOINER = '\u200d'
+
+/**
+ * Free text as other players and the operator will see it: line breaks and tabs become one
+ * space; other control and format characters are removed (they can flip text direction in the
+ * app or inject terminal escapes when reports are read), except the zero-width joiner that emoji
+ * sequences need; the result is NFC and trimmed.
+ */
+export function cleanText(input: string): string {
+  return input
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(INVISIBLE, (char) => (char === ZERO_WIDTH_JOINER ? char : ''))
+    .normalize('NFC')
+    .trim()
+}
+
 function parseBio(input: unknown): string | null | undefined {
   if (input === null) return null
   if (typeof input !== 'string') return undefined
-  const clean = input.replace(/[\r\n\t]+/g, ' ').trim()
+  const clean = cleanText(input)
   if ([...clean].length > 80) return undefined
   if (clean.length > 0 && isOffensive(clean.toLowerCase())) return undefined
   return clean.length === 0 ? null : clean
@@ -204,7 +222,9 @@ export function parseStats(body: Record<string, unknown>): Stats | null {
   return stats
 }
 
-export function isReportReason(input: unknown): input is string {
-  if (typeof input !== 'string' || input.trim().length === 0) return false
-  return [...input].length <= 500
+/** A report reason, cleaned (see cleanText): 1 to 500 characters, or null. */
+export function parseReportReason(input: unknown): string | null {
+  if (typeof input !== 'string') return null
+  const clean = cleanText(input)
+  return clean.length > 0 && [...clean].length <= 500 ? clean : null
 }

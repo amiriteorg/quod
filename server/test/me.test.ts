@@ -60,6 +60,17 @@ describe('PATCH /me/profile', () => {
     expect(unchanged.body.profile).toEqual(cleared.body.profile)
   })
 
+  test('strips control and format characters from the bio, keeps emoji joiners, and stores NFC', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    const bio = '\u202eflipped\u001b[0m caf\u0065\u0301\u200b \u{1F469}\u200d\u{1F4BB}'
+    const reply = await h.call('PATCH', '/v1/me/profile', { token, body: { bio } })
+    expect(reply.status).toBe(200)
+    expect(reply.body.profile.bio).toBe('flipped[0m caf\u00e9 \u{1F469}\u200d\u{1F4BB}')
+    const cleared = await h.call('PATCH', '/v1/me/profile', { token, body: { bio: '\u202e\u2066\u0000' } })
+    expect(cleared.body.profile.bio).toBeNull()
+  })
+
   test('refuses bad ids, overly long bio and more than 3 showcase stickers', async () => {
     const h = setup()
     const { token } = await h.register('ada')
