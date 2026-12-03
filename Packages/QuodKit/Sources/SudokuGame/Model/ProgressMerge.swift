@@ -1,0 +1,287 @@
+import Foundation
+import QuodCore
+import QuodOnline
+import SudokuEngine
+
+/// What this device knows about syncing with an account, kept in its own small file
+/// (`sudoku/sync.json`) beside the games and records it describes.
+public struct SyncLedger: Codable, Equatable, Sendable {
+    /// The account these stamps belong to. Nil until the device first syncs.
+    public var account: String?
+    /// Sent as `since` on the next pull. Nil until the first pull for `account` succeeds.
+    public var cursor: Int64?
+    /// Per game: the server stamp of the copy this device last sent or received.
+    public var synced: [String: Int64] = [:]
+    /// Games changed here since they were last synced.
+    public var dirty: Set<String> = []
+    /// Games finished or abandoned here whose tombstone has not reached the server, and when.
+    public var removed: [String: Date] = [:]
+    /// Solves the server has not got yet.
+    public var unsent: Set<String> = []
+
+    public init(account: String? = nil) {
+        self.account = account
+    }
+}
+
+public extension PuzzleSeed {
+    /// The kind and level of a puzzle id, or nil unless `id(kind, difficulty)` gives back exactly it.
+    static func parse(_ id: String) -> (kind: PuzzleKind, difficulty: Difficulty)? {
+        let parts = id.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3 else { return nil }
+        let parsed: (PuzzleKind, Difficulty)?
+        switch parts[0] {
+        case "daily":
+            parsed = Day(parts[1]).filter(\.isOnTheCalendar).flatMap { day in Difficulty(rawValue: parts[2]).map { (.daily(day), $0) } }
+        case "practice":
+            parsed = Difficulty(rawValue: parts[1]).flatMap { level in Int(parts[2]).filter { $0 >= 1 }.map { (.practice($0), level) } }
+        default:
+            parsed = nil
+        }
+        guard let (kind, difficulty) = parsed, Self.id(kind, difficulty) == id else { return nil }
+        return (kind, difficulty)
+    }
+}
+
+private extension Day {
+    /// A date that exists: `Day("2026-13-02")` parses, but no calendar has that day.
+    var isOnTheCalendar: Bool {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = TimeZone(identifier: "UTC")!
+        return (1...12).contains(month) && Day(date(calendar: gregorian), calendar: gregorian) == self
+    }
+}
+
+private extension Optional {
+    func filter(_ keep: (Wrapped) -> Bool) -> Wrapped? {
+        flatMap { keep($0) ? $0 : nil }
+    }
+}
+
+extension Date {
+    /// Milliseconds since 1970, as the sync API counts time.
+    var syncMilliseconds: Int64 { Int64((timeIntervalSince1970 * 1000).rounded()) }
+
+    init(syncMilliseconds ms: Int64) { self.init(timeIntervalSince1970: Double(ms) / 1000) }
+}
+
+public extension SolveRecord {
+    /// The record as the sync API carries it.
+    var syncRecord: SyncRecord {
+        SyncRecord(id: id, seconds: seconds, mistakes: mistakes, hints: hints, usedNotes: usedNotes,
+                   solvedOn: solvedOn.key, finishedAt: finishedAt.syncMilliseconds,
+                   style: style.rawValue, appearance: appearance.rawValue)
+    }
+
+    /// A record from the server, or nil when its id or day does not parse. A look this version
+    /// does not know falls back to the default one.
+    init?(_ sync: SyncRecord) {
+        guard let (kind, difficulty) = PuzzleSeed.parse(sync.id), let day = Day(sync.solvedOn),
+              sync.seconds.isFinite, sync.seconds >= 0 else { return nil }
+        self.init(id: sync.id, kind: kind, difficulty: difficulty, seconds: sync.seconds,
+                  mistakes: max(0, sync.mistakes), hints: max(0, sync.hints), usedNotes: sync.usedNotes,
+                  solvedOn: day, finishedAt: Date(syncMilliseconds: sync.finishedAt),
+                  style: BoardStyle(rawValue: sync.style) ?? .clean,
+                  appearance: Appearance(rawValue: sync.appearance) ?? .system)
+    }
+}
+
+extension SavedGame {
+    /// The copy another device receives: no undo history, which stays where it was made.
+    var syncCopy: SavedGame {
+        var copy = self
+        copy.history = []
+        return copy
+    }
+
+    /// Safe to put in play: 81 cells everywhere the board reads.
+    var isWellFormed: Bool {
+        [givens.count, solution.count, values.count, notes.count].allSatisfy { $0 == 81 }
+            && (autoNotesHidden?.count ?? 81) == 81
+            && PuzzleSeed.parse(id).map { $0.kind == kind && $0.difficulty == difficulty } == true
+    }
+}
+
+/// How the server's changes fold into this device's games and solves. Pure, so every rule has a test.
+///
+/// - **Solves:** union by id; for one puzzle the earliest `finishedAt` wins, the first solve, as
+///   `SudokuStore.finish` keeps it on a replay. Compared in whole milliseconds, the API's unit.
+/// - **Games:** the copy with the newer server stamp wins, comparing the remote stamp with the
+///   stamp of the copy this device last synced (a never-synced copy counts as oldest). A remote
+///   copy no newer than that leaves the local one alone, to be pushed if it changed.
+/// - **Tombstones** remove the local game, unless it has unsynced changes made after the server
+///   stamped the tombstone (by this device's clock); then the local copy stays and is pushed.
+/// - **Finished elsewhere:** a game whose puzzle gains a solve in the merge is dropped, and a
+///   live server copy of a solved puzzle gets a tombstone. A game whose puzzle was already solved
+///   here is a replay: it stays on this device and is never synced.
+/// - **Open games** (a live play screen) are never yanked: they are not dropped, and a newer
+///   remote copy replaces one only when it has nothing unsynced; otherwise the local copy is
+///   kept and pushed, and the remote one loses.
+/// - **Full answers** (first sync, or a cursor the server could not vouch for) list everything
+///   the server has, so anything here it lacks is uploaded: games marked dirty, solves unsent.
+public enum ProgressMerge {
+    public struct Local: Sendable {
+        public var games: [String: SavedGame]
+        public var records: [SolveRecord]
+        public var ledger: SyncLedger
+        /// Games with a live play screen.
+        public var open: Set<String>
+
+        public init(games: [String: SavedGame], records: [SolveRecord], ledger: SyncLedger, open: Set<String> = []) {
+            self.games = games; self.records = records; self.ledger = ledger; self.open = open
+        }
+    }
+
+    public struct Outcome: Sendable {
+        public var games: [String: SavedGame]
+        public var records: [SolveRecord]
+        public var ledger: SyncLedger
+        /// Open games whose play screen should take the newer remote copy now in `games`.
+        public var adopted: [String] = []
+        public var gamesChanged = false
+        public var recordsChanged = false
+    }
+
+    public static func apply(_ page: SyncPage<SavedGame>, to local: Local) -> Outcome {
+        var out = Outcome(games: local.games, records: local.records, ledger: local.ledger)
+        let solvedBefore = Set(local.records.map(\.id))
+        mergeRecords(page, into: &out)
+        let solved = Set(out.records.map(\.id))
+        let newlySolved = solved.subtracting(solvedBefore)
+
+        var seen: Set<String> = []
+        for remote in page.games {
+            seen.insert(remote.id)
+            if solved.contains(remote.id) {
+                finishedElsewhere(remote, newly: newlySolved.contains(remote.id), open: local.open, into: &out)
+            } else if remote.deleted {
+                applyTombstone(remote, open: local.open, into: &out)
+            } else if let state = remote.state, state.id == remote.id, state.isWellFormed {
+                applyCopy(state.syncCopy, stamp: remote.updatedAt, open: local.open, into: &out)
+            }
+            // An unreadable state leaves the local copy as it is.
+        }
+
+        // Solved elsewhere, with no word on the game itself in this page.
+        for id in newlySolved where !seen.contains(id) && out.games[id] != nil && !local.open.contains(id) {
+            if out.ledger.synced[id] != nil { out.ledger.removed[id] = out.ledger.removed[id] ?? Date() }
+            drop(id, into: &out)
+        }
+
+        if page.full {
+            let held = Set(page.records.map(\.id))
+            out.ledger.unsent.formUnion(solved.subtracting(held))
+            out.ledger.dirty.formUnion(out.games.keys.filter { !seen.contains($0) })
+        }
+        // Replays stay here; tombstones for games that came back to life are moot.
+        out.ledger.dirty.subtract(solved)
+        out.ledger.dirty.formIntersection(out.games.keys)
+        out.ledger.cursor = page.cursor
+        return out
+    }
+
+    private static func mergeRecords(_ page: SyncPage<SavedGame>, into out: inout Outcome) {
+        var index = Dictionary(out.records.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for remote in page.records.compactMap(SolveRecord.init) {
+            guard let at = index[remote.id] else {
+                index[remote.id] = out.records.count
+                out.records.append(remote)
+                out.ledger.unsent.remove(remote.id)
+                out.recordsChanged = true
+                continue
+            }
+            let mine = out.records[at].finishedAt.syncMilliseconds, theirs = remote.finishedAt.syncMilliseconds
+            if theirs < mine {
+                out.records[at] = remote
+                out.ledger.unsent.remove(remote.id)
+                out.recordsChanged = true
+            } else if theirs > mine {
+                // Ours came first: the server keeps the earliest, so send it.
+                out.ledger.unsent.insert(remote.id)
+            }
+        }
+        if out.recordsChanged { out.records.sort { $0.finishedAt < $1.finishedAt } }
+    }
+
+    private static func finishedElsewhere(_ remote: SyncGame<SavedGame>, newly: Bool, open: Set<String>, into out: inout Outcome) {
+        let id = remote.id
+        if remote.deleted {
+            out.ledger.removed[id] = nil
+        } else {
+            // A live copy of a solved puzzle on the server is stale: tombstone it.
+            out.ledger.removed[id] = out.ledger.removed[id] ?? Date()
+        }
+        if newly, out.games[id] != nil, !open.contains(id) { drop(id, into: &out) }
+    }
+
+    private static func applyTombstone(_ remote: SyncGame<SavedGame>, open: Set<String>, into out: inout Outcome) {
+        let id = remote.id
+        out.ledger.removed[id] = nil
+        guard let local = out.games[id] else {
+            out.ledger.synced[id] = nil
+            return
+        }
+        let changedSince = out.ledger.dirty.contains(id) && local.updatedAt > Date(syncMilliseconds: remote.updatedAt)
+        if open.contains(id) || changedSince {
+            // Kept, and pushed when it next changes (or now, if it already has).
+            out.ledger.synced[id] = nil
+            return
+        }
+        drop(id, into: &out)
+    }
+
+    private static func applyCopy(_ remote: SavedGame, stamp: Int64, open: Set<String>, into out: inout Outcome) {
+        let id = remote.id
+        let known = out.ledger.synced[id] ?? Int64.min
+        if out.ledger.removed[id] != nil {
+            // Finished or abandoned here, not yet told: the deletion stands unless the remote copy
+            // changed after the one this device last synced.
+            guard stamp > known else { return }
+            out.ledger.removed[id] = nil
+        } else if out.games[id] != nil {
+            guard stamp > known else { return }
+            if open.contains(id) {
+                if out.ledger.dirty.contains(id) { return }
+                out.adopted.append(id)
+            }
+        }
+        out.games[id] = remote
+        out.ledger.synced[id] = stamp
+        out.ledger.dirty.remove(id)
+        out.gamesChanged = true
+    }
+
+    private static func drop(_ id: String, into out: inout Outcome) {
+        out.games[id] = nil
+        out.ledger.dirty.remove(id)
+        out.ledger.synced[id] = nil
+        out.gamesChanged = true
+    }
+}
+
+public extension Trophies {
+    /// Every trophy the solves earn, replayed in the order they were finished, each dated by the
+    /// solve that first earned it: what `SudokuStore.finish` would have awarded one by one.
+    static func replay(_ records: [SolveRecord]) -> [String: Date] {
+        var owned: [String: Date] = [:]
+        var streakDays: Set<Day> = []
+        var levelsByDay: [Day: Set<Difficulty>] = [:]
+        var best: [Difficulty: TimeInterval] = [:]
+        for (offset, record) in records.sorted(by: { $0.finishedAt < $1.finishedAt }).enumerated() {
+            if record.countsForStreak, let day = record.kind.day { streakDays.insert(day) }
+            var dailies = 0
+            if let day = record.kind.day {
+                levelsByDay[day, default: []].insert(record.difficulty)
+                dailies = levelsByDay[day]?.count ?? 0
+            }
+            let previous = best[record.difficulty]
+            let isNewBest = record.countsForBest && previous.map { record.seconds < $0 } == true
+            if record.countsForBest { best[record.difficulty] = min(previous ?? .infinity, record.seconds) }
+            let context = Context(record: record, solveCount: offset + 1,
+                                  streak: Streak.current(streakDays, today: record.solvedOn),
+                                  dailiesSolvedThatDay: dailies, isNewBest: isNewBest)
+            for trophy in earned(context, owned: Set(owned.keys)) { owned[trophy.id] = record.finishedAt }
+        }
+        return owned
+    }
+}

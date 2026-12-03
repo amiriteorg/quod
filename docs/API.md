@@ -75,7 +75,37 @@ Accounts are a username and a password. Nothing else is collected: no email, no 
 | PUT | `/me/avatar` | the image bytes | `200 {profile}` with a new `avatar.imageVersion`. JPEG, PNG or WebP, judged by its bytes (not `Content-Type`), well formed, at most 1024 pixels a side; otherwise `400 invalid_image`. Over 256 KB: `413 payload_too_large`. |
 | DELETE | `/me/avatar` | none | `200 {profile}`; the image is deleted at once. |
 | PUT | `/me/stats` | the `stats` object | `204`. All six fields are required non-negative integers (`best` values may be `null`), else `bad_request`; so is a `streak` longer than `longestStreak`. Impossible values are bounded (see Stats). |
-| DELETE | `/me` | `{password}` | `204`. Deletes the account, avatar, sessions, scores, friendships, requests, blocks and reports filed by the user. `invalid_credentials`, `rate_limited`, `bad_request`. |
+| DELETE | `/me` | `{password}` | `204`. Deletes the account, avatar, sessions, scores, synced games and solve records, friendships, requests, blocks and reports filed by the user. `invalid_credentials`, `rate_limited`, `bad_request`. |
+
+## Sync
+
+A signed-in player's puzzles in progress and finished solves, so every device they sign in on has the same ones. Guests sync nothing. Deleting the account deletes all of it.
+
+- **Puzzle id:** `daily:YYYY-MM-DD:<difficulty>` or `practice:<difficulty>:<n>` (`n` from 1, no leading zero), as the app's `PuzzleSeed.id` writes it. Anything else is `400 bad_request`.
+- **Change stamp:** every write gets an `updatedAt`, the server's time in milliseconds, raised to one past the player's latest stamp when the clock has not moved on. Stamps only grow, per player, so for one game the last write by server time wins.
+- **Cursor:** the latest stamp the server holds for the player (0 when nothing is stored). A sync answers everything stamped after `since` and a new cursor to send next time.
+
+| Method | Path | Body | Success |
+| --- | --- | --- | --- |
+| GET | `/me/sync?since=<cursor>` | none | `200 {cursor, full, games: [{id, state, deleted, updatedAt}], records: [record]}`, oldest change first. `full` is `true` when the answer is everything the server holds: `since` was absent, or is older than a pruned tombstone, or is ahead of the server (another account's cursor, or a database restored from backup). After a full answer, the app uploads whatever it has that the server lacks. A `since` that is not 1–16 digits is `bad_request`. |
+| PUT | `/me/games/:id` | `{state}` | `200 {id, updatedAt}`. Stores `state`, the app's saved game without its undo history, as opaque JSON. The server checks only its basic shape: `state.id` equals `:id`; `givens` and `values` are 81 integers 0–9 and `notes` 81 integers 0–511 (candidate bits); `solution` (81 integers 1–9) and `autoNotesHidden` (like `notes`, or `null`) when present; `elapsed` a non-negative number and `mistakes`, `hintsUsed` non-negative integers when present. Otherwise `bad_request`. The body, and so the state, is at most 16 KB (`payload_too_large`). A write after a tombstone brings the game back. |
+| DELETE | `/me/games/:id` | none | `200 {id, updatedAt}`. Replaces the game with a tombstone (`state: null`, `deleted: true`), whether or not the server had it, so a game finished or abandoned on one device disappears from the others. Tombstones are pruned 30 days after they were written; a cursor from before a pruned tombstone gets a `full` answer. |
+| POST | `/me/records` | `{records: [record]}` | `204`. 1–50 records, else `bad_request`, as is a batch with any malformed record (none of it is stored). Union by `id`: a new id is added; for a known id the earliest `finishedAt` is kept, the first solve, as the app keeps it on a replay. Only a record that changes is sent again by `GET /me/sync`. |
+
+```jsonc
+// Record: one finished puzzle. Unknown extra keys are kept and returned as sent.
+{
+  "id": "daily:2026-12-02:medium", // a puzzle id
+  "seconds": 402,                 // number, 0 to 10,000,000
+  "mistakes": 1, "hints": 0,      // integers, 0 to 1,000,000
+  "usedNotes": true,
+  "solvedOn": "2026-12-02",       // the player's local day
+  "finishedAt": 1764676800000,    // integer milliseconds since 1970
+  "style": "clean", "appearance": "dark" // cosmetic ids
+}
+```
+
+A record is at most 1 KB of JSON. Every `PUT`, `DELETE` and `POST` here counts against the 60 writes per minute.
 
 ## Players
 

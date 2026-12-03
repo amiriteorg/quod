@@ -2,7 +2,8 @@ import Foundation
 
 /// A small JSON file per value, under Application Support/Quod/<namespace>/.
 ///
-/// Everything stays on the device. There is no account and no server.
+/// Files on the device only. Syncing a signed-in player's games is the Sudoku store's business
+/// (`SudokuStore+Sync.swift`); nothing here talks to a server.
 public struct JSONStore<Value: Codable>: Sendable {
     public let url: URL
 

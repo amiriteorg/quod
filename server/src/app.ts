@@ -13,6 +13,7 @@ import { leaderboardRoutes } from './routes/leaderboards.ts'
 import { meRoutes } from './routes/me.ts'
 import { safetyRoutes } from './routes/safety.ts'
 import { scoreRoutes } from './routes/scores.ts'
+import { syncRoutes } from './routes/sync.ts'
 import { userRoutes } from './routes/users.ts'
 import { reconcileAllUserStats } from './stats.ts'
 
@@ -41,6 +42,7 @@ function allRoutes(deps: Deps): Route[] {
     ...healthRoutes(deps),
     ...authRoutes(deps),
     ...meRoutes(deps),
+    ...syncRoutes(deps),
     ...userRoutes(deps),
     ...scoreRoutes(deps),
     ...leaderboardRoutes(deps),

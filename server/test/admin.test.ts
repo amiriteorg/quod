@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../src/app.ts'
-import { migrate, openDatabase } from '../src/db.ts'
+import { migrate, openDatabase, SCHEMA_VERSION } from '../src/db.ts'
 import { escapeText, runAdmin } from '../src/tools/admin.ts'
 import { expectError, MINUTE, PASSWORD, score, setup, type Harness } from './helpers.ts'
 import { jpegWithComment, REAL_JPEG } from './images.ts'
@@ -444,10 +444,10 @@ describe('admin command line', () => {
 
     const old = tempPath()
     const db = new Database(old, { create: true, strict: true })
-    migrate(db, 5)
+    migrate(db, SCHEMA_VERSION - 1)
     db.close()
     const run = cli(old, 'reports')
     expect(run.status).toBe(2)
-    expect(run.err).toContain('is at schema version 5; this tool expects 6')
+    expect(run.err).toContain(`is at schema version ${SCHEMA_VERSION - 1}; this tool expects ${SCHEMA_VERSION}`)
   })
 })
