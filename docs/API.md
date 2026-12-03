@@ -84,6 +84,7 @@ A signed-in player's puzzles in progress and finished solves, so every device th
 - **Puzzle id:** `daily:YYYY-MM-DD:<difficulty>` or `practice:<difficulty>:<n>` (`n` from 1, no leading zero), as the app's `PuzzleSeed.id` writes it. Anything else is `400 bad_request`.
 - **Change stamp:** every write gets an `updatedAt`, the server's time in milliseconds, raised to one past the player's latest stamp when the clock has not moved on. Stamps only grow, per player, so for one game the last write by server time wins.
 - **Cursor:** the latest stamp the server holds for the player (0 when nothing is stored). A sync answers everything stamped after `since` and a new cursor to send next time.
+- **Limits per account:** 200 games in progress, 500 tombstones and 20,000 solve records. A new game or new solves past the limit are `bad_request` (a known game still updates, and a known solve can still move earlier); past 500 tombstones the oldest go early, as if pruned.
 
 | Method | Path | Body | Success |
 | --- | --- | --- | --- |

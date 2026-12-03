@@ -18,6 +18,11 @@ export const TOMBSTONE_TTL_MS = 30 * DAY_MS
 export const MAX_STATE_BYTES = 16 * 1024
 export const MAX_RECORD_BYTES = 1024
 export const MAX_RECORDS_PER_BATCH = 50
+/** What one account may keep, so the write limit alone cannot fill the disk. The app holds a
+ *  handful of games in progress; 20,000 solves is years of daily play. */
+export const MAX_GAMES_PER_USER = 200
+export const MAX_TOMBSTONES_PER_USER = 500
+export const MAX_RECORDS_PER_USER = 20_000
 
 const PUZZLE_ID = /^(?:daily:(\d{4}-\d{2}-\d{2}):(?:easy|medium|hard)|practice:(?:easy|medium|hard):[1-9]\d{0,8})$/
 /** Candidate bit masks: digits 1-9 as bits 0-8. */
@@ -106,9 +111,17 @@ function nextStamp(db: Database, userId: number, now: number): number {
   return Math.max(now, headOf(db, userId).head + 1)
 }
 
-/** Store a game in progress; a later write of the same game wins. Returns its stamp. */
-export function putGame(db: Database, userId: number, id: string, state: string, now: number): number {
+/**
+ * Store a game in progress; a later write of the same game wins. Returns its stamp, or null when
+ * the game is new and the player already has `MAX_GAMES_PER_USER` in progress.
+ */
+export function putGame(db: Database, userId: number, id: string, state: string, now: number): number | null {
   return db.transaction(() => {
+    const known = db.query('SELECT 1 FROM game_states WHERE user_id = ? AND puzzle_id = ? AND deleted = 0').get(userId, id)
+    if (!known) {
+      const live = db.query<{ n: number }, [number]>('SELECT COUNT(*) AS n FROM game_states WHERE user_id = ? AND deleted = 0').get(userId)
+      if ((live?.n ?? 0) >= MAX_GAMES_PER_USER) return null
+    }
     const stamp = nextStamp(db, userId, now)
     db.query(
       `INSERT INTO game_states (user_id, puzzle_id, state, updated_at, deleted) VALUES (?, ?, ?, ?, 0)
@@ -126,16 +139,40 @@ export function deleteGame(db: Database, userId: number, id: string, now: number
       `INSERT INTO game_states (user_id, puzzle_id, state, updated_at, deleted) VALUES (?, ?, NULL, ?, 1)
        ON CONFLICT (user_id, puzzle_id) DO UPDATE SET state = NULL, updated_at = excluded.updated_at, deleted = 1`,
     ).run(userId, id, stamp)
+    trimTombstones(db, userId)
     return stamp
   })()
+}
+
+/** Past `MAX_TOMBSTONES_PER_USER`, the oldest tombstones go early, raising the horizon as pruning does. */
+function trimTombstones(db: Database, userId: number): void {
+  const over = db
+    .query<{ updated_at: number }, [number, number]>(
+      `SELECT updated_at FROM game_states WHERE user_id = ? AND deleted = 1
+       ORDER BY updated_at DESC LIMIT 1 OFFSET ?`,
+    )
+    .get(userId, MAX_TOMBSTONES_PER_USER)
+  if (!over) return
+  db.query(
+    `INSERT INTO sync_horizons (user_id, pruned_through) VALUES (?, ?)
+     ON CONFLICT (user_id) DO UPDATE SET pruned_through = MAX(pruned_through, excluded.pruned_through)`,
+  ).run(userId, over.updated_at)
+  db.query('DELETE FROM game_states WHERE user_id = ? AND deleted = 1 AND updated_at <= ?').run(userId, over.updated_at)
 }
 
 /**
  * Union the records into the user's: a new id is added; for a known id the earliest `finishedAt`
  * (the first solve) is kept, as the app does with a replay. Only rows that change are re-stamped.
+ * Returns false, storing nothing, when the new ids would take the player past `MAX_RECORDS_PER_USER`.
  */
-export function addRecords(db: Database, userId: number, records: readonly ParsedRecord[], now: number): void {
-  db.transaction(() => {
+export function addRecords(db: Database, userId: number, records: readonly ParsedRecord[], now: number): boolean {
+  return db.transaction(() => {
+    const has = db.query('SELECT 1 FROM solve_records WHERE user_id = ? AND record_id = ?')
+    const fresh = new Set(records.map((record) => record.id).filter((id) => !has.get(userId, id)))
+    if (fresh.size > 0) {
+      const held = db.query<{ n: number }, [number]>('SELECT COUNT(*) AS n FROM solve_records WHERE user_id = ?').get(userId)
+      if ((held?.n ?? 0) + fresh.size > MAX_RECORDS_PER_USER) return false
+    }
     const stamp = nextStamp(db, userId, now)
     const upsert = db.query(
       `INSERT INTO solve_records (user_id, record_id, record, finished_at, updated_at) VALUES (?, ?, ?, ?, ?)
@@ -144,6 +181,7 @@ export function addRecords(db: Database, userId: number, records: readonly Parse
        WHERE excluded.finished_at < solve_records.finished_at`,
     )
     for (const record of records) upsert.run(userId, record.id, record.text, record.finishedAt, stamp)
+    return true
   })()
 }
 

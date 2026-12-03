@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../src/app.ts'
 import { openDatabase } from '../src/db.ts'
+import { MAX_GAMES_PER_USER, MAX_RECORDS_PER_USER, MAX_TOMBSTONES_PER_USER } from '../src/sync.ts'
 import { DAY, expectError, MINUTE, PASSWORD, puzzle, setup, solution, START } from './helpers.ts'
 
 const DAILY = 'daily:2026-12-02:medium'
@@ -52,6 +53,10 @@ async function signedIn(name = 'ada') {
   const h = setup()
   const { token } = await h.register(name)
   return { h, token }
+}
+
+function userId(h: ReturnType<typeof setup>, name = 'ada'): number {
+  return (h.db.query('SELECT id FROM users WHERE username = ?').get(name) as { id: number }).id
 }
 
 describe('sync routes need a session', () => {
@@ -384,5 +389,59 @@ describe('deleting the account', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('what one account can store', () => {
+  test(`at most ${MAX_GAMES_PER_USER} puzzles in progress; a known one still updates`, async () => {
+    const { h, token } = await signedIn()
+    const id = userId(h)
+    const insert = h.db.query('INSERT INTO game_states (user_id, puzzle_id, state, updated_at, deleted) VALUES (?, ?, ?, ?, 0)')
+    h.db.transaction(() => {
+      for (let n = 1; n <= MAX_GAMES_PER_USER; n++) insert.run(id, `practice:easy:${n}`, '{}', n)
+    })()
+    expectError(await h.call('PUT', `/v1/me/games/${PRACTICE}`, { token, body: { state: game(PRACTICE) } }), 400, 'bad_request')
+    const known = 'practice:easy:7'
+    expect((await h.call('PUT', `/v1/me/games/${known}`, { token, body: { state: game(known) } })).status).toBe(200)
+    // Finishing one makes room.
+    expect((await h.call('DELETE', `/v1/me/games/${known}`, { token })).status).toBe(200)
+    expect((await h.call('PUT', `/v1/me/games/${PRACTICE}`, { token, body: { state: game(PRACTICE) } })).status).toBe(200)
+    expect(h.db.query('SELECT COUNT(*) AS n FROM game_states WHERE deleted = 0').get()).toEqual({ n: MAX_GAMES_PER_USER })
+  })
+
+  test(`at most ${MAX_TOMBSTONES_PER_USER} tombstones; the oldest go, and a cursor from before them gets everything`, async () => {
+    const { h, token } = await signedIn()
+    const id = userId(h)
+    const insert = h.db.query('INSERT INTO game_states (user_id, puzzle_id, state, updated_at, deleted) VALUES (?, ?, NULL, ?, 1)')
+    h.db.transaction(() => {
+      for (let n = 1; n <= MAX_TOMBSTONES_PER_USER; n++) insert.run(id, `practice:easy:${n}`, START - 10 * MAX_TOMBSTONES_PER_USER + n)
+    })()
+    const seenOldest = START - 10 * MAX_TOMBSTONES_PER_USER + 1
+    const seenAll = (await h.call('GET', '/v1/me/sync', { token })).body.cursor
+    expect((await h.call('DELETE', `/v1/me/games/${PRACTICE}`, { token })).status).toBe(200)
+    expect(h.db.query('SELECT COUNT(*) AS n FROM game_states WHERE user_id = ? AND deleted = 1').get(id)).toEqual({ n: MAX_TOMBSTONES_PER_USER })
+    expect(h.db.query('SELECT COUNT(*) AS n FROM game_states WHERE puzzle_id = ?').get('practice:easy:1')).toEqual({ n: 0 })
+    expect((await h.call('GET', `/v1/me/sync?since=${seenOldest - 1}`, { token })).body.full).toBe(true)
+    const current = await h.call('GET', `/v1/me/sync?since=${seenAll}`, { token })
+    expect(current.body.full).toBe(false)
+    expect(current.body.games.map((g: { id: string }) => g.id)).toEqual([PRACTICE])
+  })
+
+  test(`at most ${MAX_RECORDS_PER_USER} solve records; a known one can still move earlier`, async () => {
+    const { h, token } = await signedIn()
+    const id = userId(h)
+    const insert = h.db.query('INSERT INTO solve_records (user_id, record_id, record, finished_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+    h.db.transaction(() => {
+      for (let n = 1; n < MAX_RECORDS_PER_USER; n++) insert.run(id, `practice:easy:${n}`, '{}', START, START)
+    })()
+    // One place left: a batch with two new solves is refused whole, one new solve fits.
+    const two = [record('practice:hard:1', START), record('practice:hard:2', START)]
+    expectError(await h.call('POST', '/v1/me/records', { token, body: { records: two } }), 400, 'bad_request')
+    expect((await h.call('POST', '/v1/me/records', { token, body: { records: [two[0]] } })).status).toBe(204)
+    expectError(await h.call('POST', '/v1/me/records', { token, body: { records: [two[1]] } }), 400, 'bad_request')
+    const earlier = record('practice:easy:3', START - DAY)
+    expect((await h.call('POST', '/v1/me/records', { token, body: { records: [earlier] } })).status).toBe(204)
+    expect(h.db.query('SELECT COUNT(*) AS n FROM solve_records').get()).toEqual({ n: MAX_RECORDS_PER_USER })
+    expect(h.db.query('SELECT finished_at FROM solve_records WHERE record_id = ?').get('practice:easy:3')).toEqual({ finished_at: START - DAY })
   })
 })

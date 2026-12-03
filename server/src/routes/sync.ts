@@ -9,7 +9,9 @@ import {
   deleteGame,
   gameStateText,
   isPuzzleId,
+  MAX_GAMES_PER_USER,
   MAX_RECORDS_PER_BATCH,
+  MAX_RECORDS_PER_USER,
   parseRecord,
   pruneTombstones,
   putGame,
@@ -42,7 +44,11 @@ async function putGameRoute(deps: Deps, ctx: UserCtx): Promise<Response> {
   }
   // 401, not a foreign-key error, if the account was deleted while the body was read.
   const user = viewerRow(deps, ctx).id
-  return json(200, { id, updatedAt: putGame(deps.db, user, id, state, deps.now()) })
+  const updatedAt = putGame(deps.db, user, id, state, deps.now())
+  if (updatedAt === null) {
+    throw new HttpError('bad_request', `Sync keeps ${MAX_GAMES_PER_USER} puzzles in progress at most. Finish or clear one first.`)
+  }
+  return json(200, { id, updatedAt })
 }
 
 function deleteGameRoute(deps: Deps, ctx: UserCtx): Response {
@@ -63,7 +69,9 @@ async function postRecords(deps: Deps, ctx: UserCtx): Promise<Response> {
     records.push(record)
   }
   const user = viewerRow(deps, ctx).id
-  addRecords(deps.db, user, records, deps.now())
+  if (!addRecords(deps.db, user, records, deps.now())) {
+    throw new HttpError('bad_request', `Sync keeps ${MAX_RECORDS_PER_USER} solves at most.`)
+  }
   return empty(204)
 }
 
