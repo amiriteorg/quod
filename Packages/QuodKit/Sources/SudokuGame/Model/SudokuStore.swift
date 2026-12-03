@@ -381,10 +381,9 @@ public final class SudokuStore {
             .map(\.seconds).min()
     }
 
+    /// Mean unassisted time for a level. Like bests, it leaves out solves with hints.
     public func average(_ difficulty: Difficulty) -> TimeInterval? {
-        let times = records.filter { $0.difficulty == difficulty }.map(\.seconds)
-        guard !times.isEmpty else { return nil }
-        return times.reduce(0, +) / Double(times.count)
+        SolveHistory.average(records, level: difficulty)
     }
 
     public func solvedCount(_ difficulty: Difficulty? = nil) -> Int {
@@ -401,4 +400,19 @@ public final class SudokuStore {
     }
 
     public var cleanSolves: Int { records.filter { $0.mistakes == 0 && $0.hints == 0 }.count }
+
+    // MARK: Reset
+
+    /// Forget, on this device, every game in progress, every solve and every trophy, and start practice
+    /// numbering over. Settings, the profile look, stickers, titles and any account are not touched.
+    public func resetProgress() {
+        games = [:]
+        records = []
+        trophies = [:]
+        nextPractice = [:]
+        gamesFile.save(games)
+        recordsFile.save(records)
+        saveMeta()
+        publishWidgetSnapshot()
+    }
 }

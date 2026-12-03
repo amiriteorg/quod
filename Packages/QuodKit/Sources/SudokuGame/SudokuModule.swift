@@ -96,6 +96,7 @@ public struct SudokuRootView: View {
             await syncAccountState()
         }
         .settingsCommand($showSettings)
+        .housekeeping(store: store)
     }
 
     private func syncAccountState() async {

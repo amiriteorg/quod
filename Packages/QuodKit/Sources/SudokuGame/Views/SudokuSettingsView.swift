@@ -41,6 +41,7 @@ struct SudokuSettingsView: View {
                 Section("Play") {
                     SettingToggle("Show timer", isOn: $prefs.showTimer)
                     SettingToggle("Mark mistakes", detail: "Show a wrong digit the moment it’s written", isOn: $prefs.checkMistakes)
+                    SettingToggle("Highlight conflicts", detail: "Underline a digit that repeats in its row, column or box. It never checks the answer", isOn: $prefs.highlightConflicts)
                     SettingToggle("Highlight row, column and box", isOn: $prefs.highlightHouse)
                     SettingToggle("Highlight matching numbers", detail: "Including pencil marks", isOn: $prefs.highlightSame)
                     SettingToggle("Tidy notes", detail: "Writing a digit removes it from notes it can see", isOn: $prefs.autoCleanNotes)
@@ -66,6 +67,10 @@ struct SudokuSettingsView: View {
                 .listRowBackground(theme.palette.surface)
                 #endif
 
+                ReminderSettingsSection()
+
+                DataSettingsSection()
+
                 Section {
                     HStack(spacing: 14) {
                         VoxelQ(size: 36, onDark: theme.isDark)
@@ -84,6 +89,8 @@ struct SudokuSettingsView: View {
                     .font(theme.uiFont(13, weight: .regular))
                     .foregroundStyle(theme.palette.inkSoft)
                     .padding(.vertical, 4)
+                    RateQuodRow()
+                    ShareQuodRow()
                     HStack {
                         Text("Version")
                         Spacer()

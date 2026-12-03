@@ -187,6 +187,7 @@ struct BoardView: View {
         let focus = prefs.highlightSame ? session.focusDigit : nil
         let hint = session.hint
         let preview = hint?.previewDigit
+        let conflicts = prefs.highlightConflicts ? game.conflictingCells : []
         return CellGrid { index in
             CellContent(
                 index: index,
@@ -195,6 +196,7 @@ struct BoardView: View {
                 isGiven: game.isGiven(index),
                 isSelected: index == selected,
                 isWrong: (prefs.checkMistakes && game.isWrong(index)) || (hint?.mistakeCells.contains(index) ?? false),
+                isConflict: conflicts.contains(index),
                 focusDigit: focus,
                 hintPreviewDigit: preview?.cell == index ? preview?.digit : nil,
                 hintPatternMask: hint?.patternMask(at: index) ?? 0,
@@ -291,6 +293,8 @@ private struct CellContent: View {
     let isGiven: Bool
     let isSelected: Bool
     let isWrong: Bool
+    /// The digit repeats in its row, column or box: shown in the error ink with an underline, never by color alone.
+    var isConflict = false
     let focusDigit: Int?
     let hintPreviewDigit: Int?
     let hintPatternMask: UInt16
@@ -309,6 +313,7 @@ private struct CellContent: View {
                 DigitGlyph(digit: digit, size: size, isGiven: isGiven, color: ink)
                     .animation(.easeOut(duration: 0.12), value: isSelected)
                     .animation(.easeOut(duration: 0.12), value: isWrong)
+                if isConflict { conflictMark }
             } else if let preview = hintPreviewDigit {
                 DigitGlyph(
                     digit: preview,
@@ -382,13 +387,28 @@ private struct CellContent: View {
     private var ink: Color {
         let p = theme.palette
         if isSelected { return p.accentInk }
-        if isWrong { return p.error }
+        if isWrong || isConflict { return p.error }
         return isGiven ? p.givenInk : p.userInk
+    }
+
+    /// A short rule under a clashing digit, so the conflict reads without color.
+    @ViewBuilder
+    private var conflictMark: some View {
+        if isConflict {
+            RoundedRectangle(cornerRadius: theme.isPixel ? 0 : 1, style: .continuous)
+                .fill(isSelected ? theme.palette.accentInk : theme.palette.error)
+                .frame(width: size * 0.36, height: max(1.5, size * 0.05))
+                .padding(.bottom, size * 0.1)
+                .frame(width: size, height: size, alignment: .bottom)
+                .transition(.opacity)
+        }
     }
 
     private var label: String {
         let place = "Row \(Board.row(index) + 1), column \(Board.col(index) + 1)"
-        if digit != 0 { return "\(place), \(digit)\(isGiven ? ", given" : "")\(isWrong ? ", wrong" : "")" }
+        if digit != 0 {
+            return "\(place), \(digit)\(isGiven ? ", given" : "")\(isWrong ? ", wrong" : "")\(isConflict ? ", repeats in its row, column or box" : "")"
+        }
         if notes != 0 { return "\(place), notes \(Board.digits(in: notes).map(String.init).joined(separator: " "))" }
         return "\(place), empty"
     }

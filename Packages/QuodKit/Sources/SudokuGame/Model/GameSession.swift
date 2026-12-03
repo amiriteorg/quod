@@ -333,7 +333,7 @@ public final class GameSession {
         toggleNote(digit, at: cell)
     }
 
-    private func toggleNote(_ digit: Int, at cell: Int) {
+    func toggleNote(_ digit: Int, at cell: Int) {
         guard game.digit(at: cell) == 0 else { feedback(.deny); return }
         remember([cell])
         let bit = Board.bit(digit)
