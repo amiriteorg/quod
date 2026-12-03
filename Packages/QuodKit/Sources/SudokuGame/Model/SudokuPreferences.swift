@@ -27,6 +27,13 @@ public final class SudokuPreferences {
     public var showTimer: Bool { didSet { defaults.set(showTimer, forKey: "sudoku.showTimer") } }
     /// Mark a wrong digit the moment it is written.
     public var checkMistakes: Bool { didSet { defaults.set(checkMistakes, forKey: "sudoku.checkMistakes") } }
+    /// Mark a digit that repeats in its row, column or box, by the rules alone (never the solution).
+    /// Until the player chooses, it is on exactly when "Mark mistakes" is off.
+    public var highlightConflicts: Bool {
+        get { conflictsChoice ?? !checkMistakes }
+        set { conflictsChoice = newValue }
+    }
+    private var conflictsChoice: Bool? { didSet { defaults.set(conflictsChoice, forKey: "sudoku.highlightConflicts") } }
     /// Wash the row, column and box of the selected cell.
     public var highlightHouse: Bool { didSet { defaults.set(highlightHouse, forKey: "sudoku.highlightHouse") } }
     /// Wash every cell and pencil mark holding the selected digit.
@@ -43,6 +50,7 @@ public final class SudokuPreferences {
         func flag(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) as? Bool ?? fallback }
         showTimer = flag("sudoku.showTimer", true)
         checkMistakes = flag("sudoku.checkMistakes", true)
+        conflictsChoice = defaults.object(forKey: "sudoku.highlightConflicts") as? Bool
         highlightHouse = flag("sudoku.highlightHouse", true)
         highlightSame = flag("sudoku.highlightSame", true)
         autoCleanNotes = flag("sudoku.autoCleanNotes", true)
