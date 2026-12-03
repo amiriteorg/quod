@@ -100,6 +100,8 @@ struct PlayView: View {
         .onAppear {
             Haptics.shared.prepare()
             focused = true
+            // While this screen lives, a sync never yanks its board (see ProgressMerge).
+            store.attach(session)
             // onDisappear stops the clock when another screen covers this one; start it again on return.
             session.setActive(scenePhase == .active)
         }

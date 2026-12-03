@@ -66,10 +66,25 @@ public struct SudokuRootView: View {
             store.publishWidgetSnapshot()
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            store.refreshDay()
-            store.publishWidgetSnapshot()
-            Task { await syncAccountState() }
+            switch phase {
+            case .active:
+                store.refreshDay()
+                store.publishWidgetSnapshot()
+                Task { await syncAccountState() }
+            case .background:
+                pushInBackground()
+            default:
+                break
+            }
+        }
+        // Signing in pulls the account's games and solves (and sends this device's); signing out
+        // keeps everything here and stops syncing.
+        .onChange(of: account.username) { _, name in
+            if name == nil {
+                store.stopSyncing()
+            } else {
+                Task { await syncAccountState() }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             store.refreshDay()
@@ -102,10 +117,35 @@ public struct SudokuRootView: View {
     private func syncAccountState() async {
         await account.refresh()
         guard account.isSignedIn else { return }
+        await store.syncProgress()
         await store.syncOnline(using: account)
         if let remote = account.profile {
             store.profile.update { $0.avatarImageVersion = remote.avatar.imageVersion }
         }
+    }
+
+    /// Leaving the app: send what changed now, in the time iOS gives an app going to the background.
+    /// Runs after the play screen's own handler has paused and saved the game.
+    private func pushInBackground() {
+        guard account.isSignedIn else { return }
+        let grant = BackgroundGrant()
+        grant.id = UIApplication.shared.beginBackgroundTask(withName: "quod.sync") { grant.end() }
+        Task { @MainActor in
+            await store.pushProgress()
+            grant.end()
+        }
+    }
+}
+
+/// A background task's identifier, ended exactly once: by the work finishing or by time running out.
+@MainActor
+private final class BackgroundGrant {
+    var id: UIBackgroundTaskIdentifier = .invalid
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 #endif
