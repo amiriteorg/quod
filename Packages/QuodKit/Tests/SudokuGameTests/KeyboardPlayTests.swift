@@ -34,6 +34,14 @@ private func map(_ key: KeyEquivalent, _ characters: String? = nil, _ modifiers:
         #expect(map("7", "7", [.shift, .numericPad]) == .note(7))
     }
 
+    @Test func aLayoutThatShiftsForDigitsStillWritesThem() {
+        // AZERTY: the top-row key is "&" and Shift types "1". That is a digit, not a note.
+        #expect(map("&", "1", .shift) == .enter(1))
+        #expect(map("é", "2", .shift) == .enter(2))
+        // Unshifted, the same key types its symbol, which is not a digit.
+        #expect(map("&", "&") == nil)
+    }
+
     @Test func arrowsMove() {
         #expect(map(.upArrow, nil, .numericPad) == .move(rows: -1, cols: 0))
         #expect(map(.downArrow) == .move(rows: 1, cols: 0))

@@ -45,8 +45,13 @@ public enum PlayKeys {
             guard letter == "z" else { return nil }
             return modifiers.contains(.shift) ? .redo : .undo
         }
-        if let digit = digit(key: key, characters: characters) {
-            return modifiers.contains(.shift) || modifiers.contains(.option) ? .note(digit) : .enter(digit)
+        let keyDigit = digit(String(key.character)), typedDigit = digit(characters)
+        if let digit = keyDigit ?? typedDigit {
+            // The key carries the digit before Shift or Option, so a held modifier means a note. On
+            // a layout whose top row needs Shift for digits (AZERTY), the key is "&" and only the
+            // typed characters hold the digit: that Shift is how a digit is typed, not a note.
+            let modified = modifiers.contains(.shift) || modifiers.contains(.option)
+            return modified && keyDigit != nil ? .note(digit) : .enter(digit)
         }
         switch key {
         case .upArrow: return .move(rows: -1, cols: 0)
@@ -69,13 +74,10 @@ public enum PlayKeys {
         }
     }
 
-    /// 1–9 from the main row or the keypad. The key is read before the characters, so a digit with
-    /// Shift or Option held still reads as its digit.
-    static func digit(key: KeyEquivalent, characters: String) -> Int? {
-        for text in [String(key.character), characters] {
-            if let digit = Int(text), (1...9).contains(digit) { return digit }
-        }
-        return nil
+    /// 1–9, or nil.
+    private static func digit(_ text: String) -> Int? {
+        guard let digit = Int(text), (1...9).contains(digit) else { return nil }
+        return digit
     }
 
     private static let keypadEnter = KeyEquivalent("\u{3}")
