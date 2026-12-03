@@ -71,7 +71,9 @@ async function login(deps: Deps, ctx: Ctx): Promise<Response> {
   ensureUnder(ceiling, lockKey)
   const account = username
     ? deps.db
-        .query<{ id: number; password_hash: string }, [string]>('SELECT id, password_hash FROM users WHERE username = ?')
+        .query<{ id: number; password_hash: string; suspended_at: number | null }, [string]>(
+          'SELECT id, password_hash, suspended_at FROM users WHERE username = ?',
+        )
         .get(username)
     : null
   // The attempt is counted once a hashing slot is free, synchronously right before argon2: never
@@ -83,6 +85,8 @@ async function login(deps: Deps, ctx: Ctx): Promise<Response> {
   )
   if (!account || !ok) throw new HttpError('invalid_credentials')
   failures.reset(perAddress)
+  // Only after the right password, so a guess never learns that an account is suspended.
+  if (account.suspended_at !== null) throw new HttpError('suspended')
   return signedIn(deps, 200, account.id)
 }
 

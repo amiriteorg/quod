@@ -105,8 +105,21 @@ export function findUserById(db: Database, id: number): UserRow | null {
   return db.query<UserRow, [number]>(`SELECT ${USER_COLUMNS} FROM users u WHERE u.id = ?`).get(id)
 }
 
-export function findUserByName(db: Database, username: string): UserRow | null {
-  return db.query<UserRow, [string]>(`SELECT ${USER_COLUMNS} FROM users u WHERE u.username = ?`).get(username)
+/** An account other players may see: it exists and is not suspended. */
+export function findActiveUserByName(db: Database, username: string): UserRow | null {
+  return db
+    .query<UserRow, [string]>(`SELECT ${USER_COLUMNS} FROM users u WHERE u.username = ? AND u.suspended_at IS NULL`)
+    .get(username)
+}
+
+/**
+ * Delete an account, for DELETE /me and the operator's `admin.ts delete-account`. ON DELETE CASCADE
+ * removes its avatar, sessions, scores, friendships, requests, blocks and the reports it filed;
+ * reports about it keep the username, unlinked. Needs PRAGMA foreign_keys = ON. Returns whether
+ * a row was deleted.
+ */
+export function deleteAccount(db: Database, userId: number): boolean {
+  return db.query('DELETE FROM users WHERE id = ?').run(userId).changes === 1
 }
 
 /** SQL predicate: no block between `$viewer` and the user id in `column`, in either direction. */

@@ -11,14 +11,16 @@ function profilesVia(db: Database, sql: string, viewer: number, now: number) {
   return db.query<UserRow, [number]>(sql).all(viewer).map((row) => toProfile(row, now))
 }
 
+/** Suspended players are left out; their friendships and requests come back if they are unsuspended. */
 function listFriends(deps: Deps, ctx: UserCtx): Response {
   const viewer = ctx.session.userId
   const now = deps.now()
   const select = `SELECT ${USER_COLUMNS} FROM`
+  const active = 'AND u.suspended_at IS NULL ORDER BY u.username'
   return json(200, {
-    friends: profilesVia(deps.db, `${select} friendships f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? ORDER BY u.username`, viewer, now),
-    incoming: profilesVia(deps.db, `${select} friend_requests r JOIN users u ON u.id = r.from_id WHERE r.to_id = ? ORDER BY u.username`, viewer, now),
-    outgoing: profilesVia(deps.db, `${select} friend_requests r JOIN users u ON u.id = r.to_id WHERE r.from_id = ? ORDER BY u.username`, viewer, now),
+    friends: profilesVia(deps.db, `${select} friendships f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? ${active}`, viewer, now),
+    incoming: profilesVia(deps.db, `${select} friend_requests r JOIN users u ON u.id = r.from_id WHERE r.to_id = ? ${active}`, viewer, now),
+    outgoing: profilesVia(deps.db, `${select} friend_requests r JOIN users u ON u.id = r.to_id WHERE r.from_id = ? ${active}`, viewer, now),
   })
 }
 

@@ -2,6 +2,8 @@
  * Daily leaderboards, as seen by one viewer: best ranked time per player, ordered by seconds,
  * then mistakes, then earliest submission (user id breaks exact ties). Players with a block
  * in either direction are left out, so ranks are positions on the board the viewer sees.
+ * Scores the operator hid, and suspended players, are left out of every board, the public one
+ * included.
  */
 
 import type { Database } from 'bun:sqlite'
@@ -38,6 +40,10 @@ type EntryRow = {
 
 type BoardParams = { viewer: number; date: string; difficulty: Difficulty }
 
+/** Rows any board may show: not hidden, and not a suspended player's (src/tools/admin.ts). */
+const SHOWN =
+  's.hidden_at IS NULL AND NOT EXISTS (SELECT 1 FROM users x WHERE x.id = s.user_id AND x.suspended_at IS NOT NULL)'
+
 const FRIENDS_ONLY =
   'AND (s.user_id = $viewer OR EXISTS (SELECT 1 FROM friendships f WHERE f.user_id = $viewer AND f.friend_id = s.user_id))'
 
@@ -45,7 +51,7 @@ function boardCte(scope: Scope): string {
   return `WITH board AS (
     SELECT s.user_id, s.seconds, s.mistakes, s.submitted_at
     FROM scores s
-    WHERE s.date = $date AND s.difficulty = $difficulty AND s.ranked = 1
+    WHERE s.date = $date AND s.difficulty = $difficulty AND s.ranked = 1 AND ${SHOWN}
       AND ${notBlockedSql('s.user_id')}
       ${scope === 'friends' ? FRIENDS_ONLY : ''}
   )`
@@ -98,23 +104,20 @@ export function boardTotal(db: Database, query: BoardQuery): number {
   return db.query<{ total: number }, BoardParams>(sql).get(params(query))?.total ?? 0
 }
 
-export function publicBoardEntries(db: Database, date: string, difficulty: Difficulty, limit: number): LeaderboardEntry[] {
-  const sql = `WITH board AS (
+const PUBLIC_BOARD = `WITH board AS (
     SELECT s.user_id, s.seconds, s.mistakes, s.submitted_at
     FROM scores s
-    WHERE s.date = $date AND s.difficulty = $difficulty AND s.ranked = 1
-  )${topOfBoard(limit)}`
+    WHERE s.date = $date AND s.difficulty = $difficulty AND s.ranked = 1 AND ${SHOWN}
+  )`
+
+export function publicBoardEntries(db: Database, date: string, difficulty: Difficulty, limit: number): LeaderboardEntry[] {
+  const sql = `${PUBLIC_BOARD}${topOfBoard(limit)}`
   return db.query<EntryRow, { date: string; difficulty: Difficulty }>(sql).all({ date, difficulty }).map(toEntry)
 }
 
 export function publicBoardTotal(db: Database, date: string, difficulty: Difficulty): number {
-  return (
-    db
-      .query<{ total: number }, { date: string; difficulty: Difficulty }>(
-        'SELECT COUNT(*) AS total FROM scores WHERE date = $date AND difficulty = $difficulty AND ranked = 1',
-      )
-      .get({ date, difficulty })?.total ?? 0
-  )
+  const sql = `${PUBLIC_BOARD} SELECT COUNT(*) AS total FROM board`
+  return db.query<{ total: number }, { date: string; difficulty: Difficulty }>(sql).get({ date, difficulty })?.total ?? 0
 }
 
 /** The viewer's own entry, wherever it falls on the board, or null without a ranked score. */

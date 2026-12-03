@@ -21,7 +21,8 @@ function getAvatar(deps: Deps, ctx: Ctx): Response {
   if (!username) throw new HttpError('not_found')
   const row = deps.db
     .query<{ image: Uint8Array; type: string; avatar_version: string | null }, [string]>(
-      'SELECT a.image, a.type, u.avatar_version FROM users u JOIN avatars a ON a.user_id = u.id WHERE u.username = ?',
+      `SELECT a.image, a.type, u.avatar_version FROM users u JOIN avatars a ON a.user_id = u.id
+       WHERE u.username = ? AND u.suspended_at IS NULL`,
     )
     .get(username)
   if (!row) throw new HttpError('not_found')
@@ -46,7 +47,7 @@ function search(deps: Deps, ctx: UserCtx): Response {
   const rows = deps.db
     .query<UserRow, { prefix: string; upper: string; viewer: number }>(
       `SELECT ${USER_COLUMNS} FROM users u
-       WHERE u.username >= $prefix AND u.username < $upper AND ${notBlockedSql('u.id')}
+       WHERE u.username >= $prefix AND u.username < $upper AND u.suspended_at IS NULL AND ${notBlockedSql('u.id')}
        ORDER BY u.username LIMIT ${SEARCH_LIMIT}`,
     )
     .all({ prefix, upper: `${prefix}{`, viewer: ctx.session.userId })

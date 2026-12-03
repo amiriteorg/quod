@@ -2,7 +2,7 @@
 
 import { ensureUnder, spend, type Deps } from '../deps.ts'
 import { HttpError } from '../http.ts'
-import { findUserById, findUserByName, hasBlocked, type UserRow } from '../profiles.ts'
+import { findActiveUserByName, findUserById, hasBlocked, type UserRow } from '../profiles.ts'
 import type { UserCtx } from '../router.ts'
 import type { Session } from '../sessions.ts'
 import { lookupUsername } from '../validation.ts'
@@ -21,8 +21,9 @@ export function pathUsername(ctx: UserCtx): string {
   return name
 }
 
+/** A player other players can address. A suspended one is not found, like a missing one. */
 export function existingUser(deps: Deps, username: string): UserRow {
-  const row = findUserByName(deps.db, username)
+  const row = findActiveUserByName(deps.db, username)
   if (!row) throw new HttpError('not_found')
   return row
 }

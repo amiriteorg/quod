@@ -53,11 +53,48 @@ SQLite's online backup from a host or sidecar that has `sqlite3`
 (`sqlite3 quod.sqlite ".backup backup.sqlite"`); the image itself does not ship `sqlite3`.
 Copying the files is only safe with the container stopped.
 
+## Moderation
+
+The Terms let the operator remove avatars, clear bios, hide scores and suspend or delete accounts.
+`src/tools/admin.ts` does each without hand-written SQL. Run it inside the container, next to the
+running server:
+
+```sh
+docker compose exec api bun run src/tools/admin.ts <command>
+```
+
+| Command | What it does |
+| --- | --- |
+| `reports [--all]` | Open reports, oldest first: id, date, reporter, reported player, reason. `--all` adds resolved ones. |
+| `resolve <reportId> <note>` | Marks a report resolved. Again on a resolved one, it replaces the note. |
+| `user <username>` | Status, profile, bio, avatar image, stats, sessions, friends, recent scores with their ids, open reports about them. |
+| `hide-score <scoreId>`, `unhide-score <scoreId>` | Takes one score off every board and out of verified stats, or puts it back. A score id is `username/date/difficulty/ranked` (or `unranked`), as `user` prints it. |
+| `hide-scores <username> [--date D] --yes` | Hides all of a player's shown scores, or those of one date. |
+| `clear-bio <username>` | Removes the bio. |
+| `clear-avatar <username>` | Deletes the uploaded image and sets the version to null, as `DELETE /me/avatar` does, so the apps show the sticker. Prints the old versioned URL: Cloudflare may serve a cached copy for up to a year unless it is purged. |
+| `suspend <username> <note> --yes` | Deletes the player's sessions and hides them everywhere; sign-in answers `403 suspended`. The name stays taken. |
+| `unsuspend <username>` | Lifts the suspension; everything comes back as it was. |
+| `delete-account <username> --yes` | Deletes the account with the same cascade as `DELETE /me`. Reports about them stay, unlinked. The name becomes free again; suspend instead to keep it taken. |
+
+Every command prints what it changed. `suspend`, `hide-scores` and `delete-account` without `--yes`
+print what they would do and change nothing. Notes may be several words, quoted or not. Reasons,
+bios and notes are printed with control and format characters escaped (`\u{1b}`); password hashes and
+tokens are never printed. Exit status: 0 done or nothing to change, 1 not found or not confirmed,
+2 a usage error or a database at another schema version (run the tool from the matching image).
+It opens `DATABASE_PATH` without creating or migrating it and writes only to that database, so it
+works on the read-only root filesystem.
+
+It shares the database with the running server through SQLite's file locks, which work on the host's
+local disk (the compose file's `./data`). They do not work across processes on Docker Desktop's
+macOS file sharing or a network filesystem: there the tool can delete the write-ahead log under the
+running server, losing what the server writes afterwards (seen with a bind mount on Docker Desktop;
+a Docker volume was fine). On such a setup, stop the server before running the tool.
+
 ## Behaviour the contract leaves open
 
 - **Status codes.** One status per error code: 400 for `bad_request`, `invalid_username`,
   `weak_password`, `invalid_profile`, `invalid_image`, `self`, `invalid_solution`,
-  `implausible_time`, `future_date`; 401 `unauthorized`, `invalid_credentials`; 404 `not_found`;
+  `implausible_time`, `future_date`; 401 `unauthorized`, `invalid_credentials`; 403 `suspended`; 404 `not_found`;
   405 `method_not_allowed` (with `Allow`); 409 `username_taken`; 413 `payload_too_large`
   (JSON bodies over 16 KB, avatars over 256 KB); 429 `rate_limited` (with `Retry-After`);
   500 `internal`.

@@ -76,11 +76,13 @@ function getPublicBoard(deps: Deps, ctx: Ctx): Response {
 /**
  * Players for anonymous viewers (quod.app), ranked by verified daily solves, then the current and
  * longest verified streak. Client-reported stats never rank anyone here and are not shown.
+ * Suspended players are left out, and not counted in `total`.
  */
 function getPublicPlayers(deps: Deps, ctx: Ctx): Response {
   const limit = parseLimit(ctx.url.searchParams.get('limit'))
   const now = deps.now()
-  const total = deps.db.query<{ total: number }, []>('SELECT COUNT(*) AS total FROM users').get()?.total ?? 0
+  const total =
+    deps.db.query<{ total: number }, []>('SELECT COUNT(*) AS total FROM users WHERE suspended_at IS NULL').get()?.total ?? 0
   // Pick the top ids first, then read the full rows for those only.
   const rows = deps.db
     .query<PublicUserRow, { now: number }>(
@@ -89,6 +91,7 @@ function getPublicPlayers(deps: Deps, ctx: Ctx): Response {
            ORDER BY verified_solved DESC, ${PUBLIC_STREAK_SQL} DESC, verified_longest_streak DESC, created_at ASC, id ASC
          ) AS position
          FROM users
+         WHERE suspended_at IS NULL
          ORDER BY position LIMIT ${Math.trunc(limit)}
        ) top JOIN users u ON u.id = top.id
        ORDER BY top.position`,

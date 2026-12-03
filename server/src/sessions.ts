@@ -28,14 +28,15 @@ function newToken(): string {
   return randomBytes(32).toString('base64url')
 }
 
-type SessionRow = { user_id: number; refreshed_at: number; expires_at: number }
+type SessionRow = { user_id: number; refreshed_at: number; expires_at: number; suspended_at: number | null }
 
 export function createSessions(db: Database, now: () => number): Sessions {
   const insert = db.query(
     'INSERT INTO sessions (token_hash, user_id, created_at, refreshed_at, expires_at) VALUES ($hash, $user, $now, $now, $expires)',
   )
   const find = db.query<SessionRow, [string]>(
-    'SELECT user_id, refreshed_at, expires_at FROM sessions WHERE token_hash = ?',
+    `SELECT s.user_id, s.refreshed_at, s.expires_at, u.suspended_at
+     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`,
   )
   const refresh = db.query('UPDATE sessions SET refreshed_at = $now, expires_at = $expires WHERE token_hash = $hash')
   const remove = db.query('DELETE FROM sessions WHERE token_hash = ?')
@@ -58,7 +59,8 @@ export function createSessions(db: Database, now: () => number): Sessions {
     const tokenHash = hashToken(token)
     const row = find.get(tokenHash)
     if (!row) return null
-    if (row.expires_at <= at) {
+    // Suspending deletes the account's sessions; one created in a race with it ends here.
+    if (row.expires_at <= at || row.suspended_at !== null) {
       remove.run(tokenHash)
       return null
     }
