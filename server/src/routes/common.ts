@@ -1,6 +1,6 @@
 /** Helpers shared by route modules. */
 
-import { ensureUnder, type Deps } from '../deps.ts'
+import { spend, type Deps } from '../deps.ts'
 import { HttpError } from '../http.ts'
 import { findUserById, findUserByName, hasBlocked, type UserRow } from '../profiles.ts'
 import type { UserCtx } from '../router.ts'
@@ -49,13 +49,12 @@ export function accountOf(deps: Deps, userId: number): Account {
 
 /**
  * Re-check the password of a signed-in account. Failures count towards the same per-username
- * lockout as logins, so a stolen token cannot be used to guess the password.
+ * lockout as logins, so a stolen token cannot be used to guess the password. The attempt is
+ * counted before awaiting argon2, so a parallel burst cannot outrun the limit.
  */
 export async function confirmPassword(deps: Deps, account: Account, password: string): Promise<void> {
   const limiter = deps.limits.failedLoginsByUsername
-  ensureUnder(limiter, account.username)
-  if (!(await deps.passwords.verify(password, account.password_hash))) {
-    limiter.record(account.username)
-    throw new HttpError('invalid_credentials')
-  }
+  spend(limiter, account.username)
+  if (!(await deps.passwords.verify(password, account.password_hash))) throw new HttpError('invalid_credentials')
+  limiter.reset(account.username)
 }

@@ -1,6 +1,6 @@
 /** POST /auth/register, /auth/login, /auth/logout, /auth/password */
 
-import { ensureUnder, type Deps } from '../deps.ts'
+import { spend, type Deps } from '../deps.ts'
 import { utcDate } from '../dates.ts'
 import { empty, HttpError, json, readObject } from '../http.ts'
 import { DEFAULT_LOOK, findUserById, toProfile } from '../profiles.ts'
@@ -65,17 +65,16 @@ async function login(deps: Deps, ctx: Ctx): Promise<Response> {
   const username = lookupUsername(body.username)
   const lockKey = username ?? body.username.toLowerCase().slice(0, 64)
   const failures = deps.limits.failedLoginsByUsername
-  ensureUnder(failures, lockKey)
+  // Count the attempt before awaiting argon2, not after: a parallel burst would otherwise all
+  // pass the check before any of them recorded a failure. Only a success clears the count.
+  spend(failures, lockKey)
   const account = username
     ? deps.db
         .query<{ id: number; password_hash: string }, [string]>('SELECT id, password_hash FROM users WHERE username = ?')
         .get(username)
     : null
   const ok = await deps.passwords.verify(body.password, account?.password_hash ?? null)
-  if (!account || !ok) {
-    failures.record(lockKey)
-    throw new HttpError('invalid_credentials')
-  }
+  if (!account || !ok) throw new HttpError('invalid_credentials')
   failures.reset(lockKey)
   return signedIn(deps, 200, account.id)
 }

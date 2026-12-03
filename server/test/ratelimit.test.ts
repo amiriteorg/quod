@@ -80,6 +80,28 @@ describe('failed logins per username', () => {
     expect((await h.login('ada', PASSWORD)).status).toBe(200)
   })
 
+  test('parallel wrong logins cannot outrun the lockout', async () => {
+    const h = setup()
+    await h.register('ada')
+    const replies = await Promise.all(Array.from({ length: 10 }, () => h.login('ada', 'wrong password', '198.51.100.7')))
+    const statuses = replies.map((reply) => reply.status)
+    expect(statuses.filter((status) => status === 401).length).toBeLessThanOrEqual(5)
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThanOrEqual(5)
+  })
+
+  test('parallel wrong current passwords cannot outrun the lockout', async () => {
+    const h = setup()
+    const { token } = await h.register('ada')
+    const replies = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        h.call('POST', '/v1/auth/password', { token, body: { currentPassword: 'not the password', newPassword: 'whatever works' } }),
+      ),
+    )
+    const statuses = replies.map((reply) => reply.status)
+    expect(statuses.filter((status) => status === 401).length).toBeLessThanOrEqual(5)
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThanOrEqual(5)
+  })
+
   test('a successful login clears earlier failures', async () => {
     const h = setup()
     await h.register('ada')
