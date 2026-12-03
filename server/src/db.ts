@@ -157,6 +157,10 @@ export function openDatabase(path: string): Database {
   db.run('PRAGMA synchronous = NORMAL')
   db.run('PRAGMA foreign_keys = ON')
   db.run('PRAGMA busy_timeout = 5000')
+  // Overwrite deleted content with zeros, so a deleted account or avatar does not linger in free
+  // pages of the file (the privacy page promises deletion is immediate). The Linux build defaults
+  // to off. Set before migrating, so pages freed by a migration are wiped too.
+  db.run('PRAGMA secure_delete = ON')
   migrate(db)
   return db
 }

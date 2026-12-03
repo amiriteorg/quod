@@ -1,9 +1,12 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createApp } from '../src/app.ts'
 import { migrate, openDatabase, SCHEMA_VERSION, statementsOf } from '../src/db.ts'
+import { PASSWORD } from './helpers.ts'
+import { jpegWithComment } from './images.ts'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -86,5 +89,46 @@ describe('avatars table migration', () => {
     expect(db.query('SELECT MAX(version) AS v FROM schema_version').get()).toEqual({ v: 3 })
     expect(db.query("SELECT name FROM sqlite_master WHERE name = 'avatars'").get()).toBeNull()
     expect(db.query("SELECT avatar_image FROM users WHERE username = 'ada'").get()).toEqual({ avatar_image: PIXELS })
+  })
+})
+
+describe('deleted data does not linger in the database file', () => {
+  const MARKER = 'AVATAR-RESIDUE-MARKER-'
+
+  async function residueAfter(remove: 'account' | 'avatar'): Promise<number> {
+    const dir = mkdtempSync(join(tmpdir(), 'quod-residue-'))
+    dirs.push(dir)
+    const path = join(dir, 'quod.sqlite')
+    const db = openDatabase(path)
+    const app = createApp({ db, log: () => {}, passwordCost: { memoryCost: 1024, timeCost: 1 } })
+    const call = async (method: string, route: string, body?: RequestInit['body'], token?: string) =>
+      app(new Request(`http://quod.test/v1${route}`, { method, body, headers: token ? { Authorization: `Bearer ${token}` } : {} }))
+    const registered = await call('POST', '/auth/register', JSON.stringify({ username: 'leaver', password: PASSWORD }))
+    const { token } = (await registered.json()) as { token: string }
+    const avatar = jpegWithComment(new TextEncoder().encode(MARKER.repeat(2000)))
+    expect((await call('PUT', '/me/avatar', avatar, token)).status).toBe(200)
+    db.run('PRAGMA wal_checkpoint(TRUNCATE)')
+    const removed =
+      remove === 'account'
+        ? await call('DELETE', '/me', JSON.stringify({ password: PASSWORD }), token)
+        : await call('DELETE', '/me/avatar', undefined, token)
+    expect(removed.status).toBe(remove === 'account' ? 204 : 200)
+    db.run('PRAGMA wal_checkpoint(TRUNCATE)')
+    const copies = (file: string) => (existsSync(file) ? readFileSync(file).toString('latin1').split(MARKER).length - 1 : 0)
+    const left = copies(path) + copies(`${path}-wal`)
+    db.close()
+    return left
+  }
+
+  test('secure_delete is on', () => {
+    expect(openDatabase(':memory:').query('PRAGMA secure_delete').get()).toEqual({ secure_delete: 1 })
+  })
+
+  test('deleting the account leaves none of the avatar behind', async () => {
+    expect(await residueAfter('account')).toBe(0)
+  })
+
+  test('removing the avatar leaves none of it behind', async () => {
+    expect(await residueAfter('avatar')).toBe(0)
   })
 })
