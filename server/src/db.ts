@@ -161,6 +161,19 @@ const MIGRATIONS: readonly string[] = [
     pruned_through INTEGER NOT NULL
   );
   `,
+  // 8: erasures (src/erasures.ts). A note of each deleted account and each removed or replaced
+  // avatar image, kept 35 days, so a restored backup can be made to forget them again. No foreign
+  // key: the account it names is gone. `detail` is the account's created_at, or the avatar version.
+  `
+  CREATE TABLE erasures (
+    kind TEXT NOT NULL CHECK (kind IN ('account', 'avatar')),
+    user_id INTEGER NOT NULL,
+    detail TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (kind, user_id, detail)
+  ) WITHOUT ROWID;
+  CREATE INDEX erasures_age ON erasures(at);
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

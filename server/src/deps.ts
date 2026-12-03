@@ -1,7 +1,8 @@
 /** Everything a route needs, built once per app so tests get isolated state. */
 
 import type { Database } from 'bun:sqlite'
-import { HttpError } from './http.ts'
+import { exportErasures } from './erasures.ts'
+import { errorClass, HttpError } from './http.ts'
 import { createPasswords, defaultGate, type GateOptions, type HashCost, type Passwords } from './passwords.ts'
 import { createLimits, type Limiter, type Limits } from './ratelimit.ts'
 import { createSessions, type Sessions } from './sessions.ts'
@@ -13,6 +14,8 @@ export type Deps = {
   sessions: Sessions
   passwords: Passwords
   limits: Limits
+  /** Export the erasure notes after a change (src/erasures.ts); a failure is logged, not thrown. */
+  saveErasures: () => void
 }
 
 export type DepsOptions = {
@@ -21,9 +24,11 @@ export type DepsOptions = {
   version: string
   passwordCost?: HashCost
   passwordGate?: GateOptions
+  /** Where the erasure notes are exported; none in tests that do not ask. */
+  erasuresPath?: string
 }
 
-export function createDeps({ db, now, version, passwordCost, passwordGate }: DepsOptions): Deps {
+export function createDeps({ db, now, version, passwordCost, passwordGate, erasuresPath }: DepsOptions): Deps {
   return {
     db,
     now,
@@ -31,6 +36,15 @@ export function createDeps({ db, now, version, passwordCost, passwordGate }: Dep
     sessions: createSessions(db, now),
     passwords: createPasswords(passwordCost, passwordGate ?? defaultGate()),
     limits: createLimits(now),
+    saveErasures: () => {
+      if (!erasuresPath) return
+      // The note is already committed; the nightly backup exports again if this write failed.
+      try {
+        exportErasures(db, erasuresPath)
+      } catch (error) {
+        console.error(`erasures export failed: ${errorClass(error)}`)
+      }
+    },
   }
 }
 

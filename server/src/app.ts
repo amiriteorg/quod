@@ -2,6 +2,7 @@
 
 import type { Database } from 'bun:sqlite'
 import { createDeps, spend, type Deps } from './deps.ts'
+import { settleErasures } from './erasures.ts'
 import { assertDeclaredSize, errorClass, errorResponse, HttpError } from './http.ts'
 import type { GateOptions, HashCost } from './passwords.ts'
 import { clientIp, type ServerLike, type TrustProxy } from './ratelimit.ts'
@@ -33,6 +34,11 @@ export type AppOptions = {
   passwordCost?: HashCost
   /** How many argon2 runs at once, and how many may queue. Defaults to half the cores and 32. */
   passwordGate?: GateOptions
+  /**
+   * Where erasure notes are exported (src/erasures.ts), normally erasures.json next to the database.
+   * At startup the file is imported and every note applied again. None: notes stay in the database.
+   */
+  erasuresPath?: string
 }
 
 export type FetchHandler = (req: Request, server?: ServerLike) => Promise<Response>
@@ -58,7 +64,14 @@ export function createApp(options: AppOptions): FetchHandler {
     version: options.version ?? 'dev',
     passwordCost: options.passwordCost,
     passwordGate: options.passwordGate,
+    erasuresPath: options.erasuresPath,
   })
+  // Before anything reads the accounts: a restored database forgets what was deleted after it was
+  // made. Reported only when that changed something (the request log stays one line per request).
+  const erasures = settleErasures(deps.db, options.erasuresPath, deps.now())
+  if (erasures.added + erasures.removed + erasures.skipped > 0) {
+    console.log(`erasures: ${erasures.added} notes imported, ${erasures.removed} accounts or images removed again, ${erasures.skipped} unreadable lines skipped, ${erasures.kept} notes kept`)
+  }
   reconcileAllUserStats(deps.db, deps.now())
   const router = createRouter(allRoutes(deps))
   const trustProxy = options.trustProxy ?? 'none'

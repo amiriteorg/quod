@@ -38,8 +38,9 @@ function freshIp(): string {
   return `10.${(ipCounter >> 16) & 255}.${(ipCounter >> 8) & 255}.${ipCounter & 255}`
 }
 
-export function setup(options: { trustProxy?: TrustProxy; start?: number } = {}) {
-  const db: Database = openDatabase(':memory:')
+/** `db` and `erasuresPath` stand in for a server on a database file (default: in memory, no export). */
+export function setup(options: { trustProxy?: TrustProxy; start?: number; db?: Database; erasuresPath?: string } = {}) {
+  const db: Database = options.db ?? openDatabase(':memory:')
   let clock = options.start ?? START
   const lines: string[] = []
   const app = createApp({
@@ -49,6 +50,7 @@ export function setup(options: { trustProxy?: TrustProxy; start?: number } = {})
     trustProxy: options.trustProxy ?? 'forwarded',
     log: (line) => lines.push(line),
     passwordCost: { memoryCost: 1024, timeCost: 1 },
+    erasuresPath: options.erasuresPath,
   })
 
   async function call(method: string, path: string, opts: CallOptions = {}): Promise<Reply> {

@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createApp } from '../src/app.ts'
 import { migrate, openDatabase, SCHEMA_VERSION } from '../src/db.ts'
 import { escapeText, runAdmin } from '../src/tools/admin.ts'
@@ -251,6 +251,8 @@ describe('admin clear-bio and clear-avatar', () => {
     })
     expect((await h.app(new Request(`http://quod.test/v1/users/bob/avatar?v=${version}`))).status).toBe(404)
     expect(count(h, 'avatars')).toBe(0)
+    // A restored backup will not bring the image back (src/erasures.ts).
+    expect(h.db.query('SELECT kind, detail FROM erasures').all()).toEqual([{ kind: 'avatar', detail: version }])
     expect(admin(h, 'clear-avatar', 'bob').out).toBe('bob has no avatar image; nothing changed.')
   })
 })
@@ -339,6 +341,7 @@ describe('admin delete-account', () => {
     ])
     for (const table of owned) expect(count(h, table)).toBe(0)
     expect(count(h, 'users')).toBe(2)
+    expect(count(h, "erasures WHERE kind = 'account' AND user_id = 2")).toBe(1)
     expect(h.db.query("SELECT reported_id, reported_username, reason FROM reports").all()).toEqual([
       { reported_id: null, reported_username: 'bob', reason: 'cheating' },
     ])
@@ -433,6 +436,9 @@ describe('admin command line', () => {
     reopened.close()
     // Neither image is left in the file's free pages.
     expect(copies()).toBe(0)
+    // Both removals were noted and exported beside the database, as the server does.
+    const exported = readFileSync(join(dirname(path), 'erasures.json'), 'utf8').trim().split('\n')
+    expect(exported.map((line) => JSON.parse(line).kind).sort()).toEqual(['account', 'avatar'])
     run = cli(path, 'reports')
     expect(run).toMatchObject({ status: 0, out: '0 open reports.\n' })
   })

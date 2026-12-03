@@ -16,7 +16,8 @@ import { Database } from 'bun:sqlite'
 import { isDate } from '../dates.ts'
 import { SCHEMA_VERSION } from '../db.ts'
 import type { Difficulty } from '../engine/grader.ts'
-import { deleteAccount, PUBLIC_USER_COLUMNS, toProfile, toPublicProfile, type PublicUserRow } from '../profiles.ts'
+import { PUBLIC_USER_COLUMNS, toProfile, toPublicProfile, type PublicUserRow } from '../profiles.ts'
+import { eraseAccount, eraseAvatar, erasuresPathFor, exportErasures } from '../erasures.ts'
 import { reconcileUserStats } from '../stats.ts'
 import { cleanText, isDifficulty, lookupUsername, type Stats } from '../validation.ts'
 
@@ -51,7 +52,7 @@ export type Io = { out(line: string): void; err(line: string): void }
 
 type Flags = { all: boolean; yes: boolean; date: string | null }
 
-type Ctx = Io & { db: Database; now: number; args: string[]; flags: Flags }
+type Ctx = Io & { db: Database; now: number; args: string[]; flags: Flags; saveErasures: () => void }
 
 type Command = {
   /** Positional arguments, not counting a note. */
@@ -374,11 +375,10 @@ function clearAvatar(ctx: Ctx): number {
     return OK
   }
   // As DELETE /me/avatar: imageVersion becomes null, so the apps and quod.app stop asking for the
-  // old image and show the sticker. A new non-null version would send them to a 404 instead.
-  ctx.db.transaction(() => {
-    ctx.db.query('DELETE FROM avatars WHERE user_id = ?').run(account.id)
-    ctx.db.query('UPDATE users SET avatar_version = NULL WHERE id = ?').run(account.id)
-  })()
+  // old image and show the sticker. A new non-null version would send them to a 404 instead. The
+  // erasure note keeps a restored backup from bringing the image back.
+  eraseAvatar(ctx.db, account.id, ctx.now)
+  ctx.saveErasures()
   const what = image ? `(${image.type}, ${image.bytes} bytes)` : '(no image was stored)'
   ctx.out(`Removed ${account.username}'s avatar image ${what} and retired version ${account.avatar_version ?? 'none'}; profiles show the sticker.`)
   purgeHint(ctx, account)
@@ -454,7 +454,8 @@ function removeAccount(ctx: Ctx): number {
     ctx.out(`Would delete ${account.username} with ${what}.`)
     return askForYes(ctx, 'delete the account')
   }
-  deleteAccount(ctx.db, account.id)
+  eraseAccount(ctx.db, account.id, ctx.now)
+  ctx.saveErasures()
   ctx.out(`Deleted ${account.username} with ${what}.`)
   ctx.out(`Kept ${plural(count('about'), 'report')} about them, without the account link. The name ${account.username} can be registered again (suspend keeps it taken).`)
   purgeHint(ctx, account)
@@ -501,8 +502,11 @@ function parseArgs(args: readonly string[], allowed: readonly string[]): Parsed 
   return { positional, flags }
 }
 
-/** Run one command against an open database. Returns the exit status. */
-export function runAdmin(db: Database, argv: readonly string[], now: number, io: Io): number {
+/**
+ * Run one command against an open database. Returns the exit status. Erasure notes a command writes
+ * are exported to `erasuresPath` (src/erasures.ts) when given.
+ */
+export function runAdmin(db: Database, argv: readonly string[], now: number, io: Io, erasuresPath?: string): number {
   const [name = '', ...rest] = argv
   if (name === 'help' || name === '--help' || name === '-h') {
     io.out(USAGE_TEXT)
@@ -529,7 +533,15 @@ export function runAdmin(db: Database, argv: readonly string[], now: number, io:
     io.err(`${name} takes ${expected === 1 ? 'one argument' : `${expected} arguments`}; see \`help\`.`)
     return USAGE
   }
-  return command.run({ ...io, db, now, args, flags: parsed.flags })
+  const saveErasures = () => {
+    if (!erasuresPath) return
+    try {
+      exportErasures(db, erasuresPath)
+    } catch (error) {
+      io.err(`Could not export the erasure notes to ${erasuresPath} (${error instanceof Error ? error.message : String(error)}); the server exports them at its next start and the backup job every night.`)
+    }
+  }
+  return command.run({ ...io, db, now, args, flags: parsed.flags, saveErasures })
 }
 
 /** The server's database as the server opens it, minus creating and migrating. */
@@ -566,7 +578,7 @@ if (import.meta.main) {
     db.close()
     process.exit(USAGE)
   }
-  const status = runAdmin(db, process.argv.slice(2), Date.now(), io)
+  const status = runAdmin(db, process.argv.slice(2), Date.now(), io, erasuresPathFor(path))
   db.close()
   process.exit(status)
 }

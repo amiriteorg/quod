@@ -3,7 +3,8 @@
 import { randomBytes } from 'node:crypto'
 import type { Deps } from '../deps.ts'
 import { empty, HttpError, json, MAX_AVATAR_BYTES, readBinary, readObject } from '../http.ts'
-import { deleteAccount, toProfile } from '../profiles.ts'
+import { eraseAccount, eraseAvatar, noteAvatarReplaced } from '../erasures.ts'
+import { toProfile } from '../profiles.ts'
 import { userRoute, type Route, type UserCtx } from '../router.ts'
 import { reconcileUserStats } from '../stats.ts'
 import { avatarImage } from '../images.ts'
@@ -64,6 +65,8 @@ async function putAvatar(deps: Deps, ctx: UserCtx): Promise<Response> {
   // 401, not a foreign-key error, if the account was deleted while the upload was read.
   const user = viewerRow(deps, ctx).id
   deps.db.transaction(() => {
+    // The image this one replaces is erased: a restored backup must not bring it back.
+    noteAvatarReplaced(deps.db, user, deps.now())
     deps.db
       .query(
         `INSERT INTO avatars (user_id, type, image) VALUES (?, ?, ?)
@@ -72,15 +75,12 @@ async function putAvatar(deps: Deps, ctx: UserCtx): Promise<Response> {
       .run(user, type, bytes)
     deps.db.query('UPDATE users SET avatar_version = ? WHERE id = ?').run(version, user)
   })()
+  deps.saveErasures()
   return json(200, { profile: toProfile(viewerRow(deps, ctx), deps.now()) })
 }
 
 function deleteAvatar(deps: Deps, ctx: UserCtx): Response {
-  const user = ctx.session.userId
-  deps.db.transaction(() => {
-    deps.db.query('DELETE FROM avatars WHERE user_id = ?').run(user)
-    deps.db.query('UPDATE users SET avatar_version = NULL WHERE id = ?').run(user)
-  })()
+  if (eraseAvatar(deps.db, ctx.session.userId, deps.now()) !== null) deps.saveErasures()
   return json(200, { profile: toProfile(viewerRow(deps, ctx), deps.now()) })
 }
 
@@ -99,8 +99,9 @@ async function deleteMe(deps: Deps, ctx: UserCtx): Promise<Response> {
   const account = accountOf(deps, ctx.session.userId)
   await confirmPassword(deps, ctx.session, account, body.password)
   // ON DELETE CASCADE removes the avatar, sessions, scores, friendships, requests, blocks, filed
-  // reports, and the synced games and solve records.
-  deleteAccount(deps.db, ctx.session.userId)
+  // reports, and the synced games and solve records; the erasure note keeps a restore from undoing it.
+  eraseAccount(deps.db, ctx.session.userId, deps.now())
+  deps.saveErasures()
   deps.limits.loginsByUsername.reset(account.username)
   return empty(204)
 }

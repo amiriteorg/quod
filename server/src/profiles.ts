@@ -116,10 +116,10 @@ export function findActiveUserByName(db: Database, username: string): UserRow | 
  * Delete an account, for DELETE /me and the operator's `admin.ts delete-account`. ON DELETE CASCADE
  * removes its avatar, sessions, scores, friendships, requests, blocks and the reports it filed;
  * reports about it keep the username, unlinked. Needs PRAGMA foreign_keys = ON. Returns whether
- * a row was deleted.
+ * the account existed. (bun:sqlite counts the cascaded rows in `changes` too.)
  */
 export function deleteAccount(db: Database, userId: number): boolean {
-  return db.query('DELETE FROM users WHERE id = ?').run(userId).changes === 1
+  return db.query('DELETE FROM users WHERE id = ?').run(userId).changes > 0
 }
 
 /** SQL predicate: no block between `$viewer` and the user id in `column`, in either direction. */

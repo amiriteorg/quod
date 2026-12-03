@@ -11,6 +11,7 @@
 
 import { Database } from 'bun:sqlite'
 import { SCHEMA_VERSION } from '../db.ts'
+import { eraseAvatar, erasuresPathFor, exportErasures } from '../erasures.ts'
 import { avatarImage, imageInfo, MAX_IMAGE_SIDE } from '../images.ts'
 
 function usage(message: string): never {
@@ -63,14 +64,13 @@ if (clear && failing.length > 0) {
   db.run('PRAGMA foreign_keys = ON')
   // Zero the freed pages, as the server does, so the removed images leave no trace in the file.
   db.run('PRAGMA secure_delete = ON')
-  const removeImage = db.query('DELETE FROM avatars WHERE user_id = ?')
-  const resetVersion = db.query('UPDATE users SET avatar_version = NULL WHERE id = ?')
+  // Each removal leaves an erasure note, so a restored backup does not bring the image back.
+  const now = Date.now()
   db.transaction(() => {
-    for (const { id } of failing) {
-      removeImage.run(id)
-      resetVersion.run(id)
-    }
+    for (const { id } of failing) eraseAvatar(db, id, now)
   })()
+  const erasuresPath = erasuresPathFor(path)
+  if (erasuresPath) exportErasures(db, erasuresPath)
   console.log(`Cleared ${failing.length}.`)
 } else if (failing.length > 0) {
   console.log('Nothing changed. Run again with --clear to remove them.')

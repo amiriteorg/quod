@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createApp } from './app.ts'
 import { openDatabase } from './db.ts'
+import { erasuresPathFor } from './erasures.ts'
 import { errorClass, errorResponse, HttpError } from './http.ts'
 import { defaultGate } from './passwords.ts'
 import { parseTrustProxy } from './ratelimit.ts'
@@ -30,7 +31,7 @@ const passwordGate = defaultGate(readConcurrency(process.env.ARGON2_CONCURRENCY)
 
 if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true })
 const db = openDatabase(databasePath)
-const app = createApp({ db, version, trustProxy, passwordGate })
+const app = createApp({ db, version, trustProxy, passwordGate, erasuresPath: erasuresPathFor(databasePath) })
 
 const server = Bun.serve({
   port,
