@@ -33,13 +33,13 @@ bun run typecheck    # tsc --noEmit, strict
 | `PORT` | `8787` | Listen port. |
 | `DATABASE_PATH` | `./data/quod.sqlite` (`/data/quod.sqlite` in Docker) | SQLite file. Its directory is created if missing. WAL mode, so keep the `-wal` and `-shm` files with it. |
 | `VERSION` | `dev` | Reported by `GET /v1/health`. Docker: `--build-arg VERSION=…`. |
-| `TRUST_PROXY` | unset | Set to `1` behind Traefik. Rate limits then key on the first `X-Forwarded-For` address. Without it every request appears to come from the proxy, so all clients share one auth limit (10 per minute). Only enable it when the proxy overwrites client-supplied `X-Forwarded-For` (Traefik does unless `forwardedHeaders.insecure` or `trustedIPs` say otherwise). |
+| `TRUST_PROXY` | unset | Where rate limits find the client's address. Unset: the TCP peer. `cloudflare`: `CF-Connecting-IP`, which Cloudflare overwrites on every request; use it only when nothing but Cloudflare can reach the proxy (the compose file's Cloudflare IP allowlist), since anyone connecting directly could set it. `1`: the first `X-Forwarded-For` entry; only right when a single proxy *replaces* the client's header, so not behind Cloudflare (which appends to it: the first entry is then client-chosen, or a Cloudflare edge address shared by a whole region). A header value that is not one valid IP falls back to the TCP peer. IPv6 addresses are limited per /64. Any other value stops the server at startup. |
 
 ## Docker
 
 ```sh
 docker build -t quod-api --build-arg VERSION=$(git rev-parse --short HEAD) .
-docker run -d --name quod-api -p 8787:8787 -e TRUST_PROXY=1 -v quod-data:/data quod-api
+docker run -d --name quod-api -p 8787:8787 -v quod-data:/data quod-api
 ```
 
 The image runs as the unprivileged `bun` user, stores the database on the `/data` volume and has

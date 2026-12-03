@@ -5,6 +5,7 @@ import { dirname } from 'node:path'
 import { createApp } from './app.ts'
 import { openDatabase } from './db.ts'
 import { errorResponse, HttpError } from './http.ts'
+import { parseTrustProxy } from './ratelimit.ts'
 
 function readPort(raw: string | undefined): number {
   const port = Number(raw ?? 8787)
@@ -15,7 +16,7 @@ function readPort(raw: string | undefined): number {
 const port = readPort(process.env.PORT)
 const databasePath = process.env.DATABASE_PATH ?? './data/quod.sqlite'
 const version = process.env.VERSION ?? 'dev'
-const trustProxy = process.env.TRUST_PROXY === '1'
+const trustProxy = parseTrustProxy(process.env.TRUST_PROXY)
 
 if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true })
 const db = openDatabase(databasePath)
@@ -33,7 +34,7 @@ const server = Bun.serve({
   },
 })
 
-console.log(`quod-api ${version} listening on :${server.port} (trust proxy: ${trustProxy ? 'yes' : 'no'})`)
+console.log(`quod-api ${version} listening on :${server.port} (client address: ${trustProxy})`)
 
 function shutdown(signal: string): void {
   console.log(`${signal}: shutting down`)

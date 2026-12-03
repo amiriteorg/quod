@@ -6,6 +6,7 @@ import { openDatabase } from '../src/db.ts'
 import { generate } from '../src/engine/generate.ts'
 import type { Difficulty } from '../src/engine/grader.ts'
 import { dailySeed } from '../src/puzzles.ts'
+import type { TrustProxy } from '../src/ratelimit.ts'
 
 /** 2026-12-02T12:00:00Z */
 export const START = Date.UTC(2026, 11, 2, 12, 0, 0)
@@ -37,7 +38,7 @@ function freshIp(): string {
   return `10.${(ipCounter >> 16) & 255}.${(ipCounter >> 8) & 255}.${ipCounter & 255}`
 }
 
-export function setup(options: { trustProxy?: boolean; start?: number } = {}) {
+export function setup(options: { trustProxy?: TrustProxy; start?: number } = {}) {
   const db: Database = openDatabase(':memory:')
   let clock = options.start ?? START
   const lines: string[] = []
@@ -45,7 +46,7 @@ export function setup(options: { trustProxy?: boolean; start?: number } = {}) {
     db,
     now: () => clock,
     version: 'test',
-    trustProxy: options.trustProxy ?? true,
+    trustProxy: options.trustProxy ?? 'forwarded',
     log: (line) => lines.push(line),
     passwordCost: { memoryCost: 1024, timeCost: 1 },
   })

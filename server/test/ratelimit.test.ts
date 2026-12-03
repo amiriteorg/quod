@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { createApp } from '../src/app.ts'
 import { openDatabase } from '../src/db.ts'
-import { clientIp, createLimiter } from '../src/ratelimit.ts'
+import { addressBucket, clientIp, createLimiter, parseTrustProxy } from '../src/ratelimit.ts'
 import { expectError, MINUTE, PASSWORD, setup } from './helpers.ts'
 
 describe('sliding window', () => {
@@ -47,7 +47,7 @@ describe('auth endpoints per IP', () => {
   })
 
   test('X-Forwarded-For is ignored unless the proxy is trusted', async () => {
-    const h = setup({ trustProxy: false })
+    const h = setup({ trustProxy: 'none' })
     for (let i = 0; i < 10; i++) {
       await h.call('POST', '/v1/auth/login', { body: { username: 'ada', password: PASSWORD }, ip: `198.51.100.${i}` })
     }
@@ -55,12 +55,76 @@ describe('auth endpoints per IP', () => {
     expectError(reply, 429, 'rate_limited')
   })
 
-  test('clientIp takes the first forwarded address only when trusted', () => {
-    const req = new Request('http://x/', { headers: { 'X-Forwarded-For': ' 203.0.113.7 , 10.0.0.1' } })
+  test('behind Cloudflare, rotating X-Forwarded-For does not dodge the per-IP limit', async () => {
+    const h = setup({ trustProxy: 'cloudflare' })
+    const from = (i: number) => ({ ip: `10.0.${i}.1, 203.0.113.7`, headers: { 'CF-Connecting-IP': '203.0.113.7' } })
+    for (let i = 0; i < 10; i++) {
+      expectError(await h.call('POST', '/v1/auth/login', { body: { username: `user${i}`, password: PASSWORD }, ...from(i) }), 401, 'invalid_credentials')
+    }
+    expectError(await h.call('POST', '/v1/auth/login', { body: { username: 'zed', password: PASSWORD }, ...from(99) }), 429, 'rate_limited')
+  })
+
+  test('IPv6 clients share one bucket per /64', async () => {
+    const h = setup({ trustProxy: 'cloudflare' })
+    let n = 0
+    const login = (address: string) =>
+      h.call('POST', '/v1/auth/login', { body: { username: `user${n++}`, password: PASSWORD }, headers: { 'CF-Connecting-IP': address } })
+    for (let i = 1; i <= 10; i++) expectError(await login(`2001:db8:1:2::${i.toString(16)}`), 401, 'invalid_credentials')
+    expectError(await login('2001:db8:1:2:ffff:ffff:ffff:ffff'), 429, 'rate_limited')
+    expectError(await login('2001:db8:1:3::1'), 401, 'invalid_credentials')
+  })
+
+  test('a missing or malformed CF-Connecting-IP falls back to the socket address', async () => {
+    const h = setup({ trustProxy: 'cloudflare' })
+    const server = { requestIP: () => ({ address: '172.18.0.2' }) }
+    let n = 0
+    const login = (cf: string | null) =>
+      h.app(
+        new Request('http://quod.test/v1/auth/login', {
+          method: 'POST',
+          headers: cf === null ? {} : { 'CF-Connecting-IP': cf },
+          body: JSON.stringify({ username: `user${n++}`, password: PASSWORD }),
+        }),
+        server,
+      )
+    const forged = ['not-an-ip', '203.0.113.7, 198.51.100.1', '999.1.1.1', `${'1'.repeat(300)}`]
+    for (let i = 0; i < 10; i++) expect((await login(i < forged.length ? (forged[i] ?? null) : null)).status).toBe(401)
+    expect((await login('203.0.113.200')).status).toBe(401)
+    expect((await login(null)).status).toBe(429)
+  })
+
+  test('clientIp reads the header the deployment trusts, and only a valid address', () => {
     const server = { requestIP: () => ({ address: '10.0.0.2' }) }
-    expect(clientIp(req, server, true)).toBe('203.0.113.7')
-    expect(clientIp(req, server, false)).toBe('10.0.0.2')
-    expect(clientIp(new Request('http://x/'), undefined, false)).toBe('unknown')
+    const req = (headers: Record<string, string>) => new Request('http://x/', { headers })
+    const spoofed = req({ 'X-Forwarded-For': ' 203.0.113.7 , 10.0.0.1', 'CF-Connecting-IP': ' 198.51.100.4 ' })
+    expect(clientIp(spoofed, server, 'forwarded')).toBe('203.0.113.7')
+    expect(clientIp(spoofed, server, 'cloudflare')).toBe('198.51.100.4')
+    expect(clientIp(spoofed, server, 'none')).toBe('10.0.0.2')
+    expect(clientIp(req({ 'X-Forwarded-For': 'junk, 203.0.113.7' }), server, 'forwarded')).toBe('10.0.0.2')
+    expect(clientIp(req({ 'CF-Connecting-IP': '203.0.113.7, 198.51.100.4' }), server, 'cloudflare')).toBe('10.0.0.2')
+    expect(clientIp(req({}), server, 'cloudflare')).toBe('10.0.0.2')
+    expect(clientIp(new Request('http://x/'), undefined, 'none')).toBe('unknown')
+  })
+
+  test('addresses are bucketed: IPv4 as is, IPv6 by /64, IPv4-mapped IPv6 as IPv4', () => {
+    expect(addressBucket('203.0.113.7')).toBe('203.0.113.7')
+    expect(addressBucket('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1:2::/64')
+    expect(addressBucket('2001:DB8:1:2::9')).toBe('2001:db8:1:2::/64')
+    expect(addressBucket('2001:db8::1')).toBe('2001:db8:0:0::/64')
+    expect(addressBucket('::1')).toBe('0:0:0:0::/64')
+    expect(addressBucket('fe80::1%eth0')).toBe('fe80:0:0:0::/64')
+    expect(addressBucket('::ffff:192.0.2.1')).toBe('192.0.2.1')
+    expect(addressBucket('::ffff:c000:201')).toBe('192.0.2.1')
+    expect(addressBucket('64:ff9b::192.0.2.1')).toBe('64:ff9b:0:0::/64')
+  })
+
+  test('TRUST_PROXY accepts cloudflare, 1 or nothing, and refuses anything else', () => {
+    expect(parseTrustProxy(undefined)).toBe('none')
+    expect(parseTrustProxy('')).toBe('none')
+    expect(parseTrustProxy('0')).toBe('none')
+    expect(parseTrustProxy('1')).toBe('forwarded')
+    expect(parseTrustProxy('cloudflare')).toBe('cloudflare')
+    for (const raw of ['true', 'yes', 'Cloudflare', 'cloudfare']) expect(() => parseTrustProxy(raw)).toThrow(/TRUST_PROXY/)
   })
 })
 

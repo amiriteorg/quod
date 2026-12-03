@@ -4,7 +4,7 @@ import type { Database } from 'bun:sqlite'
 import { createDeps, spend, type Deps } from './deps.ts'
 import { assertDeclaredSize, errorResponse, HttpError } from './http.ts'
 import type { HashCost } from './passwords.ts'
-import { clientIp, type ServerLike } from './ratelimit.ts'
+import { clientIp, type ServerLike, type TrustProxy } from './ratelimit.ts'
 import { createRouter, type Route } from './router.ts'
 import { authRoutes } from './routes/auth.ts'
 import { friendRoutes } from './routes/friends.ts'
@@ -21,8 +21,8 @@ export type AppOptions = {
   /** Milliseconds since the epoch. Defaults to Date.now. */
   now?: () => number
   version?: string
-  /** Honour X-Forwarded-For (set TRUST_PROXY=1 only behind a proxy that overwrites it). */
-  trustProxy?: boolean
+  /** Where the client address comes from; see `TrustProxy` in ratelimit.ts. Defaults to the TCP peer. */
+  trustProxy?: TrustProxy
   /** Receives one line per request: method, path, status, duration. Never bodies or headers. */
   log?: (line: string) => void
   /** Lower argon2id cost, for tests only. */
@@ -53,7 +53,7 @@ export function createApp(options: AppOptions): FetchHandler {
   })
   reconcileAllUserStats(deps.db, deps.now())
   const router = createRouter(allRoutes(deps))
-  const trustProxy = options.trustProxy ?? false
+  const trustProxy = options.trustProxy ?? 'none'
   const log = options.log ?? ((line: string) => console.log(line))
 
   async function handle(req: Request, url: URL, server: ServerLike | undefined, match: ReturnType<typeof router.match>): Promise<Response> {
