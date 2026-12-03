@@ -132,3 +132,51 @@ describe('deleted data does not linger in the database file', () => {
     expect(await residueAfter('avatar')).toBe(0)
   })
 })
+
+describe('moderation migration', () => {
+  function atVersion5(): Database {
+    const db = new Database(':memory:', { strict: true })
+    db.run('PRAGMA foreign_keys = ON')
+    migrate(db, 5)
+    const user = db.query(
+      `INSERT INTO users (id, username, password_hash, joined, created_at, avatar_sticker, avatar_color, showcase, tint, stats)
+       VALUES (?, ?, 'x', '2026-12-01', 0, 'pencil', 'tangerine', '[]', 'tangerine', '{}')`,
+    )
+    user.run(1, 'ada')
+    user.run(2, 'bob')
+    db.run(
+      `INSERT INTO scores (user_id, date, difficulty, ranked, seconds, mistakes, hints, solved_on, submitted_at)
+       VALUES (1, '2026-12-01', 'medium', 1, 402, 0, 0, '2026-12-01', 0)`,
+    )
+    db.run(`INSERT INTO reports (reporter_id, reported_id, reported_username, reason, created_at) VALUES (1, 2, 'bob', 'spam', 0)`)
+    return db
+  }
+
+  const columnsOf = (db: Database, table: string) =>
+    db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all().map((column) => column.name)
+
+  test('adds suspension, hidden and resolution columns, empty on existing rows', () => {
+    const db = atVersion5()
+    expect(migrate(db)).toBe(SCHEMA_VERSION)
+    expect(db.query('SELECT username, suspended_at, suspension_note FROM users ORDER BY id').all()).toEqual([
+      { username: 'ada', suspended_at: null, suspension_note: null },
+      { username: 'bob', suspended_at: null, suspension_note: null },
+    ])
+    expect(db.query('SELECT seconds, hidden_at FROM scores').all()).toEqual([{ seconds: 402, hidden_at: null }])
+    expect(db.query('SELECT reason, resolved_at, resolution FROM reports').all()).toEqual([
+      { reason: 'spam', resolved_at: null, resolution: null },
+    ])
+  })
+
+  test('a migration that fails part-way leaves the database as it was', () => {
+    const db = atVersion5()
+    // A column the migration's last statement adds already exists, so that statement fails after
+    // the users and scores columns were added.
+    db.run('ALTER TABLE reports ADD COLUMN resolution TEXT')
+    expect(() => migrate(db)).toThrow()
+    expect(db.query('SELECT MAX(version) AS v FROM schema_version').get()).toEqual({ v: 5 })
+    expect(columnsOf(db, 'users')).not.toContain('suspended_at')
+    expect(columnsOf(db, 'scores')).not.toContain('hidden_at')
+    expect(columnsOf(db, 'reports')).not.toContain('resolved_at')
+  })
+})

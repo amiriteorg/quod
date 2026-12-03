@@ -119,6 +119,16 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE users ADD COLUMN verified_longest_streak INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE users ADD COLUMN verified_best TEXT;
   `,
+  // Moderation (src/tools/admin.ts), times in epoch milliseconds. A suspended account keeps its row,
+  // so its name stays taken, but other players never see it. A hidden score stays in the table
+  // (and hidden if the player later beats it) but is off every board and out of verified stats.
+  `
+  ALTER TABLE users ADD COLUMN suspended_at INTEGER;
+  ALTER TABLE users ADD COLUMN suspension_note TEXT;
+  ALTER TABLE scores ADD COLUMN hidden_at INTEGER;
+  ALTER TABLE reports ADD COLUMN resolved_at INTEGER;
+  ALTER TABLE reports ADD COLUMN resolution TEXT;
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
