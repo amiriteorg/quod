@@ -1,0 +1,12 @@
+# Run quod-backup.service once a night. Persistent: a night missed while the host was down runs
+# at the next boot.
+[Unit]
+Description=Back up the Quod database to Cloudflare R2 every night
+
+[Timer]
+OnCalendar=*-*-* 04:30:00 UTC
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

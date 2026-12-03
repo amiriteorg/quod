@@ -1,0 +1,19 @@
+# Back up the Quod database to Cloudflare R2 (deploy/backup.sh). Started by quod-backup.timer.
+# Install on optimus: server/README.md, "Backups".
+[Unit]
+Description=Back up the Quod database to Cloudflare R2
+Wants=network-online.target
+After=network-online.target docker.service
+# A failed run (the container restarting during a deploy, a network error) is retried every
+# 10 minutes, at most 4 times in 2 hours; after that the unit stays failed until the next night.
+StartLimitIntervalSec=2h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/quod-backup.env
+ExecStart=/opt/quod-api/deploy/backup.sh
+Restart=on-failure
+RestartSec=10min
+PrivateTmp=true
+NoNewPrivileges=true

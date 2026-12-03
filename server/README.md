@@ -48,10 +48,83 @@ a `HEALTHCHECK` on `/v1/health`. It stops cleanly on `SIGTERM`. `deploy/compose.
 read-only root filesystem (only `/data` and a 64 MB `/tmp` are writable), no Linux capabilities,
 `no-new-privileges`, and limits of 512 MB, 1.5 CPUs and 128 processes; Traefik lets only
 Cloudflare's published ranges reach it. `deploy/deploy.sh` refuses a tree with uncommitted changes,
-so what runs is always the commit `/v1/health` reports. To back up while it runs, use
-SQLite's online backup from a host or sidecar that has `sqlite3`
-(`sqlite3 quod.sqlite ".backup backup.sqlite"`); the image itself does not ship `sqlite3`.
-Copying the files is only safe with the container stopped.
+so what runs is always the commit `/v1/health` reports. Copying the database files is only safe with
+the container stopped; for a copy while it runs, see Backups.
+
+## Backups
+
+Every night at 04:30 UTC (up to 15 minutes later), `quod-backup.timer` on optimus runs
+`deploy/backup.sh`:
+
+1. The API container copies the live database with `VACUUM INTO` and checks the copy's integrity.
+2. The host compresses the copy and encrypts it with [age](https://age-encryption.org) to the
+   backup key's public half. The private half is not on the server.
+3. The host uploads the copy to the Cloudflare R2 bucket `quod-backups` as
+   `daily/quod-<UTC time>.sqlite.gz.age`, and checks the stored size.
+
+A failed run is retried every 10 minutes, up to 4 times; `systemctl status quod-backup` and
+`journalctl -u quod-backup` show what happened. Nothing alerts on a failure yet.
+
+The bucket's rules are set in Cloudflare, not in this repository:
+
+- Each object is deleted after 30 days.
+- Each object is locked for its first 28 days, so even the server's own R2 key cannot delete or
+  overwrite it.
+
+The server's R2 key can reach this bucket only. Pre-deploy copies (`backup-*.sqlite` in the data
+directory) are deleted by the same job after 30 days. A deleted account is therefore gone from every
+copy within 30 days, as the privacy page says.
+
+**Where the pieces are**
+
+- `/etc/quod-backup.env` on optimus, root only: `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`,
+  `R2_SECRET_ACCESS_KEY` and `AGE_RECIPIENT`.
+- On the owner's Mac:
+  - the backup key's private half: `~/.config/quod/backup-age-key.txt`;
+  - an R2 API token for the account: `~/.config/quod/cloudflare-r2-token`.
+
+  Keep a copy of the key somewhere off that Mac: without it no backup can be read.
+
+**Installing on a new host**
+
+1. Install `age`: `apt-get install age`.
+2. Write `/etc/quod-backup.env` with mode 600.
+3. Deploy.
+4. Install and start the timer:
+
+```sh
+install -m 644 /opt/quod-api/deploy/systemd/quod-backup.* /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now quod-backup.timer
+systemctl start quod-backup.service    # one backup now, to check
+```
+
+**Restoring**
+
+1. On the machine with the backup key, fetch, decrypt and check the newest copy (or name an
+   object key):
+
+   ```sh
+   CLOUDFLARE_ACCOUNT_ID=… server/deploy/fetch-backup.sh    # writes quod-restore.sqlite
+   ```
+
+2. Copy the file to optimus, then swap it in with the container stopped. Keep the old files until the
+   restore is confirmed:
+
+   ```sh
+   scp quod-restore.sqlite root@optimus:/root/
+   # then, on optimus:
+   cd /opt/quod-api/deploy && docker compose stop api
+   mkdir data/replaced && mv data/quod.sqlite* data/replaced/
+   mv /root/quod-restore.sqlite data/quod.sqlite && chown 1000:1000 data/quod.sqlite
+   docker compose start api && curl -s https://api.quod.app/v1/health
+   ```
+
+The server migrates an older schema forward at startup. A restored database is behind the devices,
+so each app's next sync gets a `full` answer and uploads what the server lacks. It also brings back
+any account deleted after the copy was made; the privacy page tells players to delete it again or
+write in. Rehearsed on
+2026-12-03: the copy decrypted, passed its integrity check, matched the live row counts and served
+requests from a local server.
 
 ## Moderation
 
