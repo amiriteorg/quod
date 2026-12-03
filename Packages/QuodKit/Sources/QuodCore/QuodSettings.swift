@@ -1,6 +1,6 @@
 import Observation
 import SwiftUI
-#if os(iOS) && canImport(WidgetKit)
+#if os(iOS) && canImport(WidgetKit) && !targetEnvironment(macCatalyst)
 import WidgetKit
 #endif
 
@@ -68,7 +68,7 @@ public final class QuodSettings {
         snap.tint = tint
         snap.style = style
         WidgetSnapshot.save(snap)
-        #if os(iOS) && canImport(WidgetKit)
+        #if os(iOS) && canImport(WidgetKit) && !targetEnvironment(macCatalyst)
         WidgetCenter.shared.reloadAllTimelines()
         #endif
     }
