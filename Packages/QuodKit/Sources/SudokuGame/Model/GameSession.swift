@@ -169,6 +169,8 @@ public final class GameSession {
     @ObservationIgnored private let feedback: (Haptics.Event) -> Void
     @ObservationIgnored private let persist: (SavedGame) -> Void
     @ObservationIgnored private var resumedAt: Date?
+    /// Moves undone since the last new one, for redo. Kept in memory only.
+    private var redoStack: [Move] = []
     @ObservationIgnored private var isActive = true
 
     private static let historyCap = 400
@@ -261,6 +263,49 @@ public final class GameSession {
         feedback(.toggle)
     }
 
+    /// The next (or previous) cell without a digit in reading order, wrapping around the grid.
+    /// From no selection it starts at the top left (or the bottom right going back).
+    public func emptyCell(forward: Bool) -> Int? {
+        let start = game.selected ?? (forward ? -1 : 81)
+        for step in 1...81 {
+            let index = ((start + (forward ? step : -step)) % 81 + 81) % 81
+            if game.digit(at: index) == 0 { return index }
+        }
+        return nil
+    }
+
+    public func selectEmptyCell(forward: Bool) {
+        guard canPlay else { return }
+        guard let target = emptyCell(forward: forward) else { feedback(.deny); return }
+        select(target)
+    }
+
+    /// Runs one keyboard or menu action. False when it does not apply here (no hint to step or close),
+    /// so the key can go on to the system.
+    @discardableResult
+    public func perform(_ action: PlayAction) -> Bool {
+        switch action {
+        case let .enter(digit): enter(digit)
+        case let .note(digit): note(digit)
+        case let .move(rows, cols): moveSelection(rows: rows, cols: cols)
+        case .nextEmpty: selectEmptyCell(forward: true)
+        case .previousEmpty: selectEmptyCell(forward: false)
+        case .erase: erase()
+        case .undo: undo()
+        case .redo: redo()
+        case .togglePause: togglePause()
+        case .toggleNotesMode: toggleMode()
+        case .hint: requestHint()
+        case .advanceHint:
+            guard hint != nil else { return false }
+            advanceHint()
+        case .dismissHint:
+            guard hint != nil else { return false }
+            dismissHint()
+        }
+        return true
+    }
+
     // MARK: Input
 
     /// A number key: writes in pen or toggles a pencil mark, by mode.
@@ -271,6 +316,13 @@ public final class GameSession {
         // Writing the digit a cell already holds does nothing; a double tap must not erase it.
         if game.values[cell] == digit { return }
         write(digit, at: cell)
+    }
+
+    /// Toggles a pencil mark whatever the mode (Shift or Option with a digit).
+    public func note(_ digit: Int) {
+        guard canPlay, let cell = game.selected else { return }
+        if game.isGiven(cell) { feedback(.deny); return }
+        toggleNote(digit, at: cell)
     }
 
     private func toggleNote(_ digit: Int, at cell: Int) {
@@ -403,6 +455,29 @@ public final class GameSession {
 
     public func undo() {
         guard canPlay, let move = game.history.popLast() else { feedback(.deny); return }
+        redoStack.append(capture(move.cells.map(\.index)))
+        restore(move)
+        feedback(.undo)
+        commit()
+    }
+
+    /// Puts back the last undone move. Any new move clears what there was to redo.
+    public func redo() {
+        guard canPlay, let move = redoStack.popLast() else { feedback(.deny); return }
+        appendHistory(capture(move.cells.map(\.index)))
+        restore(move)
+        if game.isSolved, let last = move.cells.first?.index {
+            solve(lastCell: last)
+        } else {
+            feedback(.undo)
+        }
+        commit()
+    }
+
+    public var canUndo: Bool { !game.history.isEmpty }
+    public var canRedo: Bool { !redoStack.isEmpty }
+
+    private func restore(_ move: Move) {
         for snap in move.cells {
             game.values[snap.index] = snap.value
             game.notes[snap.index] = snap.notes
@@ -414,11 +489,7 @@ public final class GameSession {
         }
         game.selected = move.cells.first?.index ?? game.selected
         hint = nil
-        feedback(.undo)
-        commit()
     }
-
-    public var canUndo: Bool { !game.history.isEmpty }
 
     /// Toggle live auto-notes on or off. When on, every open cell with 2+ options shows its candidates;
     /// turning it off removes all auto-notes while keeping the player's own manual notes.
@@ -460,6 +531,7 @@ public final class GameSession {
         isSolved = false
         hint = nil
         mode = .pen
+        redoStack = []
         feedback(.undo)
         syncClock()
         commit()
@@ -595,10 +667,20 @@ public final class GameSession {
 
     // MARK: Plumbing
 
+    /// Records a new move for undo. A new move ends any chance to redo.
     private func remember(_ cells: [Int]) {
-        game.history.append(Move(cells: cells.map {
+        appendHistory(capture(cells))
+        redoStack.removeAll()
+    }
+
+    private func capture(_ cells: [Int]) -> Move {
+        Move(cells: cells.map {
             CellSnapshot(index: $0, value: game.values[$0], notes: game.notes[$0], autoHidden: game.autoNotesHidden?[$0] ?? 0)
-        }))
+        })
+    }
+
+    private func appendHistory(_ move: Move) {
+        game.history.append(move)
         if game.history.count > Self.historyCap { game.history.removeFirst(game.history.count - Self.historyCap) }
     }
 
