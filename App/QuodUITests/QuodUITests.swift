@@ -39,8 +39,10 @@ final class QuodUITests: XCTestCase {
         openPractice(app, "easy")
 
         let hint = app.buttons["Hint"]
+        // The banner's actions since the progressive hints: a nudge offers Reveal (or Show cell), then
+        // Place N; chains step with Next or Apply & next; mistakes offer Clear it or Clear N.
         let action = app.buttons.matching(NSPredicate(
-            format: "label BEGINSWITH 'Place ' OR label == 'Next' OR label == 'Clear it'")).firstMatch
+            format: "label BEGINSWITH 'Place ' OR label BEGINSWITH 'Clear ' OR label IN {'Next', 'Apply & next', 'Reveal', 'Show cell'}")).firstMatch
         let solved = app.staticTexts["Solved"]
         // An easy grid has about 50 open cells; each needs a hint and at most a few banner taps.
         var taps = 0
