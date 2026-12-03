@@ -78,6 +78,8 @@ struct SudokuSettingsView: View {
                     .font(theme.uiFont(13, weight: .regular))
                     .foregroundStyle(theme.palette.inkSoft)
                     .padding(.vertical, 4)
+                    RateQuodRow()
+                    ShareQuodRow()
                     HStack {
                         Text("Version")
                         Spacer()
