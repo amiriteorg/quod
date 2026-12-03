@@ -150,15 +150,16 @@ private struct StreakWidgetView: View {
                 VoxelQ(size: 16, onDark: scheme == .dark, tint: entry.snapshot.tint)
                 Spacer()
                 HStack(spacing: 4) {
-                    Image(systemName: done ? "checkmark.circle.fill" : (entry.isEveningNudge ? "exclamationmark.circle.fill" : "clock"))
+                    Image(systemName: done ? "checkmark.circle.fill" : (entry.isEveningNudge ? "moon.fill" : "clock"))
                         .font(.system(size: 10, weight: .bold))
-                    Text(done ? "Safe" : (entry.isEveningNudge ? "Tonight" : "Today"))
+                    Text(done ? "Done" : (entry.isEveningNudge ? "Tonight" : "Today"))
                         .font(.system(size: 10, weight: .bold))
                 }
-                .foregroundStyle(done ? accent : (entry.isEveningNudge ? theme.palette.accentInk : theme.palette.inkSoft))
+                // The evening is a reminder, not an alarm: the same quiet ink as the day.
+                .foregroundStyle(done ? accent : theme.palette.inkSoft)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(done ? accent.opacity(0.14) : (entry.isEveningNudge ? accent : theme.palette.surfaceHigh)))
+                .background(Capsule().fill(done ? accent.opacity(0.14) : theme.palette.surfaceHigh))
             }
 
             Spacer(minLength: 6)
@@ -215,7 +216,7 @@ private struct StreakWidgetView: View {
             }
             Text(entry.effectiveDoneToday
                  ? "\(entry.effectiveSolvedToday) of 3 dailies solved"
-                 : (entry.isEveningNudge ? "Solve a daily tonight to keep it" : "Daily Sudoku ready"))
+                 : (entry.isEveningNudge ? "Still time for today’s daily" : "Daily Sudoku ready"))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -343,7 +344,7 @@ private struct DailySmartWidgetView: View {
                 }
                 Text(done
                      ? (solved == 3 ? "Full set today!" : "\(solved) of 3 solved")
-                     : (entry.isEveningNudge ? "Keep your streak lit" : "Solve a daily today"))
+                     : (entry.isEveningNudge ? "Today’s dailies are waiting" : "Solve a daily today"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(entry.isEveningNudge && !done ? accent : theme.palette.inkSoft)
                     .lineLimit(1)
