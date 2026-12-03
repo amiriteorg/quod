@@ -56,10 +56,11 @@ Copying the files is only safe with the container stopped.
 ## Behaviour the contract leaves open
 
 - **Status codes.** One status per error code: 400 for `bad_request`, `invalid_username`,
-  `weak_password`, `invalid_profile`, `self`, `invalid_solution`, `implausible_time`,
-  `future_date`; 401 `unauthorized`, `invalid_credentials`; 404 `not_found`;
+  `weak_password`, `invalid_profile`, `invalid_image`, `self`, `invalid_solution`,
+  `implausible_time`, `future_date`; 401 `unauthorized`, `invalid_credentials`; 404 `not_found`;
   405 `method_not_allowed` (with `Allow`); 409 `username_taken`; 413 `payload_too_large`
-  (bodies over 16 KB); 429 `rate_limited` (with `Retry-After`); 500 `internal`.
+  (JSON bodies over 16 KB, avatars over 256 KB); 429 `rate_limited` (with `Retry-After`);
+  500 `internal`.
 - **Defaults.** A new profile has avatar `{sticker: "pencil", color: "tangerine"}`, tint
   `tangerine`, no title, an empty showcase and zeroed stats.
 - **Rate limits** are in memory and reset on restart. Auth endpoints (`/v1/auth/*`) count per
