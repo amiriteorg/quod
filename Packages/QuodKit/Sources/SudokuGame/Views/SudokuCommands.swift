@@ -27,8 +27,10 @@ struct PlayMenuState: Equatable {
 }
 
 /// What the menu bar can do to the puzzle on screen. A `PlayView` publishes one while it is open.
-/// It compares by state, so the menu bar updates (and its shortcuts re-enable) when the state does.
+/// It compares by puzzle and state, so the menu bar updates (and its shortcuts re-enable) when
+/// either does, and never keeps the actions of a puzzle that has gone.
 struct PlayMenuTarget: Equatable {
+    let session: ObjectIdentifier
     let state: PlayMenuState
     let perform: (PlayAction) -> Void
     let setAutoNotes: (Bool) -> Void
@@ -36,7 +38,7 @@ struct PlayMenuTarget: Equatable {
     let newPuzzle: () -> Void
     let showSettings: () -> Void
 
-    static func == (a: Self, b: Self) -> Bool { a.state == b.state }
+    static func == (a: Self, b: Self) -> Bool { a.session == b.session && a.state == b.state }
 }
 
 /// Opens Settings from wherever the window is.

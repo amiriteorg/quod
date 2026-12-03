@@ -98,6 +98,7 @@ struct PlayView: View {
         .focusEffectDisabled()
         .onKeyPress(phases: .down, action: handleKey)
         .focusedSceneValue(\.sudokuPlay, PlayMenuTarget(
+            session: ObjectIdentifier(session),
             state: menuState,
             perform: { perform($0) },
             setAutoNotes: { on in withAnimation(.easeOut(duration: 0.2)) { session.setAutoNotes(on) } },
