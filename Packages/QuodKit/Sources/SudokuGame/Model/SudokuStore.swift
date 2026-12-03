@@ -34,7 +34,7 @@ public actor PuzzleFactory {
 @Observable
 public final class SudokuStore {
     public static let shared = SudokuStore(root: LaunchOptions.storageRoot, today: { LaunchOptions.today ?? Day.today() },
-                                           profile: .shared)
+                                           profile: .shared, server: Account.shared)
 
     public private(set) var games: [String: SavedGame]
     public private(set) var records: [SolveRecord]
@@ -53,17 +53,32 @@ public final class SudokuStore {
     @ObservationIgnored public let profile: ProfileStore
     @ObservationIgnored public let pendingScores: PendingScoreQueue
 
+    // Cross-device sync, run by SudokuStore+Sync.swift.
+    @ObservationIgnored let server: (any ProgressServer)?
+    @ObservationIgnored let ledgerFile: JSONStore<SyncLedger>
+    @ObservationIgnored var ledger: SyncLedger
+    /// How long after a change to push it. Nil pushes only when asked (tests).
+    @ObservationIgnored var pushDelay: Duration? = .seconds(3)
+    @ObservationIgnored var pushTimer: Task<Void, Never>?
+    @ObservationIgnored var syncChain: Task<Void, Never>?
+    @ObservationIgnored var sessions: [String: [WeakSession]] = [:]
+
     struct Meta: Codable {
         var trophies: [String: Date]
         var nextPractice: [String: Int]
     }
 
-    public init(root: URL? = nil, today: @escaping () -> Day = { Day.today() }, profile: ProfileStore? = nil) {
+    /// `server` is where a signed-in player's games and solves sync; nil keeps everything here.
+    public init(root: URL? = nil, today: @escaping () -> Day = { Day.today() }, profile: ProfileStore? = nil,
+                server: (any ProgressServer)? = nil) {
         self.profile = profile ?? ProfileStore(root: root)
+        self.server = server
         pendingScores = PendingScoreQueue(root: root)
         gamesFile = JSONStore(namespace: "sudoku", name: "games", root: root)
         recordsFile = JSONStore(namespace: "sudoku", name: "records", root: root)
         metaFile = JSONStore(namespace: "sudoku", name: "meta", root: root)
+        ledgerFile = JSONStore(namespace: "sudoku", name: "sync", root: root)
+        ledger = ledgerFile.load() ?? SyncLedger()
         self.today = today
         lastObservedDay = today()
         games = gamesFile.loadLossy() ?? [:]
@@ -253,12 +268,15 @@ public final class SudokuStore {
         game.updatedAt = Date()
         games[game.id] = game
         gamesFile.save(games)
+        noteChanged(game.id)
         publishWidgetSnapshot()
     }
 
+    /// Abandon a game: it goes from the player's other devices too.
     public func discard(_ id: String) {
         games[id] = nil
         gamesFile.save(games)
+        noteRemoved(id)
         publishWidgetSnapshot()
     }
 
@@ -287,6 +305,7 @@ public final class SudokuStore {
             // Solved before (a widget or archive replay): keep the first solve, award nothing again.
             games[game.id] = nil
             gamesFile.save(games)
+            noteRemoved(game.id)
             return Result(record: earlier, previousBest: previousBest, isNewBest: false,
                           streak: streakBefore, streakGrew: false, earned: [], stickers: [],
                           titles: [], levelUps: [], isReplay: true)
@@ -298,8 +317,10 @@ public final class SudokuStore {
             style: style, appearance: appearance)
         records.append(record)
         recordsFile.save(records)
+        noteSolved(record.id)
         games[game.id] = nil
         gamesFile.save(games)
+        noteRemoved(game.id)
 
         let isNewBest = record.countsForBest && previousBest.map { record.seconds < $0 } == true
         let streak = currentStreak
@@ -405,6 +426,7 @@ public final class SudokuStore {
 
     /// Forget, on this device, every game in progress, every solve and every trophy, and start practice
     /// numbering over. Settings, the profile look, stickers, titles and any account are not touched.
+    /// Nothing is deleted from the account: signed in, the next sync brings its games and solves back.
     public func resetProgress() {
         games = [:]
         records = []
@@ -413,6 +435,31 @@ public final class SudokuStore {
         gamesFile.save(games)
         recordsFile.save(records)
         saveMeta()
+        forgetSyncProgress()
+        publishWidgetSnapshot()
+    }
+
+    // MARK: Sync
+
+    /// Take the games and solves a sync merged (nil: unchanged), and bring everything derived from
+    /// them up to date: trophies earned by solves made elsewhere, stickers, practice numbering, widgets.
+    func applySynced(games merged: [String: SavedGame]?, records mergedRecords: [SolveRecord]?) {
+        if let merged {
+            games = merged
+            gamesFile.save(games)
+        }
+        if let mergedRecords {
+            records = mergedRecords
+            recordsFile.save(records)
+            var gained = false
+            for (id, earned) in Trophies.replay(records) where trophies[id] == nil {
+                trophies[id] = earned
+                gained = true
+            }
+            if gained { saveMeta() }
+            reconcileRewards()
+        }
+        healPracticeNumbers()
         publishWidgetSnapshot()
     }
 }

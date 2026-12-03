@@ -547,6 +547,21 @@ public final class GameSession {
         commit()
     }
 
+    /// Take a newer copy of this game from another device (see `ProgressMerge`). The store calls
+    /// this only when nothing here is unsynced, and already holds the copy, so nothing is saved.
+    /// The undo history starts empty, the clock carries on from the copy's time, and the
+    /// selection and pause stay as they are on this screen.
+    public func adopt(_ remote: SavedGame) {
+        guard remote.id == game.id, !isSolved, !remote.completed else { return }
+        let selection = game.selected
+        game = remote
+        game.history = []
+        game.selected = selection ?? remote.selected
+        if resumedAt != nil { resumedAt = Date() }
+        redoStack = []
+        hint = nil
+    }
+
     // MARK: Hints
 
     public func requestHint() {
