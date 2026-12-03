@@ -364,6 +364,7 @@ struct SocialView: View {
                         }
                     } else {
                         signedOut
+                        PublicLeaderboardPanel(account: account, store: store, refreshNonce: refreshNonce)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -373,7 +374,7 @@ struct SocialView: View {
             }
             .refreshable {
                 store.refreshDay()
-                guard account.isSignedIn else { return }
+                guard account.isSignedIn else { refreshNonce += 1; return }
                 await account.refresh()
                 await store.syncOnline(using: account)
                 refreshNonce += 1
