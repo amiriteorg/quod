@@ -74,6 +74,7 @@ struct PadView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .contentShape(Capsule())
+            .hoverWash(Capsule())
         }
         .buttonStyle(.press(scale: 0.96, haptic: nil))
         .accessibilityValue(session.game.autoNotes ? "On" : "Off")
@@ -102,6 +103,7 @@ private struct ToolButton: View {
             .foregroundStyle(isOn ? theme.palette.accent : theme.palette.ink.opacity(enabled ? 0.9 : 0.35))
             .frame(maxWidth: .infinity, minHeight: 52)
             .contentShape(Rectangle())
+            .hoverWash(RoundedRectangle(cornerRadius: theme.isPixel ? 2 : 12, style: .continuous))
         }
         .buttonStyle(.press(scale: 0.9, haptic: nil))
         .accessibilityAddTraits(isOn ? .isSelected : [])
@@ -122,6 +124,7 @@ private struct EraseKey: View {
                     .font(.system(size: 22, weight: .regular))
                     .foregroundStyle(theme.palette.ink)
             }
+            .hoverWash(RoundedRectangle(cornerRadius: theme.isPixel ? 2 : 12, style: .continuous))
         }
         .buttonStyle(.press(scale: 0.94, haptic: nil))
         .accessibilityLabel("Erase")
@@ -170,6 +173,7 @@ private struct NumberKey: View {
                                       lineWidth: isFocus ? 1.5 : (theme.isPixel ? 2 : 0.5))
                 label
             }
+            .hoverWash(keyShape)
             .opacity(isFinished ? 0.28 : 1)
             .animation(.easeOut(duration: 0.25), value: isFinished)
         }
@@ -208,6 +212,30 @@ private struct NumberKey: View {
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.84), value: isPencil)
         .animation(.easeOut(duration: 0.2), value: countMode)
+    }
+}
+
+/// A faint wash under the pointer, so a mouse can see what it is over. Touch never hovers.
+private struct HoverWash<S: Shape>: ViewModifier {
+    @Environment(\.theme) private var theme
+    @Environment(\.isEnabled) private var isEnabled
+    let shape: S
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                shape.fill(theme.palette.ink.opacity(hovering && isEnabled ? 0.06 : 0))
+                    .allowsHitTesting(false)
+            }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .onHover { hovering = $0 }
+    }
+}
+
+private extension View {
+    func hoverWash(_ shape: some Shape) -> some View {
+        modifier(HoverWash(shape: shape))
     }
 }
 

@@ -160,9 +160,15 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
             ?? "easy"
     }
 
+    /// Nil on the Mac: it has no widgets and no app group, and touching another app's group
+    /// container there asks the user for permission.
     private static var containerURL: URL? {
+        #if targetEnvironment(macCatalyst)
+        nil
+        #else
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)?
             .appendingPathComponent(fileName)
+        #endif
     }
 
     public static func save(_ snapshot: WidgetSnapshot) {

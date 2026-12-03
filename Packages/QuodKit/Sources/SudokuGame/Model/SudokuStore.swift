@@ -3,7 +3,7 @@ import Observation
 import QuodCore
 import QuodOnline
 import SudokuEngine
-#if os(iOS) && canImport(WidgetKit)
+#if os(iOS) && canImport(WidgetKit) && !targetEnvironment(macCatalyst)
 import WidgetKit
 #endif
 
@@ -356,7 +356,7 @@ public final class SudokuStore {
             style: style
         )
         WidgetSnapshot.save(snapshot)
-        #if os(iOS) && canImport(WidgetKit)
+        #if os(iOS) && canImport(WidgetKit) && !targetEnvironment(macCatalyst)
         WidgetCenter.shared.reloadAllTimelines()
         #endif
     }

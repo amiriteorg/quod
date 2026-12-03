@@ -1,4 +1,4 @@
-#if os(iOS)
+#if os(iOS) && !targetEnvironment(macCatalyst)
 import UIKit
 #endif
 
@@ -6,9 +6,10 @@ import UIKit
 @MainActor
 public enum AppIcon {
     /// Switch the home-screen icon to the one for `tint`. iOS confirms the change with its own alert,
-    /// so this runs only when the icon actually differs, and never under UI tests.
+    /// so this runs only when the icon actually differs, and never under UI tests. The Mac has
+    /// one icon, so there it does nothing.
     public static func match(_ tint: Tint) {
-        #if os(iOS)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
         guard !LaunchOptions.isUITest else { return }
         let app = UIApplication.shared
         guard app.supportsAlternateIcons, app.alternateIconName != tint.appIconName else { return }

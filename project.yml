@@ -57,6 +57,63 @@ targets:
         # One icon per selectable accent; the app switches to the one matching the chosen color.
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Ocean AppIcon-Iris AppIcon-Rose AppIcon-Graphite"
         CODE_SIGN_STYLE: Automatic
+  # The Mac app: Mac Catalyst in the Mac idiom, built from the same sources as the iPhone app.
+  # A target of its own so the iPhone target (and its App Store listing) stays iPhone only.
+  # Its bundle ID is the iOS one with Catalyst's "maccatalyst." prefix, so it never touches the iOS app's record.
+  # No widget extension on the Mac.
+  QuodMac:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/Quod
+        excludes:
+          - Info.plist
+          - Quod.entitlements
+      - path: App/QuodMac
+        excludes:
+          - Info.plist
+          - QuodMac.entitlements
+    dependencies:
+      - package: QuodKit
+        product: QuodCore
+      - package: QuodKit
+        product: SudokuGame
+    info:
+      path: App/QuodMac/Info.plist
+      properties:
+        CFBundleDisplayName: Quod
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.puzzle-games
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        # One window: two windows on the same puzzle would fight over its save.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: app.quod.games
+            CFBundleURLSchemes:
+              - quod
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.quod.games
+        # Xcode 27 no longer honors DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER; this is what it derived.
+        "PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]": maccatalyst.app.quod.games
+        SUPPORTS_MACCATALYST: YES
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+        # 2 is iPad, which Catalyst requires; 6 is the Mac idiom ("Optimize Interface for Mac").
+        TARGETED_DEVICE_FAMILY: "2,6"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        DEVELOPMENT_TEAM: XKA8CGC2AB
+        PRODUCT_NAME: Quod
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        CODE_SIGN_ENTITLEMENTS: App/QuodMac/QuodMac.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
   QuodWidgets:
     type: app-extension
     platform: iOS
@@ -104,3 +161,7 @@ schemes:
     test:
       targets:
         - QuodUITests
+  QuodMac:
+    build:
+      targets:
+        QuodMac: all

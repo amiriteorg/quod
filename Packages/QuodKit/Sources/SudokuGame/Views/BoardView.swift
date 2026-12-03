@@ -12,6 +12,8 @@ struct BoardView: View {
     var hidden = false
 
     @State private var dragCell: Int?
+    /// The cell under the pointer, on a Mac or an iPad with a trackpad.
+    @State private var hoverCell: Int?
 
     var body: some View {
         GeometryReader { proxy in
@@ -19,6 +21,7 @@ struct BoardView: View {
             let cell = side / 9
             ZStack(alignment: .topLeading) {
                 cells(cell: cell)
+                hover(cell: cell)
                 selection(cell: cell)
                 GridLines(theme: theme)
                     .allowsHitTesting(false)
@@ -33,6 +36,9 @@ struct BoardView: View {
             .overlay(boardShape.strokeBorder(theme.palette.boxRule, lineWidth: theme.boxRuleWidth))
             .contentShape(Rectangle())
             .gesture(drag(cell: cell))
+            .onContinuousHover { phase in
+                if case let .active(point) = phase { hoverCell = cellIndex(at: point, cell: cell) } else { hoverCell = nil }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Sudoku grid")
@@ -92,6 +98,19 @@ struct BoardView: View {
                 .frame(width: cell - inset * 2, height: cell - inset * 2)
                 .offset(x: CGFloat(Board.col(s)) * cell + inset, y: CGFloat(Board.row(s)) * cell + inset)
                 .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.92), value: s)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// A soft ring on the cell a click would select.
+    @ViewBuilder
+    private func hover(cell: CGFloat) -> some View {
+        if let h = hoverCell, h != session.game.selected, !hidden, !session.isSolved {
+            let inset: CGFloat = theme.isPixel ? 0 : 1.5
+            RoundedRectangle(cornerRadius: theme.isPixel ? 0 : 5, style: .continuous)
+                .strokeBorder(theme.palette.accent.opacity(0.5), lineWidth: 1.5)
+                .frame(width: cell - inset * 2, height: cell - inset * 2)
+                .offset(x: CGFloat(Board.col(h)) * cell + inset, y: CGFloat(Board.row(h)) * cell + inset)
                 .allowsHitTesting(false)
         }
     }
