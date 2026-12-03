@@ -1,0 +1,11 @@
+# Upload the erasure notes (src/erasures.ts) whenever the server rewrites them: after an account
+# deletion or an avatar removal. Install on optimus: server/README.md, "Backups".
+[Unit]
+Description=Watch the Quod erasure notes for changes
+
+[Path]
+PathChanged=/opt/quod-api/deploy/data/erasures.json
+Unit=quod-erasures.service
+
+[Install]
+WantedBy=paths.target

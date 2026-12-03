@@ -1,0 +1,16 @@
+# Upload the erasure notes to R2 (deploy/backup.sh erasures). Started by quod-erasures.path.
+[Unit]
+Description=Upload the Quod erasure notes to Cloudflare R2
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=2h
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/quod-backup.env
+ExecStart=/opt/quod-api/deploy/backup.sh erasures
+Restart=on-failure
+RestartSec=5min
+PrivateTmp=true
+NoNewPrivileges=true
