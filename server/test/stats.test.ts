@@ -20,6 +20,33 @@ describe('streakFromDays', () => {
   })
 })
 
+describe('verified stats count only solves submitted while the day was current', () => {
+  const STATS_BODY = { solved: 0, streak: 0, longestStreak: 0, best: { easy: null, medium: null, hard: null }, trophies: 0, stickers: 0 }
+
+  test('back-submitting past dailies builds no verified streak or solve count', async () => {
+    const h = setup()
+    const { token } = await h.register('cheater')
+    for (let day = 1; day <= 28; day++) {
+      const date = `2026-11-${String(day).padStart(2, '0')}`
+      expect((await h.call('POST', '/v1/scores', { token, body: score(date, { difficulty: 'easy', seconds: 60 }) })).status).toBe(201)
+    }
+    await h.call('PUT', '/v1/me/stats', { token, body: STATS_BODY })
+    const stats = (await h.call('GET', '/v1/me', { token })).body.profile.stats
+    expect({ solved: stats.solved, streak: stats.streak, longestStreak: stats.longestStreak }).toEqual({ solved: 0, streak: 0, longestStreak: 0 })
+  })
+
+  test('a solve the offline queue delivers up to 84 h after the date began still counts', async () => {
+    // START is 2026-12-02T12:00Z, exactly 84 h after 2026-11-29T00:00Z.
+    const h = setup()
+    const { token } = await h.register('ada')
+    await h.call('POST', '/v1/scores', { token, body: score('2026-11-29', { difficulty: 'easy', seconds: 60 }) })
+    h.advance(1)
+    await h.call('POST', '/v1/scores', { token, body: score('2026-11-28', { difficulty: 'easy', seconds: 60 }) })
+    const stats = (await h.call('GET', '/v1/me', { token })).body.profile.stats
+    expect({ solved: stats.solved, longestStreak: stats.longestStreak }).toEqual({ solved: 1, longestStreak: 1 })
+  })
+})
+
 describe('server stats & streak reconciliation', () => {
   test('POST /scores immediately updates users.stats and public players without PUT /me/stats', async () => {
     const h = setup()
@@ -85,14 +112,15 @@ describe('server stats & streak reconciliation', () => {
     expect(me.body.profile.stats.longestStreak).toBe(3)
     expect(me.body.profile.stats.best.easy).toBe(120)
 
-    // Archive solve (solvedOn != date) adds to solved, does NOT extend streak
+    // An archive solve (submitted long after its date) counts towards bests, but not towards the
+    // verified solve count or streak, which only count solves submitted while the day was current.
     await h.call('POST', '/v1/scores', {
       token: ada.token,
       body: score('2026-11-20', { difficulty: 'easy', seconds: 95, solvedOn: '2026-12-04' }),
     })
 
     me = await h.call('GET', '/v1/me', { token: ada.token })
-    expect(me.body.profile.stats.solved).toBe(5)
+    expect(me.body.profile.stats.solved).toBe(4)
     expect(me.body.profile.stats.streak).toBe(3)
     expect(me.body.profile.stats.best.easy).toBe(95)
   })

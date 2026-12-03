@@ -50,6 +50,14 @@ export function decayStaleStreak(stats: Stats, updatedAt: number | null, nowMs: 
   return stats
 }
 
+/**
+ * SQL predicate: the row was submitted while its date was still current somewhere, or soon after:
+ * from D - 14 h (UTC+14) to D + 36 h (UTC-12), plus the 48 h the app's offline queue holds a
+ * solve. Past dailies back-submitted later stay as history but build no streak or solve count.
+ */
+const SUBMITTED_ON_TIME = `submitted_at BETWEEN CAST(strftime('%s', date) AS INTEGER) * 1000 - ${14 * 3_600_000}
+                          AND CAST(strftime('%s', date) AS INTEGER) * 1000 + ${(36 + 48) * 3_600_000}`
+
 /** Compute verified stats strictly from a player's rows in `scores`. */
 export function statsFromScores(
   db: Database,
@@ -59,12 +67,14 @@ export function statsFromScores(
   const solved =
     db
       .query<{ n: number }, [number]>(
-        'SELECT COUNT(*) AS n FROM (SELECT DISTINCT date, difficulty FROM scores WHERE user_id = ?)',
+        `SELECT COUNT(*) AS n FROM (SELECT DISTINCT date, difficulty FROM scores WHERE user_id = ? AND ${SUBMITTED_ON_TIME})`,
       )
       .get(userId)?.n ?? 0
 
   const dayRows = db
-    .query<{ date: string }, [number]>('SELECT DISTINCT date FROM scores WHERE user_id = ? AND date = solved_on')
+    .query<{ date: string }, [number]>(
+      `SELECT DISTINCT date FROM scores WHERE user_id = ? AND date = solved_on AND ${SUBMITTED_ON_TIME}`,
+    )
     .all(userId)
   const dayNums = dayRows.map((r) => dayNumber(r.date)).filter((d): d is number => d !== null)
   const { current, longest } = streakFromDays(dayNums, today)
