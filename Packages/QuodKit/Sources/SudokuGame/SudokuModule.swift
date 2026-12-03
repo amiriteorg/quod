@@ -94,6 +94,7 @@ public struct SudokuRootView: View {
         .task {
             await syncAccountState()
         }
+        .housekeeping(store: store)
     }
 
     private func syncAccountState() async {

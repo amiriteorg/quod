@@ -56,6 +56,8 @@ struct SudokuSettingsView: View {
                 }
                 .listRowBackground(theme.palette.surface)
 
+                ReminderSettingsSection()
+
                 Section {
                     HStack(spacing: 14) {
                         VoxelQ(size: 36, onDark: theme.isDark)
