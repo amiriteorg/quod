@@ -57,8 +57,8 @@ struct ArchiveView: View {
                     .foregroundStyle(theme.palette.ink)
                     .contentTransition(.numericText())
                 Spacer()
-                monthButton("chevron.left", enabled: month > first) { step(-1) }
-                monthButton("chevron.right", enabled: month < last) { step(1) }
+                monthButton("chevron.left", label: "Previous month", enabled: month > first) { step(-1) }
+                monthButton("chevron.right", label: "Next month", enabled: month < last) { step(1) }
             }
             HStack(spacing: 0) {
                 ForEach(Array(Month.weekdaySymbols().enumerated()), id: \.offset) { _, symbol in
@@ -102,16 +102,19 @@ struct ArchiveView: View {
         withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) { month = month.adding(months: delta) }
     }
 
-    private func monthButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+    private func monthButton(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
                 .frame(width: 36, height: 36)
                 .background(Circle().fill(theme.palette.background.opacity(0.7)))
                 .foregroundStyle(enabled ? theme.palette.ink : theme.palette.inkFaint)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.press(haptic: nil))
         .disabled(!enabled)
+        .accessibilityLabel(label)
     }
 
     private var summary: some View {

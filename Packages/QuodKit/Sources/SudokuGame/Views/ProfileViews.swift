@@ -874,9 +874,12 @@ struct ProfileEditor: View {
                     }
 
                     section("Avatar photo") {
+                        // PhotosPicker builds its label off the main actor: hand it values, not view state.
+                        let photoTitle = hasCustomPhoto ? "Change photo" : "Upload photo"
+                        let theme = theme
                         HStack(spacing: 10) {
                             PhotosPicker(selection: $photoSelection, matching: .images, photoLibrary: .shared()) {
-                                Label(hasCustomPhoto ? "Change photo" : "Upload photo", systemImage: "photo.on.rectangle.angled")
+                                Label(photoTitle, systemImage: "photo.on.rectangle.angled")
                                     .font(theme.uiFont(14, weight: .semibold))
                                     .foregroundStyle(theme.palette.accentInk)
                                     .padding(.horizontal, 16)

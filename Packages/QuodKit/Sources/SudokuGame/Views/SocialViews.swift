@@ -815,8 +815,13 @@ struct FriendsPanel: View {
                         actionButton("Accept") { try await account.addFriend(p.username) }
                         Button {
                             Task {
-                                try? await account.removeFriend(p.username)
-                                Haptics.shared.play(.erase)
+                                do {
+                                    try await account.removeFriend(p.username)
+                                    Haptics.shared.play(.erase)
+                                } catch let failure as APIError {
+                                    error = failure.friendlyMessage
+                                    Haptics.shared.play(.deny)
+                                } catch {}
                                 await reload()
                             }
                         } label: {
@@ -1125,8 +1130,7 @@ struct PlayerSheet: View {
             .confirmationDialog("Remove \(username) from friends?", isPresented: $confirmingRemove, titleVisibility: .visible) {
                 Button("Remove friend", role: .destructive) {
                     Task {
-                        try? await account.removeFriend(username)
-                        Haptics.shared.play(.erase)
+                        await act(.erase) { try await account.removeFriend(username) }
                         await fetch()
                     }
                 }
@@ -1134,9 +1138,7 @@ struct PlayerSheet: View {
             .confirmationDialog("Block \(username)?", isPresented: $confirmingBlock, titleVisibility: .visible) {
                 Button("Block", role: .destructive) {
                     Task {
-                        try? await account.block(username)
-                        Haptics.shared.play(.erase)
-                        dismiss()
+                        if await act(.erase, { try await account.block(username) }) { dismiss() }
                     }
                 }
             } message: {
@@ -1146,9 +1148,10 @@ struct PlayerSheet: View {
                 TextField("What’s wrong?", text: $reason)
                 Button("Send") {
                     Task {
-                        try? await account.report(username, reason: reason)
-                        reason = ""
-                        note = "Thanks. We’ll take a look."
+                        if await act(.place, { try await account.report(username, reason: reason) }) {
+                            reason = ""
+                            note = "Thanks. We’ll take a look."
+                        }
                     }
                 }
                 Button("Cancel", role: .cancel) {}
@@ -1161,6 +1164,24 @@ struct PlayerSheet: View {
             .task { await fetch() }
         }
         .presentationDetents([.large])
+    }
+
+    /// Runs a friend, block or report action. Success plays `haptic`; a failure says why in the
+    /// sheet and plays the deny haptic, rather than looking as if it worked.
+    @discardableResult
+    private func act(_ haptic: Haptics.Event, _ run: () async throws -> Void) async -> Bool {
+        note = nil
+        do {
+            try await run()
+            Haptics.shared.play(haptic)
+            return true
+        } catch let failure as APIError {
+            note = failure.friendlyMessage
+        } catch {
+            note = "Something went wrong."
+        }
+        Haptics.shared.play(.deny)
+        return false
     }
 
     private func fetch() async {
@@ -1194,8 +1215,7 @@ struct PlayerSheet: View {
         case .blocked:
             Button {
                 Task {
-                    try? await account.unblock(username)
-                    Haptics.shared.play(.place)
+                    await act(.place) { try await account.unblock(username) }
                     await fetch()
                 }
             } label: {
@@ -1218,8 +1238,7 @@ struct PlayerSheet: View {
         case .outgoing:
             Button {
                 Task {
-                    try? await account.removeFriend(username)
-                    Haptics.shared.play(.erase)
+                    await act(.erase) { try await account.removeFriend(username) }
                     await fetch()
                 }
             } label: {
@@ -1234,8 +1253,7 @@ struct PlayerSheet: View {
             HStack(spacing: 10) {
                 Button {
                     Task {
-                        try? await account.removeFriend(username)
-                        Haptics.shared.play(.erase)
+                        await act(.erase) { try await account.removeFriend(username) }
                         await fetch()
                     }
                 } label: {
@@ -1249,8 +1267,7 @@ struct PlayerSheet: View {
 
                 Button {
                     Task {
-                        try? await account.addFriend(username)
-                        Haptics.shared.play(.place)
+                        await act(.place) { try await account.addFriend(username) }
                         await fetch()
                     }
                 } label: {
@@ -1265,8 +1282,7 @@ struct PlayerSheet: View {
         case .none:
             Button {
                 Task {
-                    try? await account.addFriend(username)
-                    Haptics.shared.play(.place)
+                    await act(.place) { try await account.addFriend(username) }
                     await fetch()
                 }
             } label: {
@@ -1286,6 +1302,7 @@ struct BlockedAccountsSheet: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     let account: Account
+    @State private var failure: String?
 
     var body: some View {
         NavigationStack {
@@ -1306,8 +1323,14 @@ struct BlockedAccountsSheet: View {
                                 Spacer()
                                 Button("Unblock") {
                                     Task {
-                                        try? await account.unblock(name)
-                                        Haptics.shared.play(.place)
+                                        do {
+                                            try await account.unblock(name)
+                                            Haptics.shared.play(.place)
+                                            failure = nil
+                                        } catch {
+                                            failure = (error as? APIError)?.friendlyMessage ?? "Something went wrong."
+                                            Haptics.shared.play(.deny)
+                                        }
                                     }
                                 }
                                 .font(theme.uiFont(14, weight: .semibold))
@@ -1322,6 +1345,12 @@ struct BlockedAccountsSheet: View {
                     }
                     .card(padding: 4)
                     .padding(20)
+                }
+                if let failure {
+                    Text(failure)
+                        .font(theme.uiFont(13))
+                        .foregroundStyle(theme.palette.error)
+                        .padding(.horizontal, 20)
                 }
             }
             .background(ThemedBackground())

@@ -16,8 +16,9 @@ public struct VoxelQ: View {
         self.tint = tint
     }
 
-    private static let glyph = [".###.", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"].map(Array.init)
-    private static let tail: Set<[Int]> = [[3, 2], [4, 3], [5, 4]]
+    // Immutable and Sendable, so the Canvas renderer may read them off the main actor.
+    nonisolated private static let glyph = [".###.", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"].map(Array.init)
+    nonisolated private static let tail: Set<[Int]> = [[3, 2], [4, 3], [5, 4]]
 
     public var body: some View {
         let tail = (tint ?? theme.tint).voxel
@@ -71,7 +72,7 @@ public struct QuodWordmark: View {
     public init(height: CGFloat = 16) { self.height = height }
 
     /// `#` ink, `*` tail cube, `.` paper. Letters are separated by one empty column.
-    static let rows: [[Character]] = {
+    nonisolated static let rows: [[Character]] = {
         let letters: [[String]] = [
             [".###.", "#...#", "#...#", "#.*.#", "#..*.", ".##.*"],
             ["....", "....", "#..#", "#..#", "#..#", ".###"],
@@ -81,7 +82,7 @@ public struct QuodWordmark: View {
         return (0..<6).map { r in Array(letters.map { $0[r] }.joined(separator: ".")) }
     }()
 
-    static var columns: Int { rows[0].count }
+    nonisolated static var columns: Int { rows[0].count }
 
     public var body: some View {
         let cell = max(1, (height / 6 * displayScale).rounded(.down)) / displayScale

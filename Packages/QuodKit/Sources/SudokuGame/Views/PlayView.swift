@@ -151,8 +151,9 @@ struct PlayView: View {
                             .foregroundStyle(theme.palette.inkSoft)
                             .contentTransition(.numericText(countsDown: false))
                             .animation(.snappy, value: Int(session.elapsed(at: context.date)))
+                            // Inside the timeline, so VoiceOver reads the time now, not the time at first draw.
+                            .accessibilityLabel("Time \(Clock.spoken(session.elapsed(at: context.date)))")
                     }
-                    .accessibilityLabel("Time \(Clock.spoken(session.elapsed()))")
                 }
             }
         }
