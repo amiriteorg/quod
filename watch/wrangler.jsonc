@@ -1,0 +1,16 @@
+// quod-watch: the morning check of the backup bucket (src/index.ts). Deploy from this folder with
+// `npx wrangler deploy`; the alert address is a secret: `npx wrangler secret put TO`.
+{
+  "$schema": "https://unpkg.com/wrangler@latest/config-schema.json",
+  "name": "quod-watch",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  // No URL: the only way in is the schedule.
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["0 7 * * *"] },
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "quod-backups" }],
+  "send_email": [{ "name": "MAIL" }],
+  "vars": { "FROM": "alerts@quod.app" },
+  "observability": { "enabled": true }
+}
