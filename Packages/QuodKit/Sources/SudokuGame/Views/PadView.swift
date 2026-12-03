@@ -16,6 +16,10 @@ struct PadView: View {
             keys
             autoNotes
         }
+        // Paused, the board is hidden: the pad rests too, so neither a key nor a hint gives it away.
+        .disabled(session.isPaused)
+        .opacity(session.isPaused ? 0.35 : 1)
+        .animation(.easeOut(duration: 0.2), value: session.isPaused)
     }
 
     // MARK: Tools
@@ -43,7 +47,7 @@ struct PadView: View {
                 countMode: prefs.keyCount,
                 isPencil: session.mode == .pencil,
                 isFinished: finished.contains(digit),
-                isFocus: session.focusDigit == digit,
+                isFocus: !session.isPaused && session.focusDigit == digit,
                 noteAction: { session.toggleNote(digit) }
             ) {
                 session.enter(digit)
