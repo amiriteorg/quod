@@ -4,7 +4,7 @@ import { assertBaseValid, generate } from '../src/engine/generate.ts'
 import { grade, proof, type Difficulty } from '../src/engine/grader.ts'
 import { hashString } from '../src/engine/rng.ts'
 import { countSolutions } from '../src/engine/solver.ts'
-import { dailyPuzzle, dailySeed, solves } from '../src/puzzles.ts'
+import { dailyPuzzle, dailySeed, minimumBestSeconds, minimumSeconds, solves } from '../src/puzzles.ts'
 
 /** The app's own fixtures (Packages/QuodKit/Tests/SudokuEngineTests/EngineTests.swift). */
 const FIXTURES: { seed: string; difficulty: Difficulty; puzzle: string; solution: string }[] = [
@@ -117,5 +117,18 @@ describe('proof', () => {
 
   test('an invalid board has no proof', () => {
     expect(proof(Array(81).fill(0).map((_, i) => (i < 2 ? 5 : 0)))).toEqual({ steps: [], solved: false })
+  })
+})
+
+describe('time floor parity', () => {
+  test('no generated puzzle has fewer blanks than the floor assumes for its difficulty', () => {
+    for (let day = 0; day < 40; day++) {
+      const date = new Date(Date.UTC(2026, 0, 1) + day * 86_400_000).toISOString().slice(0, 10)
+      for (const difficulty of ['easy', 'medium', 'hard'] as const) {
+        const { puzzle } = dailyPuzzle(date, difficulty)
+        expect(minimumSeconds(puzzle)).toBeGreaterThanOrEqual(minimumBestSeconds(difficulty))
+      }
+    }
+    expect([minimumBestSeconds('easy'), minimumBestSeconds('medium'), minimumBestSeconds('hard')]).toEqual([16, 22, 25])
   })
 })

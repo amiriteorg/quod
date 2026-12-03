@@ -69,7 +69,11 @@ Copying the files is only safe with the container stopped.
   parallel burst cannot outrun the limit. Current-password checks on `POST /auth/password` and
   `DELETE /me` count per session (5 per 15 minutes) and are never blocked by failed logins.
   Writes are every authenticated non-GET request.
-- **Scores.** The server keeps each player's best ranked and best unranked result per puzzle.
+- **Scores.** `seconds` below half a second per blank cell of that puzzle (16 to 30 s) is
+  `implausible_time`. A daily is ranked only while the server's clock is within that date's real
+  time-zone envelope, from 14 h before to 36 h after its UTC midnight, plus 12 h for the app's
+  offline queue; tomorrow's daily is never ranked before it is tomorrow somewhere.
+  The server keeps each player's best ranked and best unranked result per puzzle.
   `best` in the response is the best time of the same kind as the submission. Dates before
   `2026-01-01` are refused with `bad_request`, which bounds how many puzzles a client can make the
   server generate. Ranks are positions on the board the viewer sees (blocked players removed),

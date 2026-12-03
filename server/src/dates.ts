@@ -1,6 +1,7 @@
 /** Calendar days as `YYYY-MM-DD` strings, compared by whole UTC day numbers. */
 
-const DAY_MS = 86_400_000
+export const HOUR_MS = 3_600_000
+export const DAY_MS = 24 * HOUR_MS
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
 
 /** The day number (days since 1970-01-01) of a valid calendar date, or null. */

@@ -50,3 +50,25 @@ export function solves(grid: string, daily: Daily): boolean {
   }
   return grid === daily.solution
 }
+
+/**
+ * Fewest blank cells a puzzle of each difficulty can have: 81 minus the engine's MAX_CLUES in
+ * engine/generate.ts (not imported: the engine stays byte-identical to the app's). A parity test
+ * in test/engine.test.ts checks generated puzzles against it.
+ */
+const MIN_BLANKS: Record<Difficulty, number> = { easy: 31, medium: 43, hard: 49 }
+
+/** Nobody fills a cell faster than this, so no solve can be faster than half a second per blank. */
+const SECONDS_PER_BLANK = 0.5
+
+/** The fastest plausible time for one puzzle: half a second per blank cell, rounded up. */
+export function minimumSeconds(puzzle: string): number {
+  let blanks = 0
+  for (const digit of puzzle) if (digit === '0') blanks++
+  return Math.ceil(blanks * SECONDS_PER_BLANK)
+}
+
+/** The fastest plausible time for any puzzle of a difficulty (16, 22 and 25 seconds). */
+export function minimumBestSeconds(difficulty: Difficulty): number {
+  return Math.ceil(MIN_BLANKS[difficulty] * SECONDS_PER_BLANK)
+}
