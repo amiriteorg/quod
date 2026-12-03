@@ -78,7 +78,19 @@ private struct Skippable<Wrapped: Decodable>: Decodable {
     init(from decoder: Decoder) throws { value = try? Wrapped(from: decoder) }
 }
 
-private struct GameUpload<State: Encodable & Sendable>: Encodable, Sendable { var state: State }
+private struct GameUpload<State: Encodable & Sendable>: Encodable, Sendable {
+    var state: State
+    var base: Int64?
+
+    enum CodingKeys: String, CodingKey { case state, base }
+
+    /// `base` goes as null, not left out, when this device has seen no copy.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(state, forKey: .state)
+        try c.encode(base, forKey: .base)
+    }
+}
 private struct GameStamp: Decodable { var id: String; var updatedAt: Int64 }
 private struct RecordsUpload: Encodable, Sendable { var records: [SyncRecord] }
 
@@ -89,10 +101,11 @@ public extension Account {
         try await client.send("GET", cursor.map { "me/sync?since=\($0)" } ?? "me/sync")
     }
 
-    /// Store a game in progress. Returns the server's stamp for it.
+    /// Store a game in progress over the server copy stamped `base`, the latest this device has
+    /// seen (nil: none). Returns the new stamp; throws `conflict` if the server holds another copy.
     @discardableResult
-    func uploadGame<State: Encodable & Sendable>(_ id: String, state: State) async throws -> Int64 {
-        let stamp: GameStamp = try await client.send("PUT", "me/games/\(id.pathSegment)", body: GameUpload(state: state))
+    func uploadGame<State: Encodable & Sendable>(_ id: String, state: State, base: Int64?) async throws -> Int64 {
+        let stamp: GameStamp = try await client.send("PUT", "me/games/\(id.pathSegment)", body: GameUpload(state: state, base: base))
         return stamp.updatedAt
     }
 

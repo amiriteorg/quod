@@ -10,8 +10,11 @@ public struct SyncLedger: Codable, Equatable, Sendable {
     public var account: String?
     /// Sent as `since` on the next pull. Nil until the first pull for `account` succeeds.
     public var cursor: Int64?
-    /// Per game: the server stamp of the copy this device last sent or received.
+    /// Per game: the server stamp of the latest copy (or tombstone) this device sent or received.
+    /// Each upload names it as its `base`, so it never lands over a copy this device has not seen.
     public var synced: [String: Int64] = [:]
+    /// Per game: the board of that copy, the common ancestor when both devices have moved since.
+    public var boards: [String: SyncedBoard] = [:]
     /// Games changed here since they were last synced.
     public var dirty: Set<String> = []
     /// Games finished or abandoned here whose tombstone has not reached the server, and when.
@@ -21,6 +24,35 @@ public struct SyncLedger: Codable, Equatable, Sendable {
 
     public init(account: String? = nil) {
         self.account = account
+    }
+
+    enum CodingKeys: String, CodingKey { case account, cursor, synced, boards, dirty, removed, unsent }
+
+    /// Every field but the account may be missing, as in a ledger written by an earlier version.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        account = try c.decodeIfPresent(String.self, forKey: .account)
+        cursor = try c.decodeIfPresent(Int64.self, forKey: .cursor)
+        synced = try c.decodeIfPresent([String: Int64].self, forKey: .synced) ?? [:]
+        boards = try c.decodeIfPresent([String: SyncedBoard].self, forKey: .boards) ?? [:]
+        dirty = try c.decodeIfPresent(Set<String>.self, forKey: .dirty) ?? []
+        removed = try c.decodeIfPresent([String: Date].self, forKey: .removed) ?? [:]
+        unsent = try c.decodeIfPresent(Set<String>.self, forKey: .unsent) ?? []
+    }
+}
+
+/// The digits and notes of a game: what a three-way merge compares cell by cell.
+public struct SyncedBoard: Codable, Equatable, Sendable {
+    public var values: [Int]
+    public var notes: [UInt16]
+
+    public init(values: [Int], notes: [UInt16]) {
+        self.values = values
+        self.notes = notes
+    }
+
+    public init(_ game: SavedGame) {
+        self.init(values: game.values, notes: game.notes)
     }
 }
 
@@ -106,17 +138,20 @@ extension SavedGame {
 ///
 /// - **Solves:** union by id; for one puzzle the earliest `finishedAt` wins, the first solve, as
 ///   `SudokuStore.finish` keeps it on a replay. Compared in whole milliseconds, the API's unit.
-/// - **Games:** the copy with the newer server stamp wins, comparing the remote stamp with the
-///   stamp of the copy this device last synced (a never-synced copy counts as oldest). A remote
-///   copy no newer than that leaves the local one alone, to be pushed if it changed.
+/// - **Games:** a remote copy no newer than the one this device last synced leaves the local one
+///   alone. A newer one is merged cell by cell against the board both last shared (an empty
+///   board if this device never synced the game): a cell changed on one side only takes that
+///   side's digit and notes; one changed on both takes the open board's, or else the board
+///   further along (the remote one on a tie). The clock, mistakes and hints take the larger of
+///   the two. A moved clock alone never outweighs moves made elsewhere. The merge rebases on the
+///   remote stamp, and goes up only if its board differs from the remote one.
 /// - **Tombstones** remove the local game, unless it has unsynced changes made after the server
 ///   stamped the tombstone (by this device's clock); then the local copy stays and is pushed.
 /// - **Finished elsewhere:** a game whose puzzle gains a solve in the merge is dropped, and a
 ///   live server copy of a solved puzzle gets a tombstone. A game whose puzzle was already solved
 ///   here is a replay: it stays on this device and is never synced.
-/// - **Open games** (a live play screen) are never yanked: they are not dropped, and a newer
-///   remote copy replaces one only when it has nothing unsynced; otherwise the local copy is
-///   kept and pushed, and the remote one loses.
+/// - **Open games** (a live play screen) are never yanked: they are not dropped, nothing on them
+///   is lost, and a play screen takes a merged board only when the merge brought in a change.
 /// - **Full answers** (first sync, or a cursor the server could not vouch for) list everything
 ///   the server has, so anything here it lacks is uploaded: games marked dirty, solves unsent.
 public enum ProgressMerge {
@@ -158,8 +193,11 @@ public enum ProgressMerge {
                 applyTombstone(remote, open: local.open, into: &out)
             } else if let state = remote.state, state.id == remote.id, state.isWellFormed {
                 applyCopy(state.syncCopy, stamp: remote.updatedAt, open: local.open, into: &out)
+            } else if remote.updatedAt > out.ledger.synced[remote.id] ?? Int64.min {
+                // An unreadable copy (from a newer version, say) leaves the local one as it is, and
+                // stays on the server: this device does not push over a copy it cannot merge.
+                out.ledger.dirty.remove(remote.id)
             }
-            // An unreadable state leaves the local copy as it is.
         }
 
         // Solved elsewhere, with no word on the game itself in this page.
@@ -217,14 +255,13 @@ public enum ProgressMerge {
     private static func applyTombstone(_ remote: SyncGame<SavedGame>, open: Set<String>, into out: inout Outcome) {
         let id = remote.id
         out.ledger.removed[id] = nil
-        guard let local = out.games[id] else {
-            out.ledger.synced[id] = nil
-            return
-        }
+        // The tombstone is the server's copy now: a later upload of this game names it.
+        out.ledger.synced[id] = remote.updatedAt
+        out.ledger.boards[id] = nil
+        guard let local = out.games[id] else { return }
         let changedSince = out.ledger.dirty.contains(id) && local.updatedAt > Date(syncMilliseconds: remote.updatedAt)
         if open.contains(id) || changedSince {
             // Kept, and pushed when it next changes (or now, if it already has).
-            out.ledger.synced[id] = nil
             return
         }
         drop(id, into: &out)
@@ -233,28 +270,71 @@ public enum ProgressMerge {
     private static func applyCopy(_ remote: SavedGame, stamp: Int64, open: Set<String>, into out: inout Outcome) {
         let id = remote.id
         let known = out.ledger.synced[id] ?? Int64.min
-        if out.ledger.removed[id] != nil {
-            // Finished or abandoned here, not yet told: the deletion stands unless the remote copy
-            // changed after the one this device last synced.
-            guard stamp > known else { return }
-            out.ledger.removed[id] = nil
-        } else if out.games[id] != nil {
-            guard stamp > known else { return }
-            if open.contains(id) {
-                if out.ledger.dirty.contains(id) { return }
-                out.adopted.append(id)
-            }
-        }
-        out.games[id] = remote
+        guard stamp > known else { return }
+        // The board both devices last shared, read before this copy becomes the shared one.
+        let shared = out.ledger.boards[id]
         out.ledger.synced[id] = stamp
-        out.ledger.dirty.remove(id)
+        out.ledger.boards[id] = SyncedBoard(remote)
         out.gamesChanged = true
+        guard out.ledger.removed[id] == nil, let local = out.games[id], local.isWellFormed else {
+            // New here, or finished or abandoned here and changed elsewhere since (or unreadable
+            // here): the remote copy.
+            out.ledger.removed[id] = nil
+            out.games[id] = remote
+            out.ledger.dirty.remove(id)
+            return
+        }
+        let merged = merge(local, remote, shared: shared, preferLocal: open.contains(id) || filled(local) > filled(remote))
+        out.games[id] = merged
+        if SyncedBoard(merged) == SyncedBoard(remote) {
+            out.ledger.dirty.remove(id)
+        } else {
+            out.ledger.dirty.insert(id)
+        }
+        if open.contains(id), SyncedBoard(merged) != SyncedBoard(local) { out.adopted.append(id) }
     }
+
+    private static func filled(_ game: SavedGame) -> Int {
+        game.values.indices.filter { game.givens[$0] == 0 && game.values[$0] != 0 }.count
+    }
+
+    /// Three-way merge of two copies of one game against the board they last shared.
+    static func merge(_ local: SavedGame, _ remote: SavedGame, shared: SyncedBoard?, preferLocal: Bool) -> SavedGame {
+        let empty = SyncedBoard(values: Array(repeating: 0, count: 81), notes: Array(repeating: 0, count: 81))
+        let base = shared.flatMap { $0.values.count == 81 && $0.notes.count == 81 ? $0 : nil } ?? empty
+        func pick<T: Equatable>(_ mine: T, _ theirs: T, _ ancestor: T) -> T {
+            if mine == theirs { return mine }
+            if mine == ancestor { return theirs }
+            if theirs == ancestor { return mine }
+            return preferLocal ? mine : theirs
+        }
+        var merged = preferLocal ? local : remote
+        for cell in 0..<81 {
+            // A digit and its notes travel together: a cell is one change.
+            let mine = Cell(value: local.values[cell], notes: local.notes[cell])
+            let theirs = Cell(value: remote.values[cell], notes: remote.notes[cell])
+            let ancestor = Cell(value: base.values[cell], notes: base.notes[cell])
+            let chosen = pick(mine, theirs, ancestor)
+            merged.values[cell] = chosen.value
+            merged.notes[cell] = chosen.notes
+        }
+        merged.elapsed = max(local.elapsed, remote.elapsed)
+        merged.mistakes = max(local.mistakes, remote.mistakes)
+        merged.hintsUsed = max(local.hintsUsed, remote.hintsUsed)
+        merged.usedNotes = local.usedNotes || remote.usedNotes
+        merged.selected = local.selected
+        merged.updatedAt = max(local.updatedAt, remote.updatedAt)
+        // The undo stack is this device's own, and still true only if its board did not change.
+        merged.history = SyncedBoard(merged) == SyncedBoard(local) ? local.history : []
+        return merged
+    }
+
+    private struct Cell: Equatable { var value: Int; var notes: UInt16 }
 
     private static func drop(_ id: String, into out: inout Outcome) {
         out.games[id] = nil
         out.ledger.dirty.remove(id)
-        out.ledger.synced[id] = nil
+        out.ledger.boards[id] = nil
         out.gamesChanged = true
     }
 }

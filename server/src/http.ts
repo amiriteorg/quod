@@ -20,6 +20,7 @@ const ERRORS = {
   not_found: [404, 'Not found.'],
   method_not_allowed: [405, 'That method is not allowed here.'],
   username_taken: [409, 'That username is taken.'],
+  conflict: [409, 'Another device changed this first. Sync, then try again.'],
   payload_too_large: [413, 'The request body is too large.'],
   rate_limited: [429, 'Too many requests. Try again later.'],
   internal: [500, 'Something went wrong.'],

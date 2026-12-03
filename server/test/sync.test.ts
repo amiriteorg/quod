@@ -91,11 +91,14 @@ describe('PUT /me/games/:id', () => {
     expect(sync.body).toEqual({ cursor: START, full: true, games: [{ id: DAILY, state, deleted: false, updatedAt: START }], records: [] })
   })
 
-  test('the last write by server time wins, and stamps never repeat or go back', async () => {
+  test('each write takes a later stamp, and stamps never repeat or go back', async () => {
     const { h, token } = await signedIn()
     const first = await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY, { elapsed: 10 }) } })
     // Same millisecond: the second write still gets a later stamp.
-    const second = await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY, { elapsed: 20 }) } })
+    const second = await h.call('PUT', `/v1/me/games/${DAILY}`, {
+      token,
+      body: { state: game(DAILY, { elapsed: 20 }), base: first.body.updatedAt },
+    })
     expect(second.body.updatedAt).toBe(first.body.updatedAt + 1)
     h.advance(5 * MINUTE)
     const third = await h.call('PUT', `/v1/me/games/${PRACTICE}`, { token, body: { state: game(PRACTICE) } })
@@ -105,6 +108,39 @@ describe('PUT /me/games/:id', () => {
       [DAILY, 20],
       [PRACTICE, 61.5],
     ])
+  })
+
+  test('a write names the copy it was based on; one over a copy it has not seen is a conflict', async () => {
+    const { h, token } = await signedIn()
+    const first = await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY, { elapsed: 10 }), base: null } })
+    expect(first.status).toBe(200)
+    // Another device that never saw the server's copy.
+    expectError(await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY, { elapsed: 99 }) } }), 409, 'conflict')
+    const second = await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY, { elapsed: 20 }), base: first.body.updatedAt } })
+    expect(second.status).toBe(200)
+    // A device still on the first copy cannot put its older board back.
+    const stale = await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY, { elapsed: 30 }), base: first.body.updatedAt } })
+    expectError(stale, 409, 'conflict')
+    const sync = await h.call('GET', '/v1/me/sync', { token })
+    expect(sync.body.games.map((g: { state: { elapsed: number }; updatedAt: number }) => [g.state.elapsed, g.updatedAt])).toEqual([
+      [20, second.body.updatedAt],
+    ])
+  })
+
+  test('a tombstone is a copy too: bringing the game back names it', async () => {
+    const { h, token } = await signedIn()
+    const removed = await h.call('DELETE', `/v1/me/games/${DAILY}`, { token })
+    expectError(await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY), base: null } }), 409, 'conflict')
+    const back = await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY), base: removed.body.updatedAt } })
+    expect(back.status).toBe(200)
+  })
+
+  test('a base that is not a stamp is refused', async () => {
+    const { h, token } = await signedIn()
+    for (const base of [-1, 1.5, '12', true, {}]) {
+      expectError(await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY), base } }), 400, 'bad_request')
+    }
+    expect(h.db.query('SELECT COUNT(*) AS n FROM game_states').get()).toEqual({ n: 0 })
   })
 
   test('refuses a malformed id or state', async () => {
@@ -149,10 +185,13 @@ describe('PUT /me/games/:id', () => {
 
   test('counts against the write limit', async () => {
     const { h, token } = await signedIn()
+    let base: number | null = null
     for (let index = 0; index < 60; index++) {
-      expect((await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY) } })).status).toBe(200)
+      const put = await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY), base } })
+      expect(put.status).toBe(200)
+      base = put.body.updatedAt
     }
-    const limited = await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY) } })
+    const limited = await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY), base } })
     expectError(limited, 429, 'rate_limited')
     expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0)
   })
@@ -176,7 +215,8 @@ describe('DELETE /me/games/:id', () => {
       records: [],
     })
     h.advance(MINUTE)
-    await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY) } })
+    // A write over the tombstone names it, as a device that saw it would.
+    await h.call('PUT', `/v1/me/games/${DAILY}`, { token, body: { state: game(DAILY), base: START + MINUTE } })
     const again = await h.call('GET', `/v1/me/sync?since=${changes.body.cursor}`, { token })
     expect(again.body.games).toEqual([{ id: DAILY, state: game(DAILY), deleted: false, updatedAt: START + 2 * MINUTE }])
   })
@@ -402,7 +442,7 @@ describe('what one account can store', () => {
     })()
     expectError(await h.call('PUT', `/v1/me/games/${PRACTICE}`, { token, body: { state: game(PRACTICE) } }), 400, 'bad_request')
     const known = 'practice:easy:7'
-    expect((await h.call('PUT', `/v1/me/games/${known}`, { token, body: { state: game(known) } })).status).toBe(200)
+    expect((await h.call('PUT', `/v1/me/games/${known}`, { token, body: { state: game(known), base: 7 } })).status).toBe(200)
     // Finishing one makes room.
     expect((await h.call('DELETE', `/v1/me/games/${known}`, { token })).status).toBe(200)
     expect((await h.call('PUT', `/v1/me/games/${PRACTICE}`, { token, body: { state: game(PRACTICE) } })).status).toBe(200)

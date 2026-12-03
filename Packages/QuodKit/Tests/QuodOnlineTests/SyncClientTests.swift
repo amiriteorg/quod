@@ -75,16 +75,21 @@ import QuodCore
         #expect(page.records == [record])
     }
 
-    @Test func uploadingAGameSendsItsStateAndReturnsTheServerStamp() async throws {
+    @Test func uploadingAGameSendsItsStateAndBaseAndReturnsTheServerStamp() async throws {
         server.on("PUT", "/v1/me/games/daily:2026-12-02:medium",
                   .json(200, #"{"id":"daily:2026-12-02:medium","updatedAt":1764676800999}"#))
-        let stamp = try await makeAccount().uploadGame("daily:2026-12-02:medium",
-                                                      state: State(id: "daily:2026-12-02:medium", values: [0, 5]))
+        let account = makeAccount()
+        let stamp = try await account.uploadGame("daily:2026-12-02:medium",
+                                                 state: State(id: "daily:2026-12-02:medium", values: [0, 5]), base: 1_764_676_800_500)
         let sent = try #require(server.requests.last)
         #expect("\(sent.method) \(sent.path)" == "PUT /v1/me/games/daily:2026-12-02:medium")
         #expect(sent.contentType == "application/json")
-        #expect(sent.json == ["state": ["id": "daily:2026-12-02:medium", "values": [0, 5]]] as NSDictionary)
+        #expect(sent.json == ["state": ["id": "daily:2026-12-02:medium", "values": [0, 5]], "base": 1_764_676_800_500] as NSDictionary)
         #expect(stamp == 1_764_676_800_999)
+
+        // A device that has seen no copy says so with null, not by leaving base out.
+        _ = try await account.uploadGame("daily:2026-12-02:medium", state: State(id: "daily:2026-12-02:medium", values: []), base: nil)
+        #expect(server.requests.last?.json?["base"] is NSNull)
     }
 
     @Test func deletingAGameLeavesATombstone() async throws {
@@ -110,7 +115,7 @@ import QuodCore
         let account = makeAccount()
         server.on("PUT", "/v1/me/games/practice:easy:1", .error(400, "bad_request"))
         await #expect(throws: APIError(status: 400, code: "bad_request", message: "Server says no.")) {
-            try await account.uploadGame("practice:easy:1", state: State(id: "practice:easy:1", values: []))
+            try await account.uploadGame("practice:easy:1", state: State(id: "practice:easy:1", values: []), base: nil)
         }
         server.on("POST", "/v1/me/records", .error(429, "rate_limited"))
         await #expect(throws: APIError(status: 429, code: "rate_limited", message: "Server says no.")) {

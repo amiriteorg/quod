@@ -82,14 +82,14 @@ Accounts are a username and a password. Nothing else is collected: no email, no 
 A signed-in player's puzzles in progress and finished solves, so every device they sign in on has the same ones. Guests sync nothing. Deleting the account deletes all of it.
 
 - **Puzzle id:** `daily:YYYY-MM-DD:<difficulty>` or `practice:<difficulty>:<n>` (`n` from 1, no leading zero), as the app's `PuzzleSeed.id` writes it. Anything else is `400 bad_request`.
-- **Change stamp:** every write gets an `updatedAt`, the server's time in milliseconds, raised to one past the player's latest stamp when the clock has not moved on. Stamps only grow, per player, so for one game the last write by server time wins.
+- **Change stamp:** every write gets an `updatedAt`, the server's time in milliseconds, raised to one past the player's latest stamp when the clock has not moved on. Stamps only grow, per player. A game write names the stamp it was based on, so it never lands over a copy its device has not seen.
 - **Cursor:** the latest stamp the server holds for the player (0 when nothing is stored). A sync answers everything stamped after `since` and a new cursor to send next time.
 - **Limits per account:** 200 games in progress, 500 tombstones and 20,000 solve records. A new game or new solves past the limit are `bad_request` (a known game still updates, and a known solve can still move earlier); past 500 tombstones the oldest go early, as if pruned.
 
 | Method | Path | Body | Success |
 | --- | --- | --- | --- |
 | GET | `/me/sync?since=<cursor>` | none | `200 {cursor, full, games: [{id, state, deleted, updatedAt}], records: [record]}`, oldest change first. `full` is `true` when the answer is everything the server holds: `since` was absent, or is older than a pruned tombstone, or is ahead of the server (another account's cursor, or a database restored from backup). After a full answer, the app uploads whatever it has that the server lacks. A `since` that is not 1–16 digits is `bad_request`. |
-| PUT | `/me/games/:id` | `{state}` | `200 {id, updatedAt}`. Stores `state`, the app's saved game without its undo history, as opaque JSON. The server checks only its basic shape: `state.id` equals `:id`; `givens` and `values` are 81 integers 0–9 and `notes` 81 integers 0–511 (candidate bits); `solution` (81 integers 1–9) and `autoNotesHidden` (like `notes`, or `null`) when present; `elapsed` a non-negative number and `mistakes`, `hintsUsed` non-negative integers when present. Otherwise `bad_request`. The body, and so the state, is at most 16 KB (`payload_too_large`). A write after a tombstone brings the game back. |
+| PUT | `/me/games/:id` | `{state, base}` | `200 {id, updatedAt}`. `base` is the `updatedAt` of the server's copy this one was based on (live or tombstone), or `null` (or absent) if the device has seen none. When the server holds a copy with any other stamp, another device wrote in between: `409 conflict`, and nothing is stored, so no device overwrites a copy it has not seen. The app then pulls, merges cell by cell, and writes again on the new stamp. A `base` that is not a non-negative integer is `bad_request`. Stores `state`, the app's saved game without its undo history, as opaque JSON. The server checks only its basic shape: `state.id` equals `:id`; `givens` and `values` are 81 integers 0–9 and `notes` 81 integers 0–511 (candidate bits); `solution` (81 integers 1–9) and `autoNotesHidden` (like `notes`, or `null`) when present; `elapsed` a non-negative number and `mistakes`, `hintsUsed` non-negative integers when present. Otherwise `bad_request`. The body, and so the state, is at most 16 KB (`payload_too_large`). A write naming a tombstone's stamp brings the game back. |
 | DELETE | `/me/games/:id` | none | `200 {id, updatedAt}`. Replaces the game with a tombstone (`state: null`, `deleted: true`), whether or not the server had it, so a game finished or abandoned on one device disappears from the others. Tombstones are pruned 30 days after they were written; a cursor from before a pruned tombstone gets a `full` answer. |
 | POST | `/me/records` | `{records: [record]}` | `204`. 1–50 records, else `bad_request`, as is a batch with any malformed record (none of it is stored). Union by `id`: a new id is added; for a known id the earliest `finishedAt` is kept, the first solve, as the app keeps it on a replay. Only a record that changes is sent again by `GET /me/sync`. |
 
@@ -183,7 +183,7 @@ The operator acts on reports with a command-line tool on the server (`server/REA
 | 403 | `suspended` (signing in to a suspended account) |
 | 404 | `not_found` |
 | 405 | `method_not_allowed` (with `Allow`) |
-| 409 | `username_taken` |
+| 409 | `username_taken`, `conflict` |
 | 413 | `payload_too_large` |
 | 429 | `rate_limited` (with `Retry-After`) |
 | 500 | `internal` |

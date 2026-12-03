@@ -173,33 +173,79 @@ private func merge(_ page: SyncPage<SavedGame>, games: [SavedGame] = [], records
         #expect(!out.gamesChanged)
     }
 
-    @Test func aNeverSyncedCopyCountsAsOldest() {
+    @Test func aNeverSyncedCopyIsMergedWithTheAccountsCellByCell() {
+        // Played as a guest here, and on another device signed in: nothing shared, so each cell
+        // filled on one side only is kept, and both copies' moves survive.
         let guest = syncTestGame(filled: 20, at: 9_999)
-        let account = syncTestGame(filled: 4)
+        var account = syncTestGame(filled: 0)
+        let last = (0..<81).last { account.givens[$0] == 0 }!
+        account.values[last] = solutionDigits[last]
         let out = merge(page([live(account, 100)], full: true), games: [guest], ledger: ledger(dirty: [guest.id]))
-        #expect(out.games[guest.id]?.values == account.values)
+        let merged = out.games[guest.id]
+        #expect(merged?.values[last] == solutionDigits[last])
+        #expect((0..<81).filter { guest.values[$0] != 0 }.allSatisfy { merged?.values[$0] == guest.values[$0] })
+        #expect(out.ledger.dirty == [guest.id], "The merge goes up")
+        #expect(out.ledger.synced[guest.id] == 100, "on the account's copy")
     }
 
-    @Test func anOpenGameTakesANewerCopyOnlyWhenNothingOnItIsUnsynced() {
-        let mine = syncTestGame(filled: 2)
+    @Test func anOpenGameTakesMovesMadeElsewhereAndKeepsItsOwn() {
+        let shared = syncTestGame(filled: 2)
         let theirs = syncTestGame(filled: 9)
-        let clean = merge(page([live(theirs, 600)]), games: [mine], ledger: ledger(synced: [mine.id: 500]), open: [mine.id])
-        #expect(clean.adopted == [mine.id])
-        #expect(clean.games[mine.id]?.values == theirs.values)
+        let base = ledger(synced: [shared.id: 500])
+        var withBase = base
+        withBase.boards[shared.id] = SyncedBoard(shared)
 
-        let busy = merge(page([live(theirs, 600)]), games: [mine], ledger: ledger(synced: [mine.id: 500], dirty: [mine.id]),
-                         open: [mine.id])
-        #expect(busy.adopted.isEmpty)
-        #expect(busy.games[mine.id]?.values == mine.values, "The board is not yanked")
-        #expect(busy.ledger.dirty == [mine.id], "and the local copy is pushed over the remote one")
-        #expect(busy.ledger.synced[mine.id] == 500)
+        // Untouched here: the open board takes the other device's moves.
+        let clean = merge(page([live(theirs, 600)]), games: [shared], ledger: withBase, open: [shared.id])
+        #expect(clean.adopted == [shared.id])
+        #expect(clean.games[shared.id]?.values == theirs.values)
+        #expect(clean.ledger.dirty.isEmpty)
+
+        // A clock that moved here, and nothing else, does not outweigh them.
+        var idle = shared
+        idle.elapsed += 600
+        var dirty = withBase
+        dirty.dirty = [shared.id]
+        let ticked = merge(page([live(theirs, 600)]), games: [idle], ledger: dirty, open: [shared.id])
+        #expect(ticked.games[shared.id]?.values == theirs.values)
+        #expect(ticked.games[shared.id]?.elapsed == idle.elapsed, "The longer clock is kept")
+        #expect(ticked.ledger.dirty.isEmpty, "Same board as the server's: nothing to send")
+
+        // Moves on both sides: both kept, and where both wrote one cell, the open board's digit.
+        var mine = shared
+        let open = (0..<81).filter { shared.givens[$0] == 0 && shared.values[$0] == 0 }
+        mine.values[open.last!] = solutionDigits[open.last!]
+        mine.values[open[2]] = solutionDigits[open[2]] % 9 + 1
+        let busy = merge(page([live(theirs, 600)]), games: [mine], ledger: dirty, open: [shared.id])
+        let merged = busy.games[shared.id]
+        #expect(merged?.values[open.last!] == solutionDigits[open.last!], "Its own move stays")
+        #expect(merged?.values[open[3]] == theirs.values[open[3]], "and takes the other device's")
+        #expect(merged?.values[open[2]] == mine.values[open[2]], "The open board wins a cell both changed")
+        #expect(busy.adopted == [shared.id])
+        #expect(busy.ledger.dirty == [shared.id], "The merge goes up")
+        #expect(busy.ledger.synced[shared.id] == 600, "on the remote copy's stamp")
+        #expect(busy.ledger.boards[shared.id] == SyncedBoard(theirs))
+    }
+
+    @Test func aClosedGameMovedOnBothSidesKeepsTheBoardFurtherAlongWhereBothWroteACell() {
+        let shared = syncTestGame(filled: 2)
+        let open = (0..<81).filter { shared.givens[$0] == 0 && shared.values[$0] == 0 }
+        var mine = shared, theirs = shared
+        mine.values[open[0]] = 1
+        theirs.values[open[0]] = 2
+        theirs.values[open[1]] = solutionDigits[open[1]]
+        var known = ledger(synced: [shared.id: 500], dirty: [shared.id])
+        known.boards[shared.id] = SyncedBoard(shared)
+        let out = merge(page([live(theirs, 600)]), games: [mine], ledger: known)
+        #expect(out.games[shared.id]?.values == theirs.values)
+        #expect(out.ledger.dirty.isEmpty)
     }
 
     @Test func aTombstoneRemovesTheLocalGame() {
         let mine = syncTestGame(filled: 2)
         let out = merge(page([tombstone(mine.id, 700)]), games: [mine], ledger: ledger(synced: [mine.id: 500]))
         #expect(out.games[mine.id] == nil)
-        #expect(out.ledger.synced[mine.id] == nil)
+        #expect(out.ledger.synced[mine.id] == 700, "A game started here again names the tombstone")
         #expect(out.gamesChanged)
     }
 
@@ -209,7 +255,7 @@ private func merge(_ page: SyncPage<SavedGame>, games: [SavedGame] = [], records
                         ledger: ledger(synced: [changedAfter.id: syncTestStamp(0)], dirty: [changedAfter.id]))
         #expect(out.games[changedAfter.id] != nil)
         #expect(out.ledger.dirty == [changedAfter.id], "Pushed, bringing it back on the server")
-        #expect(out.ledger.synced[changedAfter.id] == nil)
+        #expect(out.ledger.synced[changedAfter.id] == syncTestStamp(30), "over the tombstone it has seen")
 
         let changedBefore = syncTestGame(filled: 5, at: 10)
         let gone = merge(page([tombstone(changedBefore.id, syncTestStamp(30))]), games: [changedBefore],

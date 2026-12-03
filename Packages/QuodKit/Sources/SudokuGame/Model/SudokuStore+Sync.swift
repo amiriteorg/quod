@@ -8,8 +8,9 @@ public protocol ProgressServer: AnyObject {
     /// The signed-in account, or nil: nothing syncs while signed out.
     var syncAccount: String? { get }
     func pullProgress(since cursor: Int64?) async throws -> SyncPage<SavedGame>
-    /// Returns the server's stamp for the copy it now holds.
-    func pushGame(_ game: SavedGame) async throws -> Int64
+    /// Store `game` over the server copy stamped `base` (nil: none seen). Returns the new stamp;
+    /// throws `conflict` when the server holds any other copy.
+    func pushGame(_ game: SavedGame, base: Int64?) async throws -> Int64
     func pushTombstone(_ id: String) async throws -> Int64
     func pushRecords(_ records: [SyncRecord]) async throws
 }
@@ -21,8 +22,8 @@ extension Account: ProgressServer {
         try await syncChanges(since: cursor, as: SavedGame.self)
     }
 
-    public func pushGame(_ game: SavedGame) async throws -> Int64 {
-        try await uploadGame(game.id, state: game)
+    public func pushGame(_ game: SavedGame, base: Int64?) async throws -> Int64 {
+        try await uploadGame(game.id, state: game, base: base)
     }
 
     public func pushTombstone(_ id: String) async throws -> Int64 {
@@ -49,8 +50,11 @@ final class WeakSession {
 ///   changed here (without their undo history). After a move it waits for 3 seconds of quiet;
 ///   going to the background pushes at once. Nothing is pushed for an account before its first
 ///   pull, so a device never overwrites progress it has not seen.
-/// - **Open games:** a play screen keeps its board. A newer remote copy replaces it only when
-///   nothing on it is unsynced; otherwise the local copy is kept and pushed (`ProgressMerge`).
+/// - **Never over an unseen copy:** each upload names the server copy it was based on. If another
+///   device wrote first, the server answers `conflict`; this device pulls everything, merges cell
+///   by cell (`ProgressMerge`), and sends the merge once more on the new stamp.
+/// - **Open games:** a play screen keeps every move made on it, and takes a merged board when
+///   moves arrived from elsewhere.
 /// - **Signing out** keeps everything here and stops syncing; changes keep being noted, so signing
 ///   back in to the same account pushes them. Signing in to another account (or for the first
 ///   time) starts a fresh ledger, and the first pull unions this device's progress with the account's.
@@ -148,18 +152,20 @@ extension SudokuStore {
         await task.value
     }
 
-    private func pullThenPush() async {
+    /// `everything` asks for the server's whole copy, not only what changed since the cursor: after
+    /// a conflict, so the copy that won is in the answer whatever the cursor says.
+    private func pullThenPush(everything: Bool = false, budget: Int = SudokuStore.writesPerPush) async {
         guard let server, let name = server.syncAccount else { return }
         if ledger.account != name { startLedger(for: name) }
         let page: SyncPage<SavedGame>
         do {
-            page = try await server.pullProgress(since: ledger.cursor)
+            page = try await server.pullProgress(since: everything ? nil : ledger.cursor)
         } catch {
             return
         }
         guard server.syncAccount == name, ledger.account == name else { return }
         apply(page)
-        await pushPending()
+        await pushPending(budget: budget, retryConflicts: !everything)
     }
 
     /// A new account on this device: nothing here has been synced with it, and every game here is
@@ -189,23 +195,27 @@ extension SudokuStore {
     static let writesPerPush = 45
     static let recordsPerBatch = 50
 
-    private enum Failure { case later, rateLimited, refused }
+    private enum Failure { case later, rateLimited, refused, conflict }
 
     private static func failure(_ error: Error) -> Failure {
         guard let api = error as? APIError else { return .later }
         switch api.code {
         case "bad_request", "payload_too_large": return .refused
         case "rate_limited": return .rateLimited
+        case "conflict": return .conflict
         default: return .later
         }
     }
 
     /// Solves, then tombstones, then games. Stops at the first failure that is not about one item
     /// (offline, signed out, server trouble); an item the server refuses is dropped from the queue.
-    private func pushPending() async {
+    /// A game another device changed first stays queued, and with `retryConflicts` the store pulls
+    /// everything, merges, and pushes once more.
+    private func pushPending(budget: Int = SudokuStore.writesPerPush, retryConflicts: Bool = true) async {
         guard let server, let name = server.syncAccount, ledger.account == name, ledger.cursor != nil else { return }
-        var writes = 0
+        var writes = SudokuStore.writesPerPush - budget
         var stopped: Failure?
+        var conflicted = false
         func stillOn() -> Bool { server.syncAccount == name && ledger.account == name }
 
         // Solves, oldest first.
@@ -244,8 +254,9 @@ extension SudokuStore {
         for id in ledger.removed.keys.sorted() where stopped == nil && writes < Self.writesPerPush && stillOn() {
             writes += 1
             do {
-                _ = try await server.pushTombstone(id)
-                if games[id] == nil { ledger.synced[id] = nil }
+                // The tombstone is the server's copy now: a game started here again names it.
+                ledger.synced[id] = try await server.pushTombstone(id)
+                ledger.boards[id] = nil
                 ledger.removed[id] = nil
             } catch {
                 let failure = Self.failure(error)
@@ -266,17 +277,27 @@ extension SudokuStore {
             }
             writes += 1
             do {
-                let stamp = try await server.pushGame(game.syncCopy)
+                let stamp = try await server.pushGame(game.syncCopy, base: ledger.synced[id])
                 ledger.synced[id] = stamp
+                ledger.boards[id] = SyncedBoard(game)
                 // A move made while the request was out is still to send.
                 if games[id]?.updatedAt == game.updatedAt { ledger.dirty.remove(id) }
             } catch {
-                let failure = Self.failure(error)
-                if failure == .refused { ledger.dirty.remove(id) } else { stopped = failure }
+                switch Self.failure(error) {
+                case .refused: ledger.dirty.remove(id)
+                case .conflict: conflicted = true
+                case let other: stopped = other
+                }
             }
             saveLedger()
         }
         saveLedger()
+
+        if conflicted, retryConflicts, stopped == nil, writes < Self.writesPerPush, stillOn() {
+            // Another device wrote first: take its copies in, then send the merges on their stamps.
+            await pullThenPush(everything: true, budget: Self.writesPerPush - writes - 1)
+            return
+        }
 
         // Out of budget or rate limited: carry on once the server's minute has passed.
         let pending = !ledger.unsent.isEmpty || !ledger.removed.isEmpty || !ledger.dirty.isEmpty

@@ -111,23 +111,33 @@ function nextStamp(db: Database, userId: number, now: number): number {
   return Math.max(now, headOf(db, userId).head + 1)
 }
 
+export type PutResult = { ok: true; stamp: number } | { ok: false; reason: 'conflict' | 'full' }
+
 /**
- * Store a game in progress; a later write of the same game wins. Returns its stamp, or null when
- * the game is new and the player already has `MAX_GAMES_PER_USER` in progress.
+ * Store a game in progress, on condition: `base` is the stamp of the server copy (live or
+ * tombstone) the device last saw, or null if it has seen none. If the server's copy is any other,
+ * another device wrote in between, and the write is refused as a `conflict`, so no device ever
+ * overwrites a copy it has not seen; the app pulls, merges and writes again. A game not yet in
+ * progress here is refused as `full` once the player has `MAX_GAMES_PER_USER`.
  */
-export function putGame(db: Database, userId: number, id: string, state: string, now: number): number | null {
-  return db.transaction(() => {
-    const known = db.query('SELECT 1 FROM game_states WHERE user_id = ? AND puzzle_id = ? AND deleted = 0').get(userId, id)
-    if (!known) {
+export function putGame(db: Database, userId: number, id: string, state: string, base: number | null, now: number): PutResult {
+  return db.transaction((): PutResult => {
+    const row = db
+      .query<{ updated_at: number; deleted: number }, [number, string]>(
+        'SELECT updated_at, deleted FROM game_states WHERE user_id = ? AND puzzle_id = ?',
+      )
+      .get(userId, id)
+    if (row && row.updated_at !== base) return { ok: false, reason: 'conflict' }
+    if (!row || row.deleted === 1) {
       const live = db.query<{ n: number }, [number]>('SELECT COUNT(*) AS n FROM game_states WHERE user_id = ? AND deleted = 0').get(userId)
-      if ((live?.n ?? 0) >= MAX_GAMES_PER_USER) return null
+      if ((live?.n ?? 0) >= MAX_GAMES_PER_USER) return { ok: false, reason: 'full' }
     }
     const stamp = nextStamp(db, userId, now)
     db.query(
       `INSERT INTO game_states (user_id, puzzle_id, state, updated_at, deleted) VALUES (?, ?, ?, ?, 0)
        ON CONFLICT (user_id, puzzle_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at, deleted = 0`,
     ).run(userId, id, state, stamp)
-    return stamp
+    return { ok: true, stamp }
   })()
 }
 

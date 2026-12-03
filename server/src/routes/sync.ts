@@ -17,6 +17,7 @@ import {
   putGame,
   type ParsedRecord,
 } from '../sync.ts'
+import { isIntegerIn } from '../validation.ts'
 import { viewerRow } from './common.ts'
 
 const HOUR_MS = 3_600_000
@@ -35,6 +36,13 @@ function pathPuzzleId(ctx: UserCtx): string {
   return id
 }
 
+/** The stamp of the copy a write was based on: a stamp from an earlier answer, or null (or absent) for none. */
+function parseBase(input: unknown): number | null {
+  if (input === undefined || input === null) return null
+  if (!isIntegerIn(input, 0, Number.MAX_SAFE_INTEGER)) throw new HttpError('bad_request', 'base must be the updatedAt of the copy this one is based on, or null.')
+  return input
+}
+
 async function putGameRoute(deps: Deps, ctx: UserCtx): Promise<Response> {
   const id = pathPuzzleId(ctx)
   const body = await readObject(ctx.req)
@@ -42,13 +50,15 @@ async function putGameRoute(deps: Deps, ctx: UserCtx): Promise<Response> {
   if (state === null) {
     throw new HttpError('bad_request', 'A game needs its puzzle id, and 81 givens, values and notes in range.')
   }
+  const base = parseBase(body.base)
   // 401, not a foreign-key error, if the account was deleted while the body was read.
   const user = viewerRow(deps, ctx).id
-  const updatedAt = putGame(deps.db, user, id, state, deps.now())
-  if (updatedAt === null) {
+  const result = putGame(deps.db, user, id, state, base, deps.now())
+  if (!result.ok && result.reason === 'conflict') throw new HttpError('conflict')
+  if (!result.ok) {
     throw new HttpError('bad_request', `Sync keeps ${MAX_GAMES_PER_USER} puzzles in progress at most. Finish or clear one first.`)
   }
-  return json(200, { id, updatedAt })
+  return json(200, { id, updatedAt: result.stamp })
 }
 
 function deleteGameRoute(deps: Deps, ctx: UserCtx): Response {

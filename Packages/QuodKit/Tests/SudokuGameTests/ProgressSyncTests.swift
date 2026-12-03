@@ -65,10 +65,14 @@ final class Device: ProgressServer {
         return SyncPage(cursor: head, full: full, games: games, records: records)
     }
 
-    func pushGame(_ game: SavedGame) async throws -> Int64 {
+    func pushGame(_ game: SavedGame, base: Int64?) async throws -> Int64 {
         let name = try account()
         server.calls.append("PUT \(game.id)")
         if server.refuse.contains(game.id) { throw APIError(status: 400, code: "bad_request", message: "") }
+        if let held = server.games[name]?[game.id], held.stamp != base {
+            server.calls[server.calls.count - 1] += " conflict"
+            throw APIError(status: 409, code: "conflict", message: "")
+        }
         let stamp = server.stamp(name)
         server.games[name, default: [:]][game.id] = .init(state: wire(game), deleted: false, stamp: stamp)
         return stamp
@@ -119,10 +123,10 @@ final class Device: ProgressServer {
         return session
     }
 
-    /// Write `count` correct digits, as a player would.
-    private func play(_ session: GameSession, cells count: Int) {
+    /// Write `count` correct digits, as a player would, from the top left (or the bottom right).
+    private func play(_ session: GameSession, cells count: Int, fromTheEnd: Bool = false) {
         let open = (0..<81).filter { session.game.givens[$0] == 0 && session.game.values[$0] == 0 }
-        for cell in open.prefix(count) {
+        for cell in fromTheEnd ? Array(open.reversed().prefix(count)) : Array(open.prefix(count)) {
             session.select(cell, haptic: false)
             session.enter(session.game.solution[cell])
         }
@@ -266,7 +270,7 @@ final class Device: ProgressServer {
 
     // MARK: Play screens
 
-    @Test func anOpenBoardTakesANewerCopyOnlyIfNothingOnItIsUnsynced() async throws {
+    @Test func anOpenBoardFollowsTheOtherDeviceAndKeepsItsOwnMoves() async throws {
         let a = Device(server, signedInAs: "ada"), b = Device(server, signedInAs: "ada")
         let phoneA = store(a), mac = store(b)
         await phoneA.syncProgress()
@@ -285,15 +289,75 @@ final class Device: ProgressServer {
         #expect(onPhone.game.values == onMac.game.values)
         #expect(!onPhone.canUndo, "The undo stack starts over with the other device's copy")
 
-        // The Mac plays on again, but so does the phone before it hears: the phone's board stays,
-        // and its copy goes up over the Mac's.
+        // The Mac plays on again, and so does the phone before it hears: both sets of moves are kept,
+        // on the phone's open board and on the server.
         play(onMac, cells: 2)
         await mac.pushProgress()
-        play(onPhone, cells: 1)
+        play(onPhone, cells: 1, fromTheEnd: true)
         let mine = onPhone.game.values
         await phoneA.syncProgress()
-        #expect(onPhone.game.values == mine)
-        #expect(server.games["ada"]?[game.id]?.state?.values == mine)
+        let both = (0..<81).map { mine[$0] != 0 ? mine[$0] : onMac.game.values[$0] }
+        #expect(onPhone.game.values == both)
+        #expect(server.games["ada"]?[game.id]?.state?.values == both)
+    }
+
+    @Test func anIdleOpenBoardNeverOverwritesMovesMadeElsewhere() async throws {
+        let a = Device(server, signedInAs: "ada"), b = Device(server, signedInAs: "ada")
+        let phone = store(a), pad = store(b)
+        await phone.syncProgress()
+        await pad.syncProgress()
+        let game = await daily(phone)
+        let onPhone = session(game, phone)
+        play(onPhone, cells: 3)
+        await phone.pushProgress()
+        await pad.syncProgress()
+
+        // The iPad plays on while the phone's board sits open and untouched.
+        let onPad = session(try #require(pad.games[game.id]), pad)
+        play(onPad, cells: 4)
+        await pad.pushProgress()
+        let padValues = onPad.game.values
+
+        // The phone goes to the background: pausing saves its clock, and leaving pushes at once,
+        // before any pull. That must not put the phone's older board back over the iPad's moves.
+        onPhone.setActive(true)
+        onPhone.pause()
+        await phone.pushProgress()
+        #expect(server.games["ada"]?[game.id]?.state?.values == padValues, "The iPad's moves survive")
+        #expect(onPhone.game.values == padValues, "and the phone's open board takes them")
+        #expect(phone.games[game.id]?.values == padValues)
+
+        await pad.syncProgress()
+        #expect(onPad.game.values == padValues)
+        #expect(onPad.canUndo, "Same board: the iPad keeps its undo stack")
+    }
+
+    @Test func movesOnBothDevicesAreMergedAndNeitherIsLost() async throws {
+        let a = Device(server, signedInAs: "ada"), b = Device(server, signedInAs: "ada")
+        let phone = store(a), pad = store(b)
+        await phone.syncProgress()
+        await pad.syncProgress()
+        let game = await daily(phone)
+        let onPhone = session(game, phone)
+        play(onPhone, cells: 2)
+        await phone.pushProgress()
+        await pad.syncProgress()
+
+        // Both play before hearing from the other, in different corners. The iPad's goes up first.
+        let onPad = session(try #require(pad.games[game.id]), pad)
+        play(onPad, cells: 5)
+        await pad.pushProgress()
+        play(onPhone, cells: 3, fromTheEnd: true)
+        let phoneValues = onPhone.game.values
+        await phone.pushProgress()
+        let both = (0..<81).map { phoneValues[$0] != 0 ? phoneValues[$0] : onPad.game.values[$0] }
+        #expect(server.calls.contains("PUT \(game.id) conflict"), "The phone's first try met the iPad's copy")
+        #expect(onPhone.game.values == both, "The phone keeps its moves and gains the iPad's")
+        #expect(server.games["ada"]?[game.id]?.state?.values == both, "and the merge goes up")
+        #expect(phone.ledger.dirty.isEmpty)
+
+        await pad.syncProgress()
+        #expect(onPad.game.values == both, "The iPad's open board catches up")
     }
 
     // MARK: Accounts
