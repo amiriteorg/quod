@@ -14,12 +14,17 @@ function getMe(deps: Deps, ctx: UserCtx): Response {
   const row = viewerRow(deps, ctx)
   const blocked = deps.db
     .query<{ username: string }, [number]>(
-      'SELECT u.username FROM blocks k JOIN users u ON u.id = k.blocked_id WHERE k.blocker_id = ? ORDER BY u.username',
+      `SELECT u.username FROM blocks k JOIN users u ON u.id = k.blocked_id
+       WHERE k.blocker_id = ? AND u.suspended_at IS NULL ORDER BY u.username`,
     )
     .all(row.id)
     .map((entry) => entry.username)
   const incomingRequests =
-    deps.db.query<{ count: number }, [number]>('SELECT COUNT(*) AS count FROM friend_requests WHERE to_id = ?').get(row.id)?.count ?? 0
+    deps.db
+      .query<{ count: number }, [number]>(
+        'SELECT COUNT(*) AS count FROM friend_requests r JOIN users u ON u.id = r.from_id WHERE r.to_id = ? AND u.suspended_at IS NULL',
+      )
+      .get(row.id)?.count ?? 0
   return json(200, { profile: toProfile(row, deps.now()), blocked, incomingRequests })
 }
 

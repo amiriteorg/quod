@@ -105,8 +105,11 @@ export function findUserById(db: Database, id: number): UserRow | null {
   return db.query<UserRow, [number]>(`SELECT ${USER_COLUMNS} FROM users u WHERE u.id = ?`).get(id)
 }
 
-export function findUserByName(db: Database, username: string): UserRow | null {
-  return db.query<UserRow, [string]>(`SELECT ${USER_COLUMNS} FROM users u WHERE u.username = ?`).get(username)
+/** An account other players may see: it exists and is not suspended. */
+export function findActiveUserByName(db: Database, username: string): UserRow | null {
+  return db
+    .query<UserRow, [string]>(`SELECT ${USER_COLUMNS} FROM users u WHERE u.username = ? AND u.suspended_at IS NULL`)
+    .get(username)
 }
 
 /** SQL predicate: no block between `$viewer` and the user id in `column`, in either direction. */

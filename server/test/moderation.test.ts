@@ -5,7 +5,8 @@
 
 import { describe, expect, test } from 'bun:test'
 import { reconcileUserStats } from '../src/stats.ts'
-import { DAY, MINUTE, score, setup, type Harness } from './helpers.ts'
+import { DAY, expectError, MINUTE, PASSWORD, score, setup, type Harness } from './helpers.ts'
+import { REAL_JPEG } from './images.ts'
 
 const TODAY = '2026-12-02'
 const BOARD = `/v1/leaderboards/${TODAY}/medium`
@@ -25,6 +26,18 @@ function hideScore(h: Harness, username: string, date: string, difficulty = 'med
     .run(h.now(), id, date, difficulty, ranked)
   if (hidden.changes !== 1) throw new Error('no such score')
   reconcileUserStats(h.db, id, h.now())
+}
+
+/** Mark a player suspended without touching their sessions (`admin.ts suspend` also deletes those). */
+function markSuspended(h: Harness, username: string, suspended = true): void {
+  h.db
+    .query('UPDATE users SET suspended_at = ?, suspension_note = ? WHERE username = ?')
+    .run(suspended ? h.now() : null, suspended ? 'test' : null, username)
+}
+
+async function befriend(h: Harness, a: { token: string; profile: { username: string } }, b: typeof a): Promise<void> {
+  await h.call('POST', `/v1/friends/${b.profile.username}`, { token: a.token })
+  await h.call('POST', `/v1/friends/${a.profile.username}`, { token: b.token })
 }
 
 async function submit(h: Harness, token: string, seconds: number, overrides: Record<string, unknown> = {}) {
@@ -107,5 +120,131 @@ describe('hidden scores', () => {
     const [first, second] = await players()
     expect(first.username).toBe('bob')
     expect(second).toMatchObject({ username: 'ada', stats: { solved: 1, streak: 0, longestStreak: 1, best: { medium: 300 } } })
+  })
+})
+
+describe('suspended players', () => {
+  test('leave the global, friends and public boards, and the ranks close up', async () => {
+    const h = setup()
+    const ada = await h.register('ada')
+    const bob = await h.register('bob')
+    const cyd = await h.register('cyd')
+    await befriend(h, cyd, ada)
+    await befriend(h, cyd, bob)
+    await submit(h, ada.token, 300)
+    await submit(h, bob.token, 402)
+    await submit(h, cyd.token, 500)
+    markSuspended(h, 'ada')
+
+    for (const scope of ['global', 'friends']) {
+      const board = (await h.call('GET', `${BOARD}?scope=${scope}`, { token: cyd.token })).body
+      expect(board.total).toBe(2)
+      expect(usernames(board.entries)).toEqual(['bob', 'cyd'])
+      expect(ranks(board.entries)).toEqual([1, 2])
+      expect(board.me).toMatchObject({ rank: 2, username: 'cyd' })
+    }
+    const pub = (await h.call('GET', PUBLIC_BOARD)).body
+    expect(pub.total).toBe(2)
+    expect(usernames(pub.entries)).toEqual(['bob', 'cyd'])
+    expect(ranks(pub.entries)).toEqual([1, 2])
+
+    const dee = await h.register('dee')
+    expect(await submit(h, dee.token, 350)).toEqual({ ranked: true, rank: 1, total: 3, best: 350 })
+  })
+
+  test('leave /public/players and its total', async () => {
+    const h = setup()
+    const ada = await h.register('ada')
+    await h.register('bob')
+    await submit(h, ada.token, 300)
+    markSuspended(h, 'ada')
+    const reply = (await h.call('GET', '/v1/public/players')).body
+    expect(reply.total).toBe(1)
+    expect(usernames(reply.players)).toEqual(['bob'])
+  })
+
+  test('are not found by name or by search', async () => {
+    const h = setup()
+    const ada = await h.register('ada')
+    await h.register('adam')
+    markSuspended(h, 'adam')
+    expectError(await h.call('GET', '/v1/users/adam', { token: ada.token }), 404, 'not_found')
+    expect(usernames((await h.call('GET', '/v1/users?q=ad', { token: ada.token })).body.users)).toEqual(['ada'])
+    expectError(await h.call('POST', '/v1/friends/adam', { token: ada.token }), 404, 'not_found')
+    expectError(await h.call('DELETE', '/v1/friends/adam', { token: ada.token }), 404, 'not_found')
+    expectError(await h.call('POST', '/v1/blocks/adam', { token: ada.token }), 404, 'not_found')
+    expectError(await h.call('DELETE', '/v1/blocks/adam', { token: ada.token }), 404, 'not_found')
+    const report = { username: 'adam', reason: 'spam' }
+    expectError(await h.call('POST', '/v1/reports', { token: ada.token, body: report }), 404, 'not_found')
+  })
+
+  test('leave friend lists, requests and block lists', async () => {
+    const h = setup()
+    const ada = await h.register('ada')
+    const bob = await h.register('bob')
+    const cyd = await h.register('cyd')
+    await h.register('dee')
+    await h.register('eve')
+    await befriend(h, ada, bob)
+    await h.call('POST', '/v1/friends/ada', { token: cyd.token })
+    await h.call('POST', '/v1/friends/dee', { token: ada.token })
+    await h.call('POST', '/v1/blocks/eve', { token: ada.token })
+    for (const name of ['bob', 'cyd', 'dee', 'eve']) markSuspended(h, name)
+
+    expect((await h.call('GET', '/v1/friends', { token: ada.token })).body).toEqual({ friends: [], incoming: [], outgoing: [] })
+    const me = (await h.call('GET', '/v1/me', { token: ada.token })).body
+    expect(me.blocked).toEqual([])
+    expect(me.incomingRequests).toBe(0)
+    // Nothing is deleted: the request and the block are back if they are unsuspended.
+    expect(h.db.query('SELECT COUNT(*) AS n FROM friend_requests').get()).toEqual({ n: 2 })
+    expect(h.db.query('SELECT COUNT(*) AS n FROM blocks').get()).toEqual({ n: 1 })
+  })
+
+  test('their avatar is not found', async () => {
+    const h = setup()
+    const ada = await h.register('ada')
+    const uploaded = await h.call('PUT', '/v1/me/avatar', { token: ada.token, rawBody: REAL_JPEG })
+    const version = uploaded.body.profile.avatar.imageVersion
+    const avatar = (query: string) => h.app(new Request(`http://quod.test/v1/users/ada/avatar${query}`))
+    expect((await avatar(`?v=${version}`)).status).toBe(200)
+    markSuspended(h, 'ada')
+    for (const query of [`?v=${version}`, '']) {
+      const reply = await avatar(query)
+      expect(reply.status).toBe(404)
+      expect(await reply.json()).toMatchObject({ error: { code: 'not_found' } })
+    }
+  })
+
+  test('cannot sign in, and any token they still hold is refused', async () => {
+    const h = setup()
+    const ada = await h.register('ada')
+    markSuspended(h, 'ada')
+    expectError(await h.call('GET', '/v1/me', { token: ada.token }), 401, 'unauthorized')
+    expect(h.db.query('SELECT COUNT(*) AS n FROM sessions').get()).toEqual({ n: 0 })
+    expectError(await h.login('ada'), 403, 'suspended')
+    expect(h.db.query('SELECT COUNT(*) AS n FROM sessions').get()).toEqual({ n: 0 })
+    // Only the right password learns the account is suspended.
+    expectError(await h.login('ada', 'wrong password'), 401, 'invalid_credentials')
+  })
+
+  test('keep their username, so nobody can register as them', async () => {
+    const h = setup()
+    await h.register('ada')
+    markSuspended(h, 'ada')
+    const reply = await h.call('POST', '/v1/auth/register', { body: { username: 'Ada', password: PASSWORD }, ip: h.freshIp() })
+    expectError(reply, 409, 'username_taken')
+  })
+
+  test('come back as they were when unsuspended', async () => {
+    const h = setup()
+    const ada = await h.register('ada')
+    const bob = await h.register('bob')
+    await befriend(h, ada, bob)
+    await submit(h, bob.token, 300)
+    markSuspended(h, 'bob')
+    markSuspended(h, 'bob', false)
+    expect(usernames((await h.call('GET', '/v1/friends', { token: ada.token })).body.friends)).toEqual(['bob'])
+    expect(usernames((await h.call('GET', PUBLIC_BOARD)).body.entries)).toEqual(['bob'])
+    expect((await h.login('bob')).status).toBe(200)
   })
 })

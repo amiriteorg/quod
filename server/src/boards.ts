@@ -2,7 +2,8 @@
  * Daily leaderboards, as seen by one viewer: best ranked time per player, ordered by seconds,
  * then mistakes, then earliest submission (user id breaks exact ties). Players with a block
  * in either direction are left out, so ranks are positions on the board the viewer sees.
- * Scores the operator hid are left out of every board, the public one included.
+ * Scores the operator hid, and suspended players, are left out of every board, the public one
+ * included.
  */
 
 import type { Database } from 'bun:sqlite'
@@ -39,8 +40,9 @@ type EntryRow = {
 
 type BoardParams = { viewer: number; date: string; difficulty: Difficulty }
 
-/** Rows any board may show: not hidden by the operator (src/tools/admin.ts). */
-const SHOWN = 's.hidden_at IS NULL'
+/** Rows any board may show: not hidden, and not a suspended player's (src/tools/admin.ts). */
+const SHOWN =
+  's.hidden_at IS NULL AND NOT EXISTS (SELECT 1 FROM users x WHERE x.id = s.user_id AND x.suspended_at IS NOT NULL)'
 
 const FRIENDS_ONLY =
   'AND (s.user_id = $viewer OR EXISTS (SELECT 1 FROM friendships f WHERE f.user_id = $viewer AND f.friend_id = s.user_id))'

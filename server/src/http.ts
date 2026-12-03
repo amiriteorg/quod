@@ -15,6 +15,8 @@ const ERRORS = {
   future_date: [400, 'That date has not happened yet.'],
   unauthorized: [401, 'Sign in to continue.'],
   invalid_credentials: [401, 'Wrong username or password.'],
+  // The shipping apps show the message of a code they do not know, so it is written for players.
+  suspended: [403, 'This account is suspended. If you think that is a mistake, write to hello@quod.app.'],
   not_found: [404, 'Not found.'],
   method_not_allowed: [405, 'That method is not allowed here.'],
   username_taken: [409, 'That username is taken.'],
