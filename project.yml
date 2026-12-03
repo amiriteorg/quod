@@ -48,7 +48,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.quod.games
         DEVELOPMENT_TEAM: XKA8CGC2AB
         PRODUCT_NAME: Quod
-        MARKETING_VERSION: "1.1.0"
+        MARKETING_VERSION: "1.2.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1"
@@ -108,7 +108,7 @@ targets:
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         DEVELOPMENT_TEAM: XKA8CGC2AB
         PRODUCT_NAME: Quod
-        MARKETING_VERSION: "1.1.0"
+        MARKETING_VERSION: "1.2.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
         CODE_SIGN_ENTITLEMENTS: App/QuodMac/QuodMac.entitlements
@@ -127,7 +127,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.quod.games.widgets
         DEVELOPMENT_TEAM: XKA8CGC2AB
         PRODUCT_NAME: QuodWidgets
-        MARKETING_VERSION: "1.1.0"
+        MARKETING_VERSION: "1.2.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1"
