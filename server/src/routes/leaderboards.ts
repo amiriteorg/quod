@@ -76,14 +76,20 @@ function getPublicPlayers(deps: Deps, ctx: Ctx): Response {
   const limit = parseLimit(ctx.url.searchParams.get('limit'))
   const now = deps.now()
   const total = deps.db.query<{ total: number }, []>('SELECT COUNT(*) AS total FROM users').get()?.total ?? 0
+  // Pick the top ids first, then read the full rows for those only.
   const rows = deps.db
     .query<UserRow, []>(
-      `SELECT ${USER_COLUMNS} FROM users u
-       ORDER BY CAST(json_extract(u.stats, '$.solved') AS INTEGER) DESC,
-                CAST(json_extract(u.stats, '$.streak') AS INTEGER) DESC,
-                CAST(json_extract(u.stats, '$.longestStreak') AS INTEGER) DESC,
-                u.created_at ASC
-       LIMIT ${Math.trunc(limit)}`,
+      `SELECT ${USER_COLUMNS} FROM (
+         SELECT id, ROW_NUMBER() OVER (
+           ORDER BY CAST(json_extract(stats, '$.solved') AS INTEGER) DESC,
+                    CAST(json_extract(stats, '$.streak') AS INTEGER) DESC,
+                    CAST(json_extract(stats, '$.longestStreak') AS INTEGER) DESC,
+                    created_at ASC
+         ) AS position
+         FROM users
+         ORDER BY position LIMIT ${Math.trunc(limit)}
+       ) top JOIN users u ON u.id = top.id
+       ORDER BY top.position`,
     )
     .all()
   const players = rows

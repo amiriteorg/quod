@@ -54,16 +54,25 @@ async function putAvatar(deps: Deps, ctx: UserCtx): Promise<Response> {
   const type = detectImageType(bytes)
   if (!type) throw new HttpError('invalid_image')
   const version = randomBytes(6).toString('base64url')
-  deps.db
-    .query('UPDATE users SET avatar_image = ?, avatar_image_type = ?, avatar_version = ? WHERE id = ?')
-    .run(bytes, type, version, ctx.session.userId)
+  const user = ctx.session.userId
+  deps.db.transaction(() => {
+    deps.db
+      .query(
+        `INSERT INTO avatars (user_id, type, image) VALUES (?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET type = excluded.type, image = excluded.image`,
+      )
+      .run(user, type, bytes)
+    deps.db.query('UPDATE users SET avatar_version = ? WHERE id = ?').run(version, user)
+  })()
   return json(200, { profile: toProfile(viewerRow(deps, ctx), deps.now()) })
 }
 
 function deleteAvatar(deps: Deps, ctx: UserCtx): Response {
-  deps.db
-    .query('UPDATE users SET avatar_image = NULL, avatar_image_type = NULL, avatar_version = NULL WHERE id = ?')
-    .run(ctx.session.userId)
+  const user = ctx.session.userId
+  deps.db.transaction(() => {
+    deps.db.query('DELETE FROM avatars WHERE user_id = ?').run(user)
+    deps.db.query('UPDATE users SET avatar_version = NULL WHERE id = ?').run(user)
+  })()
   return json(200, { profile: toProfile(viewerRow(deps, ctx), deps.now()) })
 }
 
@@ -79,7 +88,7 @@ async function deleteMe(deps: Deps, ctx: UserCtx): Promise<Response> {
   if (typeof body.password !== 'string') throw new HttpError('bad_request', 'Send your password to delete the account.')
   const account = accountOf(deps, ctx.session.userId)
   await confirmPassword(deps, ctx.session, account, body.password)
-  // ON DELETE CASCADE removes sessions, scores, friendships, requests, blocks and filed reports.
+  // ON DELETE CASCADE removes the avatar, sessions, scores, friendships, requests, blocks and filed reports.
   deps.db.query('DELETE FROM users WHERE id = ?').run(ctx.session.userId)
   deps.limits.loginsByUsername.reset(account.username)
   return empty(204)

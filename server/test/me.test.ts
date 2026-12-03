@@ -83,8 +83,10 @@ describe('PATCH /me/profile', () => {
   })
 })
 
+const TINY_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9])
+const AVATAR = TINY_JPEG
+
 describe('PUT/DELETE /me/avatar & GET /users/:username/avatar', () => {
-  const TINY_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9])
 
   test('uploads, serves with immutable cache for versioned URL, and deletes an avatar', async () => {
     const h = setup()
@@ -188,6 +190,11 @@ describe('DELETE /me', () => {
     await h.call('POST', '/v1/reports', { token: ada.token, body: { username: 'cyd', reason: 'spam' } })
     await h.call('POST', '/v1/reports', { token: bob.token, body: { username: 'ada', reason: 'rude' } })
 
+    const avatar = await h.app(
+      new Request('http://test/v1/me/avatar', { method: 'PUT', headers: { Authorization: `Bearer ${ada.token}` }, body: AVATAR }),
+    )
+    expect(avatar.status).toBe(200)
+
     const id = h.db.query<{ id: number }, []>("SELECT id FROM users WHERE username = 'ada'").get()?.id ?? -1
     const count = (sql: string) => h.db.query<{ n: number }, [number]>(sql).get(id)?.n ?? -1
     expect(count('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?')).toBe(2)
@@ -202,6 +209,7 @@ describe('DELETE /me', () => {
     expect(count('SELECT COUNT(*) AS n FROM friend_requests WHERE from_id = ?1 OR to_id = ?1')).toBe(0)
     expect(count('SELECT COUNT(*) AS n FROM blocks WHERE blocker_id = ?1 OR blocked_id = ?1')).toBe(0)
     expect(count('SELECT COUNT(*) AS n FROM reports WHERE reporter_id = ?')).toBe(0)
+    expect(count('SELECT COUNT(*) AS n FROM avatars WHERE user_id = ?')).toBe(0)
     // Other players' data stays; a report about the deleted user keeps its text for the operator.
     expect(h.db.query('SELECT COUNT(*) AS n FROM blocks').get()).toEqual({ n: 1 })
     expect(h.db.query('SELECT reported_id, reported_username, reason FROM reports').all()).toEqual([

@@ -20,16 +20,16 @@ function getAvatar(deps: Deps, ctx: Ctx): Response {
   const username = lookupUsername(ctx.params.username)
   if (!username) throw new HttpError('not_found')
   const row = deps.db
-    .query<{ avatar_image: Uint8Array | null; avatar_image_type: string | null; avatar_version: string | null }, [string]>(
-      'SELECT avatar_image, avatar_image_type, avatar_version FROM users WHERE username = ?',
+    .query<{ image: Uint8Array; type: string; avatar_version: string | null }, [string]>(
+      'SELECT a.image, a.type, u.avatar_version FROM users u JOIN avatars a ON a.user_id = u.id WHERE u.username = ?',
     )
     .get(username)
-  if (!row?.avatar_image || !row.avatar_image_type) throw new HttpError('not_found')
+  if (!row) throw new HttpError('not_found')
   const versioned = ctx.url.searchParams.get('v') === row.avatar_version && row.avatar_version !== null
-  return new Response(row.avatar_image, {
+  return new Response(row.image, {
     status: 200,
     headers: {
-      'Content-Type': row.avatar_image_type,
+      'Content-Type': row.type,
       'Cache-Control': versioned ? 'public, max-age=31536000, immutable' : 'no-store',
       'Access-Control-Allow-Origin': '*',
       'X-Content-Type-Options': 'nosniff',
