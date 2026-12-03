@@ -119,6 +119,38 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE users ADD COLUMN verified_longest_streak INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE users ADD COLUMN verified_best TEXT;
   `,
+  // Cross-device sync (sync.ts): each signed-in player's puzzles in progress and finished solves.
+  // `updated_at` is the server's change stamp, increasing per user, which the sync cursor counts
+  // in. A finished or abandoned game stays as a tombstone (state NULL, deleted 1) so other devices
+  // drop it too; tombstones are pruned after 30 days, and `sync_horizons` remembers the newest
+  // stamp pruned per user, so a cursor from before it gets everything again.
+  `
+  CREATE TABLE game_states (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    puzzle_id TEXT NOT NULL,
+    state TEXT,
+    updated_at INTEGER NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+    PRIMARY KEY (user_id, puzzle_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX game_states_changes ON game_states(user_id, updated_at);
+  CREATE INDEX game_states_tombstones ON game_states(updated_at) WHERE deleted = 1;
+
+  CREATE TABLE solve_records (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    record_id TEXT NOT NULL,
+    record TEXT NOT NULL,
+    finished_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, record_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX solve_records_changes ON solve_records(user_id, updated_at);
+
+  CREATE TABLE sync_horizons (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    pruned_through INTEGER NOT NULL
+  );
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
