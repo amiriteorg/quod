@@ -375,4 +375,19 @@ public final class SudokuStore {
     }
 
     public var cleanSolves: Int { records.filter { $0.mistakes == 0 && $0.hints == 0 }.count }
+
+    // MARK: Reset
+
+    /// Forget, on this device, every game in progress, every solve and every trophy, and start practice
+    /// numbering over. Settings, the profile look, stickers, titles and any account are not touched.
+    public func resetProgress() {
+        games = [:]
+        records = []
+        trophies = [:]
+        nextPractice = [:]
+        gamesFile.save(games)
+        recordsFile.save(records)
+        saveMeta()
+        publishWidgetSnapshot()
+    }
 }

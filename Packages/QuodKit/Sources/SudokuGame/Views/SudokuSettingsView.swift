@@ -58,6 +58,8 @@ struct SudokuSettingsView: View {
 
                 ReminderSettingsSection()
 
+                DataSettingsSection()
+
                 Section {
                     HStack(spacing: 14) {
                         VoxelQ(size: 36, onDark: theme.isDark)
