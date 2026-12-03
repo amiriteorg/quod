@@ -84,6 +84,12 @@ tokens are never printed. Exit status: 0 done or nothing to change, 1 not found 
 It opens `DATABASE_PATH` without creating or migrating it and writes only to that database, so it
 works on the read-only root filesystem.
 
+It shares the database with the running server through SQLite's file locks, which work on the host's
+local disk (the compose file's `./data`). They do not work across processes on Docker Desktop's
+macOS file sharing or a network filesystem: there the tool can delete the write-ahead log under the
+running server, losing what the server writes afterwards (seen with a bind mount on Docker Desktop;
+a Docker volume was fine). On such a setup, stop the server before running the tool.
+
 ## Behaviour the contract leaves open
 
 - **Status codes.** One status per error code: 400 for `bad_request`, `invalid_username`,
