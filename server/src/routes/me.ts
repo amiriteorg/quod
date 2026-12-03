@@ -6,7 +6,8 @@ import { empty, HttpError, json, MAX_AVATAR_BYTES, readBinary, readObject } from
 import { toProfile } from '../profiles.ts'
 import { userRoute, type Route, type UserCtx } from '../router.ts'
 import { reconcileUserStats } from '../stats.ts'
-import { detectImageType, parseProfilePatch, parseStats } from '../validation.ts'
+import { avatarImage } from '../images.ts'
+import { parseProfilePatch, parseStats } from '../validation.ts'
 import { accountOf, confirmPassword, viewerRow } from './common.ts'
 
 function getMe(deps: Deps, ctx: UserCtx): Response {
@@ -51,8 +52,9 @@ async function patchProfile(deps: Deps, ctx: UserCtx): Promise<Response> {
 
 async function putAvatar(deps: Deps, ctx: UserCtx): Promise<Response> {
   const bytes = await readBinary(ctx.req, MAX_AVATAR_BYTES)
-  const type = detectImageType(bytes)
-  if (!type) throw new HttpError('invalid_image')
+  const image = avatarImage(bytes)
+  if (!image) throw new HttpError('invalid_image')
+  const { type } = image
   const version = randomBytes(6).toString('base64url')
   const user = ctx.session.userId
   deps.db.transaction(() => {

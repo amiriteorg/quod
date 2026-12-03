@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { expectError, PASSWORD, score, setup } from './helpers.ts'
+import { REAL_JPEG } from './images.ts'
 
 const STATS = {
   solved: 42,
@@ -83,8 +84,7 @@ describe('PATCH /me/profile', () => {
   })
 })
 
-const TINY_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9])
-const AVATAR = TINY_JPEG
+const AVATAR = REAL_JPEG
 
 describe('PUT/DELETE /me/avatar & GET /users/:username/avatar', () => {
 
@@ -99,7 +99,7 @@ describe('PUT/DELETE /me/avatar & GET /users/:username/avatar', () => {
       new Request('http://test/v1/me/avatar', {
         method: 'PUT',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg' },
-        body: TINY_JPEG,
+        body: AVATAR,
       }),
     )
     expect(upload.status).toBe(200)
@@ -112,7 +112,7 @@ describe('PUT/DELETE /me/avatar & GET /users/:username/avatar', () => {
     expect(fetched.status).toBe(200)
     expect(fetched.headers.get('content-type')).toBe('image/jpeg')
     expect(fetched.headers.get('cache-control')).toContain('immutable')
-    expect(new Uint8Array(await fetched.arrayBuffer())).toEqual(TINY_JPEG)
+    expect(new Uint8Array(await fetched.arrayBuffer())).toEqual(AVATAR)
 
     const removed = await h.call('DELETE', '/v1/me/avatar', { token })
     expect(removed.status).toBe(200)

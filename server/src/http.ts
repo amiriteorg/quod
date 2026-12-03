@@ -8,7 +8,7 @@ const ERRORS = {
   invalid_username: [400, 'Usernames are 3 to 20 characters: letters, digits, _ and . (not at either end).'],
   weak_password: [400, 'Passwords are 8 to 128 characters.'],
   invalid_profile: [400, 'Ids are 1 to 32 characters of a-z, 0-9 and -, with at most 3 showcase stickers and an 80-character bio.'],
-  invalid_image: [400, 'Avatars must be a JPEG, PNG or WebP image up to 256 KB.'],
+  invalid_image: [400, 'Avatars must be a JPEG, PNG or WebP image up to 256 KB and 1024 pixels a side.'],
   self: [400, 'You cannot do that to yourself.'],
   invalid_solution: [400, 'That grid does not solve the puzzle.'],
   implausible_time: [400, 'That time is not plausible.'],
