@@ -196,6 +196,23 @@ describe('server stats & streak reconciliation', () => {
     })
   })
 
+  test('PUT /me/stats takes a best the app leaves out as no best, as Swift encodes nil', async () => {
+    const h = setup()
+    const ada = await h.register('ada')
+    // JSONEncoder drops a nil Int? key instead of writing null: {"best":{"easy":151}}.
+    const reply = await h.call('PUT', '/v1/me/stats', {
+      token: ada.token,
+      body: { solved: 3, streak: 1, longestStreak: 2, best: { easy: 151 }, trophies: 1, stickers: 2 },
+    })
+    expect(reply.status).toBe(204)
+    const me = await h.call('GET', '/v1/me', { token: ada.token })
+    expect(me.body.profile.stats.best).toEqual({ easy: 151, medium: null, hard: null })
+    // An empty best object is no bests at all; a present value must still be a whole count.
+    expect((await h.call('PUT', '/v1/me/stats', { token: ada.token, body: { solved: 3, streak: 1, longestStreak: 2, best: {}, trophies: 1, stickers: 2 } })).status).toBe(204)
+    const bad = await h.call('PUT', '/v1/me/stats', { token: ada.token, body: { solved: 3, streak: 1, longestStreak: 2, best: { easy: 'fast' }, trophies: 1, stickers: 2 } })
+    expect(bad.status).toBe(400)
+  })
+
   test('startup backfill reconciles existing scores when users.stats lagged at zero', async () => {
     const db = openDatabase(':memory:')
     const app1 = createApp({ db, now: () => START, log: () => {}, passwordCost: { memoryCost: 1024, timeCost: 1 } })

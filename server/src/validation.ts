@@ -212,7 +212,8 @@ function parseBest(input: unknown): Stats['best'] | null {
   const best: Stats['best'] = { easy: null, medium: null, hard: null }
   for (const difficulty of DIFFICULTIES) {
     const value = input[difficulty]
-    if (value === null) continue
+    // The app's JSONEncoder leaves a nil best out rather than writing null.
+    if (value === null || value === undefined) continue
     if (!isIntegerIn(value, 0, MAX_COUNT)) return null
     best[difficulty] = value
   }

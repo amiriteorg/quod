@@ -74,7 +74,7 @@ Accounts are a username and a password. Nothing else is collected: no email, no 
 | PATCH | `/me/profile` | any of `{avatar: {sticker, color, frame?}, title, showcase, tint, banner, bio}` | `200 {profile}`. `invalid_profile` on a bad id, more than 3 showcase stickers, or a bio over 80 characters or with an offensive word. A `null` title or an empty bio clears it. |
 | PUT | `/me/avatar` | the image bytes | `200 {profile}` with a new `avatar.imageVersion`. JPEG, PNG or WebP, judged by its bytes (not `Content-Type`), well formed, at most 1024 pixels a side; otherwise `400 invalid_image`. Over 256 KB: `413 payload_too_large`. |
 | DELETE | `/me/avatar` | none | `200 {profile}`; the image is deleted at once. |
-| PUT | `/me/stats` | the `stats` object | `204`. All six fields are required non-negative integers (`best` values may be `null`), else `bad_request`; so is a `streak` longer than `longestStreak`. Impossible values are bounded (see Stats). |
+| PUT | `/me/stats` | the `stats` object | `204`. All six fields are required non-negative integers (a `best` value may be `null` or left out), else `bad_request`; so is a `streak` longer than `longestStreak`. Impossible values are bounded (see Stats). |
 | DELETE | `/me` | `{password}` | `204`. Deletes the account, avatar, sessions, scores, synced games and solve records, friendships, requests, blocks and reports filed by the user. `invalid_credentials`, `rate_limited`, `bad_request`. |
 
 ## Sync
