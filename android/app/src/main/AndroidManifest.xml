@@ -55,5 +55,10 @@
                 android:name="photopicker_activity:0:required"
                 android:value="" />
         </service>
+        <!-- Ties the app to quod.app for password managers (Digital Asset Links), as iOS's
+             associated domains do; quod.app/.well-known/assetlinks.json names this app back. -->
+        <meta-data
+            android:name="asset_statements"
+            android:resource="@string/asset_statements" />
     </application>
 </manifest>
