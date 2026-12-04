@@ -49,6 +49,8 @@ android {
 
     buildFeatures {
         compose = true
+        // BuildConfig.DEBUG gates the debug-only API override (see data/ApiBase.kt).
+        buildConfig = true
     }
 
     compileOptions {
@@ -59,6 +61,8 @@ android {
 
 dependencies {
     implementation(project(":game"))
+    // Accounts, leaderboards, friends and sync against api.quod.app.
+    implementation(project(":online"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -75,4 +79,5 @@ dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.espresso.core)
 }

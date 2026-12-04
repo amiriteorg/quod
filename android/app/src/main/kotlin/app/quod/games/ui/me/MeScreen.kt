@@ -61,8 +61,9 @@ import app.quod.games.ui.theme.mix
 import app.quod.games.ui.theme.theme
 
 /**
- * Me, offline: accomplishments, streak, personal bests (with History), trophies. SudokuGame `MeView`
- * without the profile, stickers and account, which belong to the online release.
+ * You: profile, accomplishments, stickers, streak, personal bests (with History), trophies and the
+ * account. SudokuGame `MeView`. Without [me] (tests of the offline game) the profile, stickers and
+ * account are left out.
  */
 @Composable
 fun MeScreen(
@@ -71,13 +72,16 @@ fun MeScreen(
     onTrophy: (Trophy) -> Unit,
     onAccomplishment: (Accomplishment) -> Unit,
     modifier: Modifier = Modifier,
+    me: MeOnline? = null,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        ThemedTitle("Me", 40f, Modifier.padding(top = 12.dp))
+        if (me != null) MeHeader(me, Modifier.padding(top = 8.dp)) else ThemedTitle("Me", 40f, Modifier.padding(top = 12.dp))
         AccomplishmentList(store, onAccomplishment)
+        if (me != null) StickerStrip(me)
         StreakCard(store)
         Bests(store, onHistory)
         TrophyGrid(store, onTrophy)
+        if (me != null) AccountSection(me)
     }
 }
 

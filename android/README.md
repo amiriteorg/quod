@@ -8,8 +8,11 @@ offline game:
 - stats, streaks, bests, trophies, history and the archive;
 - themes and Night, haptics, export and reset.
 
-The online core (accounts, profiles, scores, leaderboards, friends, safety and cross-device sync
-against `api.quod.app`) is in `:online`; its screens, widgets and reminders come next.
+Phase 2 adds the online features, against the same `api.quod.app` as iPhone so one account works
+on both: accounts (sign up, sign in, change password, delete), profiles (photo or sticker avatar,
+frame, banner, color, bio, title, showcase, stickers), daily leaderboards, friends, report and block,
+and cross-device sync of puzzles and solves. The core is `:online`; the screens are in
+`app/…/ui/social` and `ui/profile`, wired up in `data/AppGraph.kt`. Widgets and reminders come next.
 
 | Module | What | Ported from |
 |---|---|---|
@@ -52,7 +55,19 @@ sync.followAccount(account)                                // sign-in syncs, sig
 // a play screen: sync.attach(session) on entry, sync.detach(session) on exit
 ```
 
-The base URL defaults to `https://api.quod.app/v1`; point debug builds and tests elsewhere.
+The base URL is `https://api.quod.app/v1`. Release builds always use it. A debug build can be
+pointed at a test server with a launch extra, remembered until a launch passes an empty one; only
+debug builds allow cleartext HTTP, and only to `10.0.2.2`, `localhost` and `127.0.0.1`
+(`src/debug/res/xml/network_security_config.xml`):
+
+```sh
+adb shell am start -n app.quod.games/.MainActivity -e apiBase http://10.0.2.2:8787/v1   # the host's :8787
+```
+
+The session token is sealed with an AES-GCM key in the Android Keystore and kept in
+`files/session/`, which both backup rule files exclude: a restored or transferred phone starts
+signed out. `SignInAutofillTest` (`./gradlew :app:connectedDebugAndroidTest`, on a device) checks
+the autofill hints password managers read.
 
 On a desktop JVM, `HttpURLConnection` refuses PATCH, so `UrlConnectionTransport` sets it by
 reflection, which needs `--add-opens java.base/java.net=ALL-UNNAMED` (the `:online` test tasks pass

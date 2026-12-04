@@ -94,6 +94,10 @@ fun SettingsScreen(
     export: () -> QuodExport,
     onReset: () -> Unit,
     onDone: () -> Unit,
+    /** Signed in: the reset leaves the account's copy, which comes back on the next sync. */
+    signedIn: Boolean = false,
+    /** Debug builds: the API this build talks to, shown under About. Null in release. */
+    apiBase: String? = null,
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.Main) }
     BackHandler(page != SettingsPage.Main) { page = SettingsPage.Main }
@@ -106,7 +110,7 @@ fun SettingsScreen(
         label = "settings",
     ) { current ->
         when (current) {
-            SettingsPage.Main -> MainPage(writeLook, writePrefs, look, prefs, solveCount, export, onReset, onDone) { page = SettingsPage.Licenses }
+            SettingsPage.Main -> MainPage(writeLook, writePrefs, look, prefs, solveCount, export, onReset, onDone, signedIn, apiBase) { page = SettingsPage.Licenses }
             SettingsPage.Licenses -> LicensesPage { page = SettingsPage.Main }
         }
     }
@@ -154,6 +158,8 @@ private fun MainPage(
     export: () -> QuodExport,
     onReset: () -> Unit,
     onDone: () -> Unit,
+    signedIn: Boolean,
+    apiBase: String?,
     openLicenses: () -> Unit,
 ) {
     val t = theme
@@ -286,7 +292,7 @@ private fun MainPage(
                 }
                 Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Quod is free. No ads and no tracking. On this phone your puzzles and progress stay on the device. More at quod.app.",
+                        "Quod is free. No ads and no tracking. An account is optional, just a username and a password, for friends, leaderboards and keeping your puzzles in step across your devices. Without one, your puzzles and progress stay on this device. More at quod.app.",
                         style = t.ui(13f, FontWeight.Normal), color = t.palette.inkSoft,
                     )
                     Text(
@@ -313,6 +319,14 @@ private fun MainPage(
                     Text("Version", style = t.ui(16f, FontWeight.Normal), color = t.palette.ink, modifier = Modifier.weight(1f))
                     Text(remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "1.0" }, style = t.ui(16f, FontWeight.Normal), color = t.palette.inkSoft)
                 }
+                if (apiBase != null) {
+                    // Debug builds only: which server this build was launched against (`-e apiBase`).
+                    Hairline(start = 16.dp)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("API server", style = t.ui(16f, FontWeight.Normal), color = t.palette.ink, modifier = Modifier.weight(1f))
+                        Text(apiBase, style = t.ui(13f, FontWeight.Normal), color = t.palette.inkSoft)
+                    }
+                }
             }
         }
     }
@@ -324,7 +338,9 @@ private fun MainPage(
             title = { Text("Reset local progress?", style = t.ui(18f, FontWeight.SemiBold), color = t.palette.ink) },
             text = {
                 Text(
-                    "Deletes from this phone: games in progress, every solve and its time, your streak, bests, accomplishments and trophies.\n\nKeeps your settings and look.\n\nThis can’t be undone. Export first if you might want them.",
+                    "Deletes from this phone: games in progress, every solve and its time, your streak, bests, accomplishments and trophies.\n\nKeeps your settings, look, stickers, titles and account, and times already on the leaderboard." +
+                        (if (signedIn) "\n\nYour account keeps its copy: its puzzles and solves come back here on the next sync." else "") +
+                        "\n\nThis can’t be undone. Export first if you might want them.",
                     style = t.ui(15f, FontWeight.Normal), color = t.palette.inkSoft,
                 )
             },

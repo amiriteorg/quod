@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cloud backup and device-to-device transfer on Android 12 and later
+    (android:dataExtractionRules). Everything is kept except the session token in
+    filesDir/session/, so neither a restore nor a new phone carries a signed-in session. Keep in
+    step with backup_rules.xml (BackupRulesTest checks both).
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="session/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="session/" />
+    </device-transfer>
+</data-extraction-rules>

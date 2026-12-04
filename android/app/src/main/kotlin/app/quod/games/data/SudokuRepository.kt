@@ -1,6 +1,5 @@
 package app.quod.games.data
 
-import android.content.Context
 import app.quod.engine.Difficulty
 import app.quod.engine.Grader
 import app.quod.engine.Technique
@@ -19,7 +18,6 @@ import app.quod.game.SavedGame
 import app.quod.game.SudokuPreferences
 import app.quod.game.SudokuStore
 import app.quod.game.today
-import java.io.File
 
 /**
  * The app's one set of `:game` objects, over Android storage: Sudoku progress, the profile, and the
@@ -69,14 +67,4 @@ class SudokuRepository(
 
     /** The player's data as one JSON value (`QuodExport`); write [QuodExport.encoded] to share it. */
     fun export(appVersion: String?): QuodExport = store.makeExport(settings, prefs, appVersion = appVersion)
-
-    companion object {
-        /** The device's repository: files under `filesDir/Quod`, settings in the app's preferences file. */
-        fun create(context: Context): SudokuRepository = SudokuRepository(
-            storage = FileStorage(File(context.filesDir, "Quod")),
-            keyValues = SharedPreferencesKeyValueStore(
-                context.getSharedPreferences(SharedPreferencesKeyValueStore.FILE, Context.MODE_PRIVATE),
-            ),
-        )
-    }
 }

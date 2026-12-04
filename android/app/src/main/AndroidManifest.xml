@@ -1,17 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Haptics: the celebration patterns use vibration primitives. A normal permission, never prompted. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- The optional account: api.quod.app for sign-in, scores, leaderboards, friends and sync. Normal permissions, never prompted. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Knowing when the connection comes back, to send scores and progress kept while offline. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!--
+        Backups: Auto Backup keeps puzzles, solves, the look and settings, but never the session.
+        The encrypted session token (filesDir/session/) is excluded by both rule files, and its
+        Keystore key never leaves the device, so a restored or transferred copy starts signed out.
+        Cleartext HTTP is refused everywhere; only debug builds allow it, to a local test server
+        (src/debug/res/xml/network_security_config.xml).
+    -->
     <application
+        android:name=".QuodApplication"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Quod">
+        android:theme="@style/Theme.Quod"
+        tools:targetApi="31">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -21,5 +38,22 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            The system photo picker on Android 11+, and Google Play services' backport of it on
+            earlier versions, for choosing an avatar photo. No storage permission is asked for.
+        -->
+        <service
+            android:name="com.google.android.gms.metadata.ModuleDependencies"
+            android:enabled="false"
+            android:exported="false"
+            tools:ignore="MissingClass">
+            <intent-filter>
+                <action android:name="com.google.android.gms.metadata.MODULE_DEPENDENCIES" />
+            </intent-filter>
+            <meta-data
+                android:name="photopicker_activity:0:required"
+                android:value="" />
+        </service>
     </application>
 </manifest>

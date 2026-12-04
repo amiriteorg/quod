@@ -90,6 +90,24 @@ import app.quod.games.ui.theme.LocalQuodTheme
 import app.quod.games.ui.theme.QuodTheme
 import app.quod.games.ui.theme.theme
 import app.quod.games.ui.today.TodayScreen
+import app.quod.games.data.AvatarImages
+import app.quod.games.ui.me.MeOnline
+import app.quod.games.ui.profile.AvatarSource
+import app.quod.games.ui.profile.LocalAvatarSource
+import app.quod.games.ui.profile.ProfileEditorPage
+import app.quod.games.ui.profile.StickerBookPage
+import app.quod.games.ui.profile.StickerDetail
+import app.quod.games.ui.social.AccountActionPage
+import app.quod.games.ui.social.BlockedPage
+import app.quod.games.ui.social.FriendsScreen
+import app.quod.games.ui.social.PlayerSheet
+import app.quod.games.ui.social.SignInPage
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import app.quod.games.ui.today.ZoomKeys
 import app.quod.games.ui.play.LocalKeyRouter
 import app.quod.games.ui.state.StoreView
@@ -112,14 +130,19 @@ fun rememberQuodTheme(vm: QuodViewModel): QuodTheme {
 /** Today, Archive and Me, with puzzles full screen over them. SudokuGame `SudokuRootView`. */
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun QuodApp(vm: QuodViewModel, quodTheme: QuodTheme) {
+fun QuodApp(vm: QuodViewModel, quodTheme: QuodTheme, avatars: AvatarImages? = null) {
     val p = quodTheme.palette
     val scheme = if (quodTheme.isDark) {
         darkColorScheme(primary = p.accent, onPrimary = p.accentInk, background = p.background, onBackground = p.ink, surface = p.surface, onSurface = p.ink, surfaceVariant = p.surfaceHigh, onSurfaceVariant = p.inkSoft, error = p.error, onError = p.errorInk, outline = p.hairline, surfaceContainer = p.surface, surfaceContainerHigh = p.surface, surfaceContainerLow = p.surface)
     } else {
         lightColorScheme(primary = p.accent, onPrimary = p.accentInk, background = p.background, onBackground = p.ink, surface = p.surface, onSurface = p.ink, surfaceVariant = p.surfaceHigh, onSurfaceVariant = p.inkSoft, error = p.error, onError = p.errorInk, outline = p.hairline, surfaceContainer = p.surface, surfaceContainerHigh = p.surface, surfaceContainerLow = p.surface)
     }
-    CompositionLocalProvider(LocalQuodTheme provides quodTheme, LocalHaptics provides vm.feedback, LocalKeyRouter provides vm.keys) {
+    val online = vm.online
+    val avatarSource = remember(online, avatars) { if (online != null && avatars != null) AvatarSource(online.account, avatars) else null }
+    CompositionLocalProvider(
+        LocalQuodTheme provides quodTheme, LocalHaptics provides vm.feedback, LocalKeyRouter provides vm.keys,
+        LocalAvatarSource provides avatarSource,
+    ) {
         MaterialTheme(colorScheme = scheme) {
             Box(Modifier.fillMaxSize().background(p.background)) {
                 Stack(vm)
@@ -177,9 +200,23 @@ private fun Stack(vm: QuodViewModel) {
             when (route) {
                 Route.Home -> holder.SaveableStateProvider("home") { Home(vm, store, zoom) }
                 Route.History -> holder.SaveableStateProvider("history") { HistoryPage(vm) }
+                Route.SignIn -> vm.online?.let { online ->
+                    SignInPage(online.account, vm.repository.profile, afterSignIn = { online.sync.syncOnline(online.account) }, onClose = { vm.back() })
+                }
+                Route.EditProfile -> vm.online?.let { online ->
+                    ProfileEditorPage(vm.repository.profile, online.account, LocalAvatarSource.current?.images, onClose = { vm.back() })
+                }
+                Route.Stickers -> StickerBookPage(vm.repository.profile, onBack = { vm.back() }) { vm.sheet = Sheet.StickerDetail(it, equip = true) }
+                Route.Blocked -> vm.online?.let { BlockedPage(it.account, onClose = { vm.back() }) }
+                is Route.Account -> vm.online?.let { AccountActionPage(it.account, route.action, onClose = { vm.back() }) }
                 is Route.Play -> {
                     val game = remember(route.gameId) { vm.session(route.gameId) }
                     if (game != null) {
+                        // The sync engine keeps every move made here and hands the board moves made elsewhere.
+                        DisposableEffect(game) {
+                            vm.online?.sync?.attach(game)
+                            onDispose { vm.online?.sync?.detach(game) }
+                        }
                         val state by game.state.collectAsState()
                         PlayScreen(
                             game = game,
@@ -191,6 +228,12 @@ private fun Stack(vm: QuodViewModel) {
                             result = vm.results[route.gameId],
                             finish = { vm.finish(route.gameId, game) },
                             modifier = with(shared) { zoomModifier(route.source, animated) },
+                            rank = vm.ranks[route.gameId],
+                            onShowBoard = {
+                                val solved = vm.results[route.gameId]?.result?.record
+                                val day = solved?.kind?.day
+                                if (solved != null && day != null) vm.showBoard(day, solved.difficulty)
+                            },
                         )
                     }
                 }
@@ -231,14 +274,63 @@ private fun Home(vm: QuodViewModel, store: StoreView, zoom: @Composable (String)
     fun icon(tab: Tab) = when (tab) {
         Tab.Today -> QuodIcons.SunHorizon
         Tab.Archive -> QuodIcons.Calendar
+        Tab.Friends -> QuodIcons.People
         Tab.Me -> QuodIcons.Person
     }
+    val online = vm.online
+    val accountState = online?.account?.state?.collectAsState()?.value
+    val profileState by vm.repository.profile.state.collectAsState()
+    /** Friend requests on Friends, new stickers on Me, as iOS's tab badges. */
+    fun badge(tab: Tab): Int = when (tab) {
+        Tab.Friends -> accountState?.incomingRequests ?: 0
+        Tab.Me -> if (online != null) profileState.unseen.size else 0
+        else -> 0
+    }
+    fun tabLabel(tab: Tab): String {
+        val count = badge(tab)
+        return if (tab == Tab.Friends) "$count ${if (count == 1) "friend request" else "friend requests"}"
+        else "$count new ${if (count == 1) "sticker" else "stickers"}"
+    }
+    @Composable
+    fun TabIcon(tab: Tab) {
+        val count = badge(tab)
+        val tint = if (vm.tab == tab) t.palette.accent else t.palette.ink
+        if (count > 0) {
+            BadgedBox(badge = {
+                Badge(containerColor = t.palette.accent, contentColor = t.palette.accentInk) {
+                    Text("$count", style = t.ui(10f, FontWeight.SemiBold), modifier = Modifier.semantics { contentDescription = tabLabel(tab) })
+                }
+            }) { QIcon(icon(tab), tint, 24.dp) }
+        } else {
+            QIcon(icon(tab), tint, 24.dp)
+        }
+    }
+    var refreshing by remember { mutableStateOf(false) }
+    val refreshScope = rememberCoroutineScope()
     @Composable
     fun Content(contentModifier: Modifier) {
         Box(contentModifier) {
             ThemedBackground()
             tabs.SaveableStateProvider(vm.tab.name) {
                 val scroll = rememberScrollState()
+                // Friends and Me pull to refresh: the session, queued scores and stats, and the panels.
+                val pullable = online != null && (vm.tab == Tab.Friends || vm.tab == Tab.Me)
+                Refreshable(
+                    enabled = pullable,
+                    refreshing = refreshing,
+                    onRefresh = {
+                        if (online == null) return@Refreshable
+                        refreshScope.launch {
+                            refreshing = true
+                            try {
+                                online.refresh()
+                            } finally {
+                                vm.socialRevision++
+                                refreshing = false
+                            }
+                        }
+                    },
+                ) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -263,14 +355,37 @@ private fun Home(vm: QuodViewModel, store: StoreView, zoom: @Composable (String)
                             modifier = content,
                         )
                         Tab.Archive -> ArchiveScreen(store, zoom, { vm.sheet = Sheet.Day(it) }, content)
+                        Tab.Friends -> if (online != null) FriendsScreen(
+                            online, store,
+                            revision = vm.socialRevision,
+                            focus = vm.boardFocus,
+                            onFocusUsed = { vm.boardFocus = null },
+                            onSignIn = { vm.open(Route.SignIn) },
+                            onPlayer = { vm.sheet = Sheet.Player(it) },
+                            modifier = content,
+                        )
                         Tab.Me -> MeScreen(
                             store,
                             onHistory = { vm.openHistory() },
                             onTrophy = { vm.sheet = Sheet.TrophyDetail(it) },
                             onAccomplishment = { vm.sheet = Sheet.AccomplishmentDetail(it) },
                             modifier = content,
+                            me = if (online != null && accountState != null) MeOnline(
+                                profile = profileState,
+                                localAvatar = vm.repository.profile.localAvatarData,
+                                account = accountState,
+                                onEdit = { vm.open(Route.EditProfile) },
+                                onSticker = { vm.sheet = Sheet.StickerDetail(it, equip = true) },
+                                onStickers = { vm.open(Route.Stickers) },
+                                onSignIn = { vm.open(Route.SignIn) },
+                                onBlocked = { vm.open(Route.Blocked) },
+                                onPassword = { vm.open(Route.Account(AccountAction.Password)) },
+                                onDelete = { vm.open(Route.Account(AccountAction.Delete)) },
+                                onSignOut = { refreshScope.launch { online.account.logout() } },
+                            ) else null,
                         )
                     }
+                }
                 }
             }
             // Content scrolls under the transparent status bar; a scrim keeps the clock readable.
@@ -295,7 +410,7 @@ private fun Home(vm: QuodViewModel, store: StoreView, zoom: @Composable (String)
                         NavigationRailItem(
                             selected = vm.tab == tab,
                             onClick = { select(tab) },
-                            icon = { QIcon(icon(tab), if (vm.tab == tab) t.palette.accent else t.palette.ink, 24.dp) },
+                            icon = { TabIcon(tab) },
                             label = { Text(tab.title, style = t.ui(12f, FontWeight.Medium)) },
                             colors = NavigationRailItemDefaults.colors(
                                 selectedTextColor = t.palette.accent,
@@ -316,7 +431,7 @@ private fun Home(vm: QuodViewModel, store: StoreView, zoom: @Composable (String)
                         NavigationBarItem(
                             selected = vm.tab == tab,
                             onClick = { select(tab) },
-                            icon = { QIcon(icon(tab), if (vm.tab == tab) t.palette.accent else t.palette.ink, 24.dp) },
+                            icon = { TabIcon(tab) },
                             label = { Text(tab.title, style = t.ui(12f, FontWeight.Medium)) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedTextColor = t.palette.accent,
@@ -378,7 +493,10 @@ private fun Sheets(vm: QuodViewModel) {
         }
     }
     ModalBottomSheet(
-        onDismissRequest = { vm.sheet = null },
+        onDismissRequest = {
+            if (sheet is Sheet.Player) vm.socialRevision++
+            vm.sheet = null
+        },
         sheetState = state,
         containerColor = t.palette.background,
         shape = RoundedCornerShape(topStart = if (t.isPixel) 4.dp else 28.dp, topEnd = if (t.isPixel) 4.dp else 28.dp),
@@ -399,6 +517,8 @@ private fun Sheets(vm: QuodViewModel) {
                 },
                 onReset = { vm.store.resetProgress() },
                 onDone = { close() },
+                signedIn = vm.online?.account?.state?.collectAsState()?.value?.isSignedIn == true,
+                apiBase = if (app.quod.games.BuildConfig.DEBUG) vm.online?.account?.client?.base else null,
             )
             is Sheet.TrophyDetail -> TrophyDetail(sheet.trophy, store.trophies[sheet.trophy.id])
             is Sheet.AccomplishmentDetail -> AccomplishmentDetail(sheet.accomplishment, store.value(sheet.accomplishment))
@@ -406,7 +526,28 @@ private fun Sheets(vm: QuodViewModel) {
                 // Opened once the sheet has gone, so the puzzle grows out of the day it belongs to.
                 close { vm.openDaily(sheet.day, d, ZoomKeys.day(sheet.day.key)) }
             }
+            is Sheet.Player -> vm.online?.let { online ->
+                PlayerSheet(
+                    online.account, vm.repository.profile, sheet.username,
+                    onClose = { close { vm.socialRevision++ } },
+                    onSticker = { vm.sheet = Sheet.StickerDetail(it, equip = false) },
+                )
+            }
+            is Sheet.StickerDetail -> vm.online?.let { online ->
+                StickerDetail(sheet.sticker, vm.repository.profile, online.account, sheet.equip)
+            }
         }
+    }
+}
+
+/** Pull to refresh where [enabled] (Friends and Me); a plain box elsewhere. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Refreshable(enabled: Boolean, refreshing: Boolean, onRefresh: () -> Unit, content: @Composable () -> Unit) {
+    if (enabled) {
+        PullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { content() }
+    } else {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { content() }
     }
 }
 

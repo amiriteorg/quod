@@ -1,6 +1,7 @@
 package app.quod.games.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,9 +15,12 @@ import app.quod.game.Day
 import app.quod.game.GameSession
 import app.quod.game.Haptics
 import app.quod.game.PuzzleKind
+import app.quod.game.Sticker
 import app.quod.game.SudokuStore
 import app.quod.game.Trophy
+import app.quod.games.data.OnlineServices
 import app.quod.games.data.SudokuRepository
+import app.quod.online.ScoreResult
 import app.quod.games.ui.play.KeyRouter
 import app.quod.games.ui.state.StoreView
 import app.quod.games.ui.theme.Feedback
@@ -37,10 +41,29 @@ sealed interface Route {
 
     data object History : Route { override val key = "history" }
 
+    /** Create an account or sign in. */
+    data object SignIn : Route { override val key = "sign-in" }
+
+    /** Photo, sticker, frame, banner, color, bio, title and showcase. */
+    data object EditProfile : Route { override val key = "edit-profile" }
+
+    /** Every sticker, with filters. */
+    data object Stickers : Route { override val key = "stickers" }
+
+    data object Blocked : Route { override val key = "blocked" }
+
+    /** Change the password, or delete the account. */
+    data class Account(val action: AccountAction) : Route { override val key = "account:${action.name}" }
+
     val depth: Int get() = if (this == Home) 0 else 1
 }
 
-enum class Tab(val title: String) { Today("Today"), Archive("Archive"), Me("Me") }
+enum class Tab(val title: String) { Today("Today"), Archive("Archive"), Friends("Friends"), Me("Me") }
+
+enum class AccountAction { Password, Delete }
+
+/** A day's board to show on the Friends tab, as the Solved card's rank asks. */
+data class BoardFocus(val day: app.quod.game.Day, val difficulty: Difficulty)
 
 /** A modal sheet over whatever is on screen. */
 sealed interface Sheet {
@@ -48,6 +71,12 @@ sealed interface Sheet {
     data class TrophyDetail(val trophy: Trophy) : Sheet
     data class AccomplishmentDetail(val accomplishment: Accomplishment) : Sheet
     data class Day(val day: app.quod.game.Day) : Sheet
+
+    /** Another player's card (or your own), from a board, a list or search. */
+    data class Player(val username: String) : Sheet
+
+    /** One sticker, large; [equip] offers "Use as avatar" and the showcase (your own stickers). */
+    data class StickerDetail(val sticker: Sticker, val equip: Boolean) : Sheet
 }
 
 /** Forwards the game's feedback moments to the activity's haptics once attached; silent before and after. */
@@ -61,12 +90,14 @@ class FeedbackBridge : Feedback {
  * screens, the open sheet, the live game sessions and what each solve earned.
  *
  * The open puzzle is kept in [saved], so after the process is reclaimed the player comes back to it,
- * paused. [scope] defaults to `viewModelScope`; tests pass their own.
+ * paused. [scope] defaults to `viewModelScope`; tests pass their own. [online] is the account and
+ * sync (null keeps everything on the device, as in tests of the offline game).
  */
 class QuodViewModel(
     val repository: SudokuRepository,
     private val saved: SavedStateHandle,
     scope: CoroutineScope? = null,
+    val online: OnlineServices? = null,
 ) : ViewModel() {
     private val scope: CoroutineScope = scope ?: viewModelScope
     val store: SudokuStore get() = repository.store
@@ -84,6 +115,15 @@ class QuodViewModel(
 
     /** What each solve on screen earned, by game id, so the Solved card survives rotation. */
     val results = mutableStateMapOf<String, SudokuRepository.Solve>()
+
+    /** The day's rank each daily solve got from the server, by game id, once it answers. */
+    val ranks = mutableStateMapOf<String, ScoreResult>()
+
+    /** A board the Friends tab should open on (set by the Solved card's rank), consumed there. */
+    var boardFocus by mutableStateOf<BoardFocus?>(null)
+
+    /** Bumped to reload the Friends tab's panels: pull to refresh, a player card closing. */
+    var socialRevision by mutableIntStateOf(0)
 
     private val sessions = HashMap<String, GameSession>()
     private val pauseOnOpen = HashSet<String>()
@@ -154,9 +194,27 @@ class QuodViewModel(
 
     fun openHistory() = push(Route.History)
 
-    /** Record the solve on screen once (`SudokuStore.finish`). */
+    /** A page over the tabs: sign in, the profile editor, stickers, blocked players, account actions. */
+    fun open(route: Route) = push(route)
+
+    /**
+     * Record the solve on screen once (`SudokuStore.finish`), then, for a first solve, queue and send
+     * its daily score (`submitOnline`); the rank arrives in [ranks].
+     */
     fun finish(gameId: String, session: GameSession) {
-        if (gameId !in results) results[gameId] = repository.finish(session)
+        if (gameId in results) return
+        val game = session.snapshot
+        val solve = repository.finish(session)
+        results[gameId] = solve
+        if (solve.result.isReplay) return
+        online?.submitInBackground(game, solve.result.record) { rank -> if (rank != null) ranks[gameId] = rank }
+    }
+
+    /** From the Solved card's rank: close the puzzle and show that day's board on the Friends tab. */
+    fun showBoard(day: Day, difficulty: Difficulty) {
+        boardFocus = BoardFocus(day, difficulty)
+        tab = Tab.Friends
+        while (routes.size > 1) back()
     }
 
     /** After a solve or from the menu: the next practice puzzle, or the day's next unsolved daily. */

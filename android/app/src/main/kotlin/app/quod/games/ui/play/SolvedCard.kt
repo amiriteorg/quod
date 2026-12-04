@@ -67,14 +67,28 @@ import app.quod.games.data.SudokuRepository
 import app.quod.game.Trophy
 import app.quod.games.ui.theme.LocalHaptics
 import app.quod.games.ui.theme.theme
+import app.quod.game.Sticker
+import app.quod.games.ui.profile.StickerView
+import app.quod.online.ScoreResult
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.scaleIn
+import androidx.compose.ui.unit.em
 import kotlinx.coroutines.delay
 
 /**
  * The moment after the last digit: time, what it took, what it earned. Pieces arrive in sequence,
- * each with its own small tap. SudokuGame `SolvedView` (stickers and the online rank are left out).
+ * each with its own small tap. SudokuGame `SolvedView`. A daily's [rank] arrives once the server
+ * has taken the score; tapping it opens that day's board ([onShowBoard]).
  */
 @Composable
-fun SolvedCard(result: SudokuRepository.Solve, onNext: () -> Unit, onDone: () -> Unit, reduceMotion: Boolean) {
+fun SolvedCard(
+    result: SudokuRepository.Solve,
+    onNext: () -> Unit,
+    onDone: () -> Unit,
+    reduceMotion: Boolean,
+    rank: ScoreResult? = null,
+    onShowBoard: (() -> Unit)? = null,
+) {
     val t = theme
     val p = t.palette
     val feedback = LocalHaptics.current
@@ -136,8 +150,10 @@ fun SolvedCard(result: SudokuRepository.Solve, onNext: () -> Unit, onDone: () ->
                 ThemedTitle("Solved", 34f)
             }
             TimeBlock(result, stage)
+            RankLine(rank, onShowBoard)
             StatsRow(result, Modifier.alpha(if (stage >= 3) 1f else 0f))
             if (result.result.record.kind.isDaily) StreakLine(shownStreak, Modifier.alpha(if (stage >= 4) 1f else 0f))
+            if (result.result.stickers.isNotEmpty()) NewStickers(result.result.stickers, Modifier.alpha(if (stage >= 4) 1f else 0f))
             if (result.result.earned.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 result.result.earned.take(3).forEachIndexed { i, trophy -> TrophyLine(trophy, visible = stage >= 5 + i) }
             }
@@ -200,6 +216,49 @@ private fun TimeBlock(result: SudokuRepository.Solve, stage: Int) {
                 }
                 result.result.record.countsForBest && result.best != null -> Text("Best ${Clock.format(result.best)}", style = style, color = p.inkSoft)
                 !result.result.record.countsForBest -> Text("Hinted solves don’t count toward bests", style = style, color = p.inkSoft)
+            }
+        }
+    }
+}
+
+/** "#3 of 12 today", once the server has ranked the score; a way to the board. */
+@Composable
+private fun RankLine(rank: ScoreResult?, onShowBoard: (() -> Unit)?) {
+    val t = theme
+    val place = rank?.rank
+    val total = rank?.total
+    AnimatedVisibility(rank != null && rank.ranked && place != null && total != null, enter = fadeIn() + scaleIn(initialScale = 0.95f)) {
+        Row(
+            Modifier
+                .heightIn(min = 48.dp)
+                .then(if (onShowBoard != null) Modifier.pressable(scale = 0.95f, onClickLabel = "Show the board", onClick = onShowBoard) else Modifier)
+                .semantics(mergeDescendants = true) { contentDescription = "Number $place of $total today" }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            QIcon(QuodIcons.Ranked, t.palette.accent, 16.dp)
+            Text("#$place of $total today", style = t.ui(13f, FontWeight.SemiBold), color = t.palette.accent)
+            if (onShowBoard != null) QIcon(QuodIcons.ChevronRight, t.palette.accent, 14.dp)
+        }
+    }
+}
+
+/** Stickers this solve unlocked. */
+@Composable
+private fun NewStickers(stickers: List<Sticker>, modifier: Modifier) {
+    val t = theme
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            if (stickers.size == 1) "NEW STICKER" else "NEW STICKERS",
+            style = t.ui(12f, FontWeight.Bold).copy(letterSpacing = 0.08.em), color = t.palette.inkSoft,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            for (sticker in stickers.take(4)) {
+                Column(Modifier.widthIn(max = 90.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StickerView(sticker, 62.dp)
+                    Text(sticker.name, style = t.ui(11f), color = t.palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Release (and every build type without its own copy): HTTPS only, trusting the system's
+    certificate authorities. The app talks to api.quod.app and nothing else. Debug builds replace
+    this file (src/debug/res/xml) to reach a local test server over plain HTTP.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

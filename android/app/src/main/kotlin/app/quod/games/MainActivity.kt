@@ -19,7 +19,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import app.quod.games.data.SudokuRepository
+import app.quod.games.data.ApiBase
+import app.quod.games.data.AppGraph
 import app.quod.games.ui.QuodApp
 import app.quod.games.ui.QuodViewModel
 import app.quod.games.ui.rememberQuodTheme
@@ -29,11 +30,15 @@ import app.quod.games.ui.theme.SilentFeedback
 class MainActivity : ComponentActivity() {
     private val vm: QuodViewModel by viewModels {
         viewModelFactory {
-            initializer { QuodViewModel(SudokuRepository.create(applicationContext), createSavedStateHandle()) }
+            initializer {
+                val graph = (application as QuodApplication).graph
+                QuodViewModel(graph.repository, createSavedStateHandle(), online = graph.online)
+            }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (BuildConfig.DEBUG) rememberDebugApiBase()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
@@ -57,8 +62,19 @@ class MainActivity : ComponentActivity() {
                 vm.store.refreshDay()
                 onPauseOrDispose { }
             }
-            QuodApp(vm, quodTheme)
+            QuodApp(vm, quodTheme, (application as QuodApplication).graph.avatars)
         }
+    }
+
+    /**
+     * Debug builds: `-e apiBase <url>` on launch points the app at a test server (an empty value
+     * goes back to production). Read before anything builds the account, which takes its base once.
+     */
+    private fun rememberDebugApiBase() {
+        if (!intent.hasExtra(ApiBase.EXTRA)) return
+        val prefs = AppGraph.debugPrefs(this)
+        val next = ApiBase.afterLaunchExtra(prefs.getString(ApiBase.KEY, null), intent.getStringExtra(ApiBase.EXTRA))
+        prefs.edit().apply { if (next == null) remove(ApiBase.KEY) else putString(ApiBase.KEY, next) }.commit()
     }
 
     // Hardware keys reach the puzzle before Compose's focus system can spend arrows and Tab on

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Auto Backup on Android 11 and earlier (android:fullBackupContent). Everything the app keeps is
+    backed up as before (puzzles, solves, look, settings) except the session: its encrypted token
+    lives in filesDir/session/ and must never be restored, so a restored phone starts signed out.
+    The Keystore key that encrypts it is never backed up either. Keep in step with
+    data_extraction_rules.xml (BackupRulesTest checks both).
+-->
+<full-backup-content>
+    <exclude domain="file" path="session/" />
+</full-backup-content>

@@ -89,6 +89,10 @@ fun PlayScreen(
     /** Record the solve (`SudokuStore.finish`); called once, when the last digit goes in. */
     finish: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The daily's rank on the day's board, once the server has it. */
+    rank: app.quod.online.ScoreResult? = null,
+    /** Opens the day's board from the rank. */
+    onShowBoard: (() -> Unit)? = null,
 ) {
     val t = theme
     val reduceMotion = rememberReduceMotion()
@@ -174,7 +178,7 @@ fun PlayScreen(
             }
         }
         AnimatedVisibility(cardVisible && result != null, enter = fadeIn(tween(300)), exit = fadeOut()) {
-            result?.let { SolvedCard(it, onNext = onNext, onDone = onBack, reduceMotion = reduceMotion) }
+            result?.let { SolvedCard(it, onNext = onNext, onDone = onBack, reduceMotion = reduceMotion, rank = rank, onShowBoard = onShowBoard) }
         }
     }
 
