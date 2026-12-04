@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.get_login_creds"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.quod.games",
+      "sha256_cert_fingerprints": ["FC:F2:B5:33:90:BA:8A:5D:99:6F:43:5A:2B:60:DB:F0:C7:94:7A:0B:A3:2B:39:6E:BC:6F:E8:B5:60:55:D9:96"]
+    }
+  }
+]

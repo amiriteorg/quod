@@ -21,5 +21,9 @@
 /downloads/Quod-1.1.0.dmg
   Content-Type: application/x-apple-diskimage
 
-/downloads/Quod-1.0.0.apk
+/downloads/Quod-1.1.0.apk
   Content-Type: application/vnd.android.package-archive
+
+/.well-known/assetlinks.json
+  Content-Type: application/json
+  Cache-Control: public, max-age=3600
