@@ -27,5 +27,8 @@ rootProject.name = "quod"
 include(":engine")
 // Game rules and state (SudokuGame/Model, the offline parts of QuodCore). Plain JVM, no Android.
 include(":game")
+// Accounts, leaderboards, friends and cross-device sync against api.quod.app (QuodOnline and
+// SudokuStore+Sync). Plain JVM, no Android; depends on :game.
+include(":online")
 // The Android app: Compose screens, theme, haptics, storage.
 include(":app")

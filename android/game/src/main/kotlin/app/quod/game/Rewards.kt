@@ -239,6 +239,37 @@ object Trophies {
         )
         return all.filter { rules[it.id] == true && it.id !in owned }
     }
+
+    /**
+     * Every trophy the solves earn, replayed in the order they were finished, each dated by the
+     * solve that first earned it: what [SudokuStore.finish] would have awarded one by one. Used when
+     * a sync brings in solves made on another device. Port of `Trophies.replay` (`ProgressMerge.swift`).
+     */
+    fun replay(records: List<SolveRecord>): Map<String, java.time.Instant> {
+        val owned = LinkedHashMap<String, java.time.Instant>()
+        val streakDays = HashSet<Day>()
+        val levelsByDay = HashMap<Day, MutableSet<Difficulty>>()
+        val best = HashMap<Difficulty, Double>()
+        for ((offset, record) in records.sortedBy { it.finishedAt }.withIndex()) {
+            val day = record.kind.day
+            if (record.countsForStreak && day != null) streakDays.add(day)
+            var dailies = 0
+            if (day != null) {
+                val levels = levelsByDay.getOrPut(day) { HashSet() }
+                levels.add(record.difficulty)
+                dailies = levels.size
+            }
+            val previous = best[record.difficulty]
+            val isNewBest = record.countsForBest && previous != null && record.seconds < previous
+            if (record.countsForBest) best[record.difficulty] = minOf(previous ?: Double.POSITIVE_INFINITY, record.seconds)
+            val context = Context(
+                record, solveCount = offset + 1, streak = Streak.current(streakDays, today = record.solvedOn),
+                dailiesSolvedThatDay = dailies, isNewBest = isNewBest,
+            )
+            for (trophy in earned(context, owned.keys)) owned[trophy.id] = record.finishedAt
+        }
+        return owned
+    }
 }
 
 /**

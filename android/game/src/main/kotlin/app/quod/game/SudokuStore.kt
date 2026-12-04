@@ -62,10 +62,13 @@ class PuzzleFactory(dispatcher: CoroutineDispatcher = Dispatchers.Default) {
 /**
  * Everything Sudoku keeps on the device: games in progress, finished solves, trophies.
  *
- * Port of the offline parts of `SudokuStore.swift` (+`History`, +`Reminder`). Files and their JSON
- * are the iOS app's: `sudoku/games.json` (id → [SavedGame]), `sudoku/records.json` ([SolveRecord]s)
- * and `sudoku/meta.json` (trophies, next practice numbers). Sync, score submission and widgets are
- * not ported yet.
+ * Port of `SudokuStore.swift` (+`History`, +`Reminder`). Files and their JSON are the iOS app's:
+ * `sudoku/games.json` (id → [SavedGame]), `sudoku/records.json` ([SolveRecord]s) and
+ * `sudoku/meta.json` (trophies, next practice numbers). Widgets are not ported.
+ *
+ * Cross-device sync and score submission live in `:online` (`app.quod.online.SudokuSync`), which
+ * hears about local changes through [syncHooks] and folds merged progress back in through
+ * [applySynced]. Without it, everything stays on the device.
  *
  * Collect [state] to observe; the query methods ([status], [best], [currentStreak]...) read the
  * current state, so call them while composing from a collected state. Not thread-safe: call it from
@@ -122,6 +125,28 @@ class SudokuStore(
 
     private val _state = MutableStateFlow(snapshot())
     val state: StateFlow<State> = _state.asStateFlow()
+
+    /**
+     * What a sync engine hears about changes made on this device: Swift's `noteChanged`,
+     * `noteRemoved`, `noteSolved` and `forgetSyncProgress` (`SudokuStore+Sync.swift`). Each is called
+     * synchronously, right after the change is saved, from the thread that made it.
+     */
+    interface SyncHooks {
+        /** A game was saved (a move, a new game). */
+        fun noteChanged(id: String)
+
+        /** A game was finished or abandoned here: it should go from the player's other devices too. */
+        fun noteRemoved(id: String)
+
+        /** A new solve was recorded. */
+        fun noteSolved(id: String)
+
+        /** [resetProgress] forgot everything here; nothing of it may delete the account's copies. */
+        fun forgetSyncProgress()
+    }
+
+    /** Installed by `:online`'s `SudokuSync`; null keeps everything on the device. */
+    var syncHooks: SyncHooks? = null
 
     private fun snapshot() = State(games, records, trophies, nextPractice, dayRevision)
 
@@ -251,13 +276,15 @@ class SudokuStore(
         val stamped = game.copy(updatedAt = clock.now())
         games = games + (stamped.id to stamped)
         gamesFile.save(games)
+        syncHooks?.noteChanged(stamped.id)
         publish()
     }
 
-    /** Abandon a game. */
+    /** Abandon a game: with sync, it goes from the player's other devices too. */
     fun discard(id: String) {
         games = games - id
         gamesFile.save(games)
+        syncHooks?.noteRemoved(id)
         publish()
     }
 
@@ -287,6 +314,7 @@ class SudokuStore(
             // Solved before (a widget or archive replay): keep the first solve, award nothing again.
             games = games - game.id
             gamesFile.save(games)
+            syncHooks?.noteRemoved(game.id)
             publish()
             return Result(
                 record = earlier, previousBest = previousBest, isNewBest = false, streak = streakBefore, streakGrew = false,
@@ -302,8 +330,10 @@ class SudokuStore(
         )
         records = records + record
         recordsFile.save(records)
+        syncHooks?.noteSolved(record.id)
         games = games - game.id
         gamesFile.save(games)
+        syncHooks?.noteRemoved(game.id)
 
         val isNewBest = record.countsForBest && previousBest != null && record.seconds < previousBest
         val streak = currentStreak
@@ -371,7 +401,8 @@ class SudokuStore(
 
     /**
      * Forget, on this device, every game in progress, every solve and every trophy, and start practice
-     * numbering over. Settings, the profile look, stickers and titles are not touched.
+     * numbering over. Settings, the profile look, stickers, titles and any account are not touched.
+     * Nothing is deleted from the account: signed in, the next sync brings its games and solves back.
      */
     fun resetProgress() {
         games = emptyMap()
@@ -381,6 +412,40 @@ class SudokuStore(
         gamesFile.save(games)
         recordsFile.save(records)
         saveMeta()
+        syncHooks?.forgetSyncProgress()
+        publish()
+    }
+
+    // Sync
+
+    /**
+     * Take the games and solves a sync merged (null: unchanged), and bring everything derived from
+     * them up to date: trophies earned by solves made elsewhere, stickers, practice numbering.
+     * For the sync engine (`:online`'s `SudokuSync`); the play screens never call it.
+     */
+    fun applySynced(games: Map<String, SavedGame>?, records: List<SolveRecord>?) {
+        if (games != null) {
+            this.games = LinkedHashMap(games)
+            gamesFile.save(this.games)
+        }
+        if (records != null) {
+            this.records = records.toList()
+            recordsFile.save(this.records)
+            val owned = LinkedHashMap(trophies)
+            var gained = false
+            for ((id, earned) in Trophies.replay(records)) {
+                if (owned[id] == null) {
+                    owned[id] = earned
+                    gained = true
+                }
+            }
+            if (gained) {
+                trophies = owned
+                saveMeta()
+            }
+            reconcileRewards()
+        }
+        healPracticeNumbers()
         publish()
     }
 
