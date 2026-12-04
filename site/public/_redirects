@@ -1,2 +1,4 @@
 # The Mac app's stable download link; point it at each new notarized disk image.
 /download/mac /downloads/Quod-1.1.0.dmg 302
+# The Android app's stable download link; point it at each new signed APK.
+/download/android /downloads/Quod-1.0.0.apk 302
