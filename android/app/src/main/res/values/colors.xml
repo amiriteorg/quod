@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="quod_background">#FFF2F2F6</color>
+    <!-- The launcher icon's near-black ground (scripts/make-icon.swift). -->
+    <color name="quod_icon_ground">#FF151619</color>
+</resources>

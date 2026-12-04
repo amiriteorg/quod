@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The pixel Q from Quod's 5x7 face, 7.5dp cubes centred in the 108dp canvas (inside the 66dp safe
+  zone). Only the diagonal tail is voxel: receding top and side faces first, then the flat ivory
+  body, then the tail's front faces. Colors are Tint.tangerine.voxel in Theme.swift.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Tail tops -->
+    <path android:fillColor="#FFFFC089"
+        android:pathData="M49.84,54L57.34,54L59.70,51.64L52.20,51.64Z M57.34,61.5L64.84,61.5L67.20,59.14L59.70,59.14Z M64.84,69L72.34,69L74.70,66.64L67.20,66.64Z" />
+    <!-- Tail sides -->
+    <path android:fillColor="#FFB8520F"
+        android:pathData="M57.34,54L59.70,51.64L59.70,59.14L57.34,61.5Z M64.84,61.5L67.20,59.14L67.20,66.64L64.84,69Z M72.34,69L74.70,66.64L74.70,74.14L72.34,76.5Z" />
+    <!-- Ivory body -->
+    <path android:fillColor="#FFF7F1E6"
+        android:pathData="M42.34,31.5H64.84V39H42.34Z M34.84,39H42.34V69H34.84Z M64.84,39H72.34V61.5H64.84Z M42.34,69H57.34V76.5H42.34Z" />
+    <!-- Tail fronts -->
+    <path android:fillColor="#FFF58A35"
+        android:pathData="M49.84,54H57.34V61.5H49.84Z M57.34,61.5H64.84V69H57.34Z M64.84,69H72.34V76.5H64.84Z" />
+</vector>

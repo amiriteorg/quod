@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon: the flat Q, body and tail as one shape; the launcher supplies the color. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF000000"
+        android:pathData="M42.34,31.5H64.84V39H42.34Z M34.84,39H42.34V69H34.84Z M64.84,39H72.34V61.5H64.84Z M42.34,69H57.34V76.5H42.34Z M49.84,54H57.34V61.5H49.84Z M57.34,61.5H64.84V69H57.34Z M64.84,69H72.34V76.5H64.84Z" />
+</vector>
