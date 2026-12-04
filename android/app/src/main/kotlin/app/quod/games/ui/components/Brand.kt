@@ -21,8 +21,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.quod.games.ui.state.Tint
+import app.quod.game.Tint
 import app.quod.games.ui.theme.hex
+import app.quod.games.ui.theme.swatch
 import app.quod.games.ui.theme.theme
 import kotlin.math.floor
 import kotlin.math.max
@@ -69,10 +70,10 @@ fun VoxelQ(size: Dp, modifier: Modifier = Modifier, onDark: Boolean = true, tint
                 flat.addRect(Rect(Offset(x - 0.25f, y - 0.25f), Size(s + 0.5f, s + 0.5f)))
             }
         }
-        drawPath(top, hex(t.voxelTop))
-        drawPath(right, hex(t.voxelSide))
+        drawPath(top, hex(t.swatch.voxelTop))
+        drawPath(right, hex(t.swatch.voxelSide))
         drawPath(flat, body)
-        drawPath(front, hex(t.voxelFront))
+        drawPath(front, hex(t.swatch.voxelFront))
     }
 }
 
@@ -125,10 +126,10 @@ fun QuodWordmark(height: Dp, modifier: Modifier = Modifier) {
                 }
             }
         }
-        drawPath(top, hex(t.tint.voxelTop))
-        drawPath(side, hex(t.tint.voxelSide))
+        drawPath(top, hex(t.tint.swatch.voxelTop))
+        drawPath(side, hex(t.tint.swatch.voxelSide))
         drawPath(inkPath, ink)
-        drawPath(front, hex(t.tint.voxelFront))
+        drawPath(front, hex(t.tint.swatch.voxelFront))
     }
 }
 

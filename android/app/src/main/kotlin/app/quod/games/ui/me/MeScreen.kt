@@ -46,15 +46,16 @@ import app.quod.games.ui.components.SectionLabel
 import app.quod.games.ui.components.ThemedTitle
 import app.quod.games.ui.components.card
 import app.quod.games.ui.components.pressable
-import app.quod.games.ui.state.Accomplishment
-import app.quod.games.ui.state.Accomplishments
-import app.quod.games.ui.state.Clock
+import app.quod.game.Accomplishment
+import app.quod.game.Accomplishments
+import app.quod.game.Clock
 import app.quod.games.ui.state.Days
-import app.quod.games.ui.state.Difficulty
-import app.quod.games.ui.state.HapticEvent
-import app.quod.games.ui.state.StoreState
-import app.quod.games.ui.state.Trophies
-import app.quod.games.ui.state.Trophy
+import app.quod.engine.Difficulty
+import app.quod.game.Haptics.Event as HapticEvent
+import app.quod.games.ui.state.StoreView
+import app.quod.games.ui.state.level
+import app.quod.game.Trophies
+import app.quod.game.Trophy
 import app.quod.games.ui.theme.hex
 import app.quod.games.ui.theme.mix
 import app.quod.games.ui.theme.theme
@@ -65,7 +66,7 @@ import app.quod.games.ui.theme.theme
  */
 @Composable
 fun MeScreen(
-    store: StoreState,
+    store: StoreView,
     onHistory: () -> Unit,
     onTrophy: (Trophy) -> Unit,
     onAccomplishment: (Accomplishment) -> Unit,
@@ -81,17 +82,17 @@ fun MeScreen(
 }
 
 @Composable
-private fun AccomplishmentList(store: StoreState, onOpen: (Accomplishment) -> Unit) {
+private fun AccomplishmentList(store: StoreView, onOpen: (Accomplishment) -> Unit) {
     val t = theme
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel("Accomplishments", Modifier.weight(1f))
-            val reached = Accomplishments.all.sumOf { it.tier(store.accomplishmentValues[it.id]) }
+            val reached = Accomplishments.all.sumOf { it.tier(store.value(it)) }
             Text("$reached of ${Accomplishments.all.size * 3}", style = t.clock(13f, FontWeight.Medium), color = t.palette.inkSoft)
         }
         Column(Modifier.fillMaxWidth().card(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Accomplishments.all.forEachIndexed { i, a ->
-                AccomplishmentRow(a, store.accomplishmentValues[a.id]) { onOpen(a) }
+                AccomplishmentRow(a, store.value(a)) { onOpen(a) }
                 if (i != Accomplishments.all.lastIndex) Hairline(start = 58.dp)
             }
         }
@@ -160,7 +161,7 @@ private fun fraction(a: Accomplishment, value: Int?, next: Int, previous: Int?):
 }
 
 @Composable
-private fun StreakCard(store: StoreState) {
+private fun StreakCard(store: StoreView) {
     val t = theme
     val p = t.palette
     val today = store.today
@@ -181,7 +182,7 @@ private fun StreakCard(store: StoreState) {
         // The last two weeks, oldest first.
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             for (back in 13 downTo 0) {
-                val day = today.minusDays(back.toLong())
+                val day = today.adding(-back)
                 val done = day in store.streakDays
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     val r = if (t.isPixel) 0.dp else 4.dp
@@ -209,7 +210,7 @@ private fun StreakCard(store: StoreState) {
 }
 
 @Composable
-private fun Bests(store: StoreState, onHistory: () -> Unit) {
+private fun Bests(store: StoreView, onHistory: () -> Unit) {
     val t = theme
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -240,7 +241,7 @@ private fun Bests(store: StoreState, onHistory: () -> Unit) {
 }
 
 @Composable
-private fun BestCard(store: StoreState, d: Difficulty, modifier: Modifier) {
+private fun BestCard(store: StoreView, d: Difficulty, modifier: Modifier) {
     val t = theme
     val p = t.palette
     Column(modifier.card(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -266,7 +267,7 @@ private fun StatLine(label: String, value: String) {
 }
 
 @Composable
-private fun BestRow(store: StoreState, d: Difficulty) {
+private fun BestRow(store: StoreView, d: Difficulty) {
     val t = theme
     val p = t.palette
     Row(Modifier.fillMaxWidth().card(14.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
@@ -283,7 +284,7 @@ private fun BestRow(store: StoreState, d: Difficulty) {
 }
 
 @Composable
-private fun TrophyGrid(store: StoreState, onOpen: (Trophy) -> Unit) {
+private fun TrophyGrid(store: StoreView, onOpen: (Trophy) -> Unit) {
     val t = theme
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

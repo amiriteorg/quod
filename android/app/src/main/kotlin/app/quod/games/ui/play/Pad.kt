@@ -1,5 +1,6 @@
 package app.quod.games.ui.play
 
+import app.quod.games.ui.state.cellPlace
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -56,16 +57,15 @@ import app.quod.games.ui.components.PixelText
 import app.quod.games.ui.components.QIcon
 import app.quod.games.ui.components.QuodIcons
 import app.quod.games.ui.components.pressable
-import app.quod.games.ui.state.GameController
-import app.quod.games.ui.state.GameUiState
-import app.quod.games.ui.state.Hint
-import app.quod.games.ui.state.InputMode
-import app.quod.games.ui.state.KeyCount
-import app.quod.games.ui.state.PlayPreferences
-import app.quod.games.ui.state.Step
-import app.quod.games.ui.state.Technique
+import app.quod.game.GameSession
+import app.quod.game.Hint
+import app.quod.game.InputMode
+import app.quod.game.KeyCount
+import app.quod.game.SudokuPreferences
+import app.quod.engine.Step
+import app.quod.engine.Technique
 import app.quod.games.ui.theme.theme
-import app.quod.games.ui.state.Cells
+import app.quod.engine.Board
 
 /**
  * Tools above, then two rows of keys like a phone keypad: 1–5, then 6–9 and erase; Auto notes below.
@@ -74,9 +74,9 @@ import app.quod.games.ui.state.Cells
  */
 @Composable
 fun Pad(
-    state: GameUiState,
-    prefs: PlayPreferences,
-    game: GameController,
+    state: GameSession.State,
+    prefs: SudokuPreferences.State,
+    game: GameSession,
     keyHeight: Dp = 58.dp,
     modifier: Modifier = Modifier,
     /** Short windows (a phone on its side): tighter spacing, and Auto notes gives way to an open hint. */
@@ -96,7 +96,7 @@ fun Pad(
                 active = enabled, compact = compact, modifier = Modifier.weight(1f),
             ) { game.requestHint() }
         }
-        val counts = state.digitCounts
+        val counts = state.game.digitCounts
         val finished = if (prefs.dimFinishedDigits) state.finishedDigits else emptySet()
         val pencil = state.mode == InputMode.Pencil
         @Composable
@@ -116,7 +116,7 @@ fun Pad(
             }
         }
         if (!compact || state.hint == null) {
-            AutoNotesToggle(state.autoNotes, enabled, Modifier.align(Alignment.CenterHorizontally)) { game.setAutoNotes(!state.autoNotes) }
+            AutoNotesToggle(state.game.autoNotes, enabled, Modifier.align(Alignment.CenterHorizontally)) { game.setAutoNotes(!state.game.autoNotes) }
         }
     }
 }
@@ -266,11 +266,13 @@ private fun AutoNotesToggle(on: Boolean, enabled: Boolean, modifier: Modifier, t
 
 /** Explains the next step in plain words, one tap at a time. SudokuGame `HintBanner`. */
 @Composable
-fun HintBanner(hint: Hint, affectsNotes: Boolean, game: GameController, modifier: Modifier = Modifier) {
+fun HintBanner(hint: Hint, game: GameSession, modifier: Modifier = Modifier) {
     val t = theme
     val p = t.palette
     val shape = RoundedCornerShape(if (t.isPixel) 3.dp else 18.dp)
-    val mistake = hint.isMistake
+    val mistake = hint.kind is Hint.Kind.Mistake
+    val affectsNotes = hint.step?.let { game.hintAffectsNotes(it) } ?: false
+    val progress = (hint.kind as? Hint.Kind.Steps)?.takeIf { it.steps.size > 1 }?.let { it.index to it.steps.size }
     Column(
         modifier
             .fillMaxWidth()
@@ -282,7 +284,7 @@ fun HintBanner(hint: Hint, affectsNotes: Boolean, game: GameController, modifier
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             QIcon(if (mistake) QuodIcons.ErrorCircle else QuodIcons.LightbulbFill, if (mistake) p.error else p.accent, 16.dp)
             Text(title(hint), style = t.ui(14f, FontWeight.SemiBold), color = p.ink)
-            hint.progress?.let { (current, total) -> StepDots(current, total) }
+            progress?.let { (current, total) -> StepDots(current, total) }
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier
@@ -360,11 +362,11 @@ private fun message(hint: Hint): String = when (val k = hint.kind) {
         val first = k.cells.firstOrNull()
         if (first == null) "One or more digits don’t belong."
         else {
-            val place = "row ${Cells.row(first) + 1}, column ${Cells.col(first) + 1}"
+            val place = "row ${Board.row(first) + 1}, column ${Board.col(first) + 1}"
             if (k.cells.size == 1) "The digit in $place doesn’t belong." else "${k.cells.size} digits don’t belong, starting with $place."
         }
     }
-    is Hint.Kind.Reveal -> if (k.stage == Hint.Stage.Nudge) "${Cells.place(k.cell)} can be filled in." else "${Cells.place(k.cell)} is ${k.digit}."
+    is Hint.Kind.Reveal -> if (k.stage == Hint.Stage.Nudge) "${cellPlace(k.cell)} can be filled in." else "${cellPlace(k.cell)} is ${k.digit}."
     is Hint.Kind.Steps -> k.steps[k.index].let { if (k.stage == Hint.Stage.Nudge) it.nudge else it.text }
 }
 

@@ -51,7 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import app.quod.games.ui.state.HapticEvent
+import app.quod.game.Haptics.Event as HapticEvent
 import app.quod.games.ui.theme.LocalHaptics
 import app.quod.games.ui.theme.LocalQuodTheme
 import app.quod.games.ui.theme.Texture

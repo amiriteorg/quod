@@ -1,5 +1,6 @@
 package app.quod.games.ui.me
 
+import app.quod.games.ui.state.spokenTime
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -45,15 +46,16 @@ import app.quod.games.ui.components.SectionLabel
 import app.quod.games.ui.components.card
 import app.quod.games.ui.components.pressable
 import app.quod.games.ui.components.currentLocale
-import app.quod.games.ui.state.Clock
+import app.quod.game.Clock
 import app.quod.games.ui.state.Days
-import app.quod.games.ui.state.Difficulty
-import app.quod.games.ui.state.HapticEvent
-import app.quod.games.ui.state.HistorySource
-import app.quod.games.ui.state.PuzzleKind
-import app.quod.games.ui.state.PuzzleStatus
-import app.quod.games.ui.state.SolveRecord
-import app.quod.games.ui.state.StoreState
+import app.quod.engine.Difficulty
+import app.quod.game.Haptics.Event as HapticEvent
+import app.quod.game.HistorySource
+import app.quod.game.PuzzleKind
+import app.quod.game.SudokuStore
+import app.quod.game.SolveHistory
+import app.quod.game.SolveRecord
+import app.quod.games.ui.state.StoreView
 import app.quod.games.ui.theme.LocalHaptics
 import app.quod.games.ui.theme.theme
 import app.quod.games.ui.today.DifficultyPicker
@@ -64,12 +66,12 @@ import java.util.Locale
 
 /** Every finished puzzle of a level: the numbers, a small trend, then the list. SudokuGame `HistoryView`. */
 @Composable
-fun HistoryScreen(store: StoreState, modifier: Modifier = Modifier) {
+fun HistoryScreen(store: StoreView, modifier: Modifier = Modifier) {
     var level by rememberSaveable { mutableStateOf(Difficulty.Easy) }
     var source by rememberSaveable { mutableStateOf(HistorySource.All) }
     val solves = store.history(level, source)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        DifficultyPicker(level, { level = it }) { PuzzleStatus.Fresh }
+        DifficultyPicker(level, { level = it }) { SudokuStore.Status.Fresh }
         SourcePicker(source) { source = it }
         if (solves.isEmpty()) {
             Empty(level, source)
@@ -79,7 +81,7 @@ fun HistoryScreen(store: StoreState, modifier: Modifier = Modifier) {
                 Tile("Average", store.average(level, source)?.let(Clock::format) ?: "—", Modifier.weight(1f))
                 Tile("Solved", "${solves.size}", Modifier.weight(1f))
             }
-            Trend(solves, store.average(level, source))
+            Trend(store.trend(level, source), store.average(level, source))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionLabel("Solves", Modifier.padding(start = 4.dp))
                 Column(Modifier.fillMaxWidth().card(4.dp)) {
@@ -128,16 +130,15 @@ private fun Tile(label: String, value: String, modifier: Modifier) {
 
 /** The last 30 solves, oldest on the left; hollow points used hints and sit out the dashed average. */
 @Composable
-private fun Trend(solves: List<SolveRecord>, average: Double?) {
+private fun Trend(points: List<SolveHistory.TrendPoint>, average: Double?) {
     val t = theme
     val p = t.palette
-    val points = solves.take(30).reversed()
     if (points.size < 2) return
     val measurer = rememberTextMeasurer()
     val labelStyle = t.clock(10f, FontWeight.Medium).copy(color = p.inkFaint)
     val summary = buildString {
-        append("${points.size} solves, from ${Clock.spoken(points.first().seconds)} to ${Clock.spoken(points.last().seconds)}")
-        average?.let { append(". Unassisted average ${Clock.spoken(it)}") }
+        append("${points.size} solves, from ${spokenTime(points.first().seconds)} to ${spokenTime(points.last().seconds)}")
+        average?.let { append(". Unassisted average ${spokenTime(it)}") }
     }
     Column(Modifier.fillMaxWidth().card(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionLabel("Last ${points.size} solves")
@@ -164,7 +165,7 @@ private fun Trend(solves: List<SolveRecord>, average: Double?) {
                 val yy = y(it)
                 drawLine(p.inkFaint, Offset(axis, yy), Offset(size.width, yy), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
             }
-            val unassisted = points.withIndex().filter { it.value.countsForBest }
+            val unassisted = points.withIndex().filter { !it.value.assisted }
             if (unassisted.size >= 2) {
                 val path = Path()
                 unassisted.forEachIndexed { n, (i, r) -> if (n == 0) path.moveTo(x(i), y(r.seconds)) else path.lineTo(x(i), y(r.seconds)) }
@@ -172,7 +173,7 @@ private fun Trend(solves: List<SolveRecord>, average: Double?) {
             }
             points.forEachIndexed { i, r ->
                 val c = Offset(x(i), y(r.seconds))
-                if (r.countsForBest) drawCircle(p.accent, 3.5.dp.toPx(), c)
+                if (!r.assisted) drawCircle(p.accent, 3.5.dp.toPx(), c)
                 else drawCircle(p.inkSoft, 3.25.dp.toPx(), c, style = Stroke(1.5.dp.toPx()))
             }
         }
@@ -185,7 +186,7 @@ private fun HistoryRow(r: SolveRecord) {
     val t = theme
     val p = t.palette
     val title = when (val k = r.kind) {
-        is PuzzleKind.Daily -> "Daily · ${Days.shortTitle(k.date)}"
+        is PuzzleKind.Daily -> "Daily · ${Days.shortTitle(k.day)}"
         is PuzzleKind.Practice -> "Practice #${k.number}"
     }
     val detail = buildList {
@@ -197,7 +198,7 @@ private fun HistoryRow(r: SolveRecord) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clearAndSetSemantics { contentDescription = "$title, $stamp, ${Clock.spoken(r.seconds)}, $detail" }
+            .clearAndSetSemantics { contentDescription = "$title, $stamp, ${spokenTime(r.seconds)}, $detail" }
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

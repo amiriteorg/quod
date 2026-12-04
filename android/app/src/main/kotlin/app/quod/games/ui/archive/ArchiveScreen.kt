@@ -47,46 +47,48 @@ import app.quod.games.ui.components.ThemedTitle
 import app.quod.games.ui.components.card
 import app.quod.games.ui.components.pressable
 import app.quod.games.ui.components.currentLocale
-import app.quod.games.ui.state.Clock
+import app.quod.game.Clock
 import app.quod.games.ui.state.Days
-import app.quod.games.ui.state.Difficulty
-import app.quod.games.ui.state.HapticEvent
-import app.quod.games.ui.state.PuzzleKind
-import app.quod.games.ui.state.PuzzleStatus
-import app.quod.games.ui.state.StoreState
+import app.quod.engine.Difficulty
+import app.quod.game.Haptics.Event as HapticEvent
+import app.quod.game.PuzzleKind
+import app.quod.game.SudokuStore
+import app.quod.games.ui.state.StoreView
+import app.quod.games.ui.state.level
 import app.quod.games.ui.theme.LocalHaptics
 import app.quod.games.ui.theme.theme
 import app.quod.games.ui.today.ZoomKeys
-import java.time.LocalDate
-import java.time.YearMonth
+import app.quod.game.Day
+import app.quod.game.Month
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
 
 /** The first archived day: dailies go back to January 2024. */
-val ArchiveStart: LocalDate = LocalDate.of(2024, 1, 1)
+val ArchiveStart: Day = Day(2024, 1, 1)
 
 /** Time travel: every earlier daily, by month. SudokuGame `ArchiveView`. */
 @Composable
 fun ArchiveScreen(
-    store: StoreState,
+    store: StoreView,
     zoomSource: @Composable (String) -> Modifier,
-    onDay: (LocalDate) -> Unit,
+    onDay: (Day) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val today = store.today
-    var monthKey by rememberSaveable { mutableStateOf(YearMonth.from(today).toString()) }
-    val month = YearMonth.parse(monthKey)
-    val first = YearMonth.from(ArchiveStart)
-    val last = YearMonth.from(today)
+    // Saved as the first day's key, so the page survives rotation and process death.
+    var monthKey by rememberSaveable { mutableStateOf(Month(today).first.key) }
+    val month = Month(Day.parse(monthKey) ?: today)
+    val first = Month(ArchiveStart)
+    val last = Month(today)
     val feedback = LocalHaptics.current
     var direction by remember { mutableIntStateOf(1) }
     fun step(delta: Int) {
-        val next = month.plusMonths(delta.toLong())
+        val next = month.adding(delta)
         if (next < first || next > last) return
         direction = delta
         feedback.play(HapticEvent.Tick)
-        monthKey = next.toString()
+        monthKey = next.first.key
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
         ThemedTitle("Archive", 40f, Modifier.padding(top = 16.dp))
@@ -105,7 +107,7 @@ fun ArchiveScreen(
         ) {
             val t = theme
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Days.monthTitle(month.atDay(1)), style = t.ui(20f, FontWeight.SemiBold), color = t.palette.ink, modifier = Modifier.weight(1f))
+                Text(Days.monthTitle(month.first, currentLocale), style = t.ui(20f, FontWeight.SemiBold), color = t.palette.ink, modifier = Modifier.weight(1f))
                 MonthButton(QuodIcons.ChevronLeft, "Previous month", month > first) { step(-1) }
                 MonthButton(QuodIcons.ChevronRight, "Next month", month < last) { step(1) }
             }
@@ -128,17 +130,15 @@ fun ArchiveScreen(
                 },
                 label = "month",
             ) { m ->
-                val offset = (m.atDay(1).dayOfWeek.value - firstDay.value + 7) % 7
-                val cells: List<LocalDate?> = List(offset) { null } + (1..m.lengthOfMonth()).map { m.atDay(it) }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (week in cells.chunked(7)) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (week in m.weeks(firstDay)) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (i in 0 until 7) {
                             val day = week.getOrNull(i)
                             if (day == null) Spacer(Modifier.weight(1f).height(52.dp))
                             else DayCell(
                                 day, today, store.dailiesSolved(day), store.dailiesStarted(day),
                                 enabled = day <= today && day >= ArchiveStart,
-                                modifier = Modifier.weight(1f).then(zoomSource(ZoomKeys.day(day.toString()))),
+                                modifier = Modifier.weight(1f).then(zoomSource(ZoomKeys.day(day.key))),
                             ) { feedback.play(HapticEvent.Tick); onDay(day) }
                         }
                     }
@@ -164,13 +164,14 @@ private fun MonthButton(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 
 @Composable
 private fun DayCell(
-    day: LocalDate, today: LocalDate, solved: Set<Difficulty>, started: Set<Difficulty>, enabled: Boolean,
+    day: Day, today: Day, solved: Set<Difficulty>, started: Set<Difficulty>, enabled: Boolean,
     modifier: Modifier, action: () -> Unit,
 ) {
     val t = theme
     val p = t.palette
     val shape = RoundedCornerShape(if (t.isPixel) 1.dp else 10.dp)
     val full = solved.size == 3
+    val label = "${Days.longTitle(day, currentLocale)}, ${solved.size} of 3 solved"
     Column(
         modifier
             .height(52.dp)
@@ -183,12 +184,12 @@ private fun DayCell(
                     else -> Modifier
                 },
             )
-            .clearAndSetSemantics { contentDescription = "${Days.longTitle(day)}, ${solved.size} of 3 solved" },
+            .clearAndSetSemantics { contentDescription = label },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
     ) {
         Text(
-            "${day.dayOfMonth}",
+            "${day.day}",
             style = t.clock(15f, if (day == today) FontWeight.SemiBold else FontWeight.Normal),
             color = if (full) p.accentInk else if (enabled) p.ink else p.inkFaint,
         )
@@ -207,9 +208,9 @@ private fun DayCell(
 }
 
 @Composable
-private fun Summary(store: StoreState, month: YearMonth) {
+private fun Summary(store: StoreView, month: Month) {
     val t = theme
-    val days = (1..month.lengthOfMonth()).map { month.atDay(it) }.filter { it <= store.today && it >= ArchiveStart }
+    val days = month.weeks(java.time.DayOfWeek.MONDAY).flatten().filterNotNull().filter { it <= store.today && it >= ArchiveStart }
     val complete = days.count { store.dailiesSolved(it).size == 3 }
     val any = days.count { store.dailiesSolved(it).isNotEmpty() }
     Row(Modifier.fillMaxWidth().card(14.dp)) {
@@ -226,18 +227,18 @@ private fun Summary(store: StoreState, month: YearMonth) {
 
 /** The three dailies of one day. SudokuGame `DaySheet`. */
 @Composable
-fun DaySheet(store: StoreState, day: LocalDate, onPlay: (Difficulty) -> Unit) {
+fun DaySheet(store: StoreView, day: Day, onPlay: (Difficulty) -> Unit) {
     val t = theme
     val p = t.palette
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(Days.longTitle(day), style = t.ui(22f, FontWeight.SemiBold), color = p.ink)
+            Text(Days.longTitle(day, currentLocale), style = t.ui(22f, FontWeight.SemiBold), color = p.ink)
             Text(if (day == store.today) "Today’s dailies" else "Archive solves don’t extend your streak", style = t.ui(13f), color = p.inkSoft)
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (d in Difficulty.entries) {
                 val status = store.status(PuzzleKind.Daily(day), d)
-                val solved = status is PuzzleStatus.Solved
+                val solved = status is SudokuStore.Status.Solved
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -251,15 +252,15 @@ fun DaySheet(store: StoreState, day: LocalDate, onPlay: (Difficulty) -> Unit) {
                     DifficultyDots(d.level)
                     Text(d.title, style = t.ui(17f, FontWeight.SemiBold), color = p.ink, modifier = Modifier.weight(1f))
                     when (status) {
-                        is PuzzleStatus.Solved -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        is SudokuStore.Status.Solved -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             QIcon(QuodIcons.CheckCircle, p.accent, 17.dp)
                             Text(Clock.format(status.seconds), style = t.clock(15f), color = p.accent)
                         }
-                        is PuzzleStatus.Playing -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        is SudokuStore.Status.Playing -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(Clock.format(status.elapsed), style = t.clock(15f, FontWeight.Normal), color = p.inkSoft)
                             ProgressRing(status.progress, Modifier.size(18.dp), lineWidth = 2.5.dp)
                         }
-                        PuzzleStatus.Fresh -> Text("Play", style = t.ui(15f, FontWeight.SemiBold), color = p.accent)
+                        SudokuStore.Status.Fresh -> Text("Play", style = t.ui(15f, FontWeight.SemiBold), color = p.accent)
                     }
                 }
             }

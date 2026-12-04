@@ -16,33 +16,43 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.quod.games.data.SudokuRepository
 import app.quod.games.ui.QuodApp
 import app.quod.games.ui.QuodViewModel
 import app.quod.games.ui.rememberQuodTheme
-import app.quod.games.ui.theme.Haptics
+import app.quod.games.ui.theme.HapticsPlayer
 import app.quod.games.ui.theme.SilentFeedback
 
 class MainActivity : ComponentActivity() {
-    private val vm: QuodViewModel by viewModels()
+    private val vm: QuodViewModel by viewModels {
+        viewModelFactory {
+            initializer { QuodViewModel(SudokuRepository.create(applicationContext), createSavedStateHandle()) }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             val quodTheme = rememberQuodTheme(vm)
-            val look by vm.settings.look.collectAsState()
+            val look by vm.repository.settings.state.collectAsState()
             val view = LocalView.current
-            val haptics = remember(view) { Haptics(this, view) }
+            val haptics = remember(view) { HapticsPlayer(this, view) }
             DisposableEffect(haptics) {
                 vm.feedback.target = haptics
                 onDispose { vm.feedback.target = SilentFeedback }
             }
+            // Settings → Feel → Haptics, as `QuodSettings.haptics` turns `Haptics.shared` on and off on iOS.
             LaunchedEffect(look.haptics) { haptics.isEnabled = look.haptics }
             // The app keeps its own appearance (Night, or Dark on a light phone): bar icons follow it.
             LaunchedEffect(quodTheme.isDark) {
                 val bars = if (quodTheme.isDark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
+            // Back in front: a new calendar day may have begun (`SudokuStore.refreshDay`).
             LifecycleResumeEffect(Unit) {
                 vm.store.refreshDay()
                 onPauseOrDispose { }
@@ -56,8 +66,7 @@ class MainActivity : ComponentActivity() {
     // method that androidx.core's ComponentActivity happens to annotate.
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val handler = vm.keys.handler
-        if (handler != null && handler(androidx.compose.ui.input.key.KeyEvent(event))) return true
+        if (vm.keys.dispatch(event)) return true
         return super.dispatchKeyEvent(event)
     }
 }

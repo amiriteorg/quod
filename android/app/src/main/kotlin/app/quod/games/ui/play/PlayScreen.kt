@@ -1,6 +1,7 @@
 package app.quod.games.ui.play
 
-import android.os.SystemClock
+import app.quod.games.ui.state.spokenTime
+import java.time.Instant
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
@@ -41,7 +42,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -49,12 +49,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -69,14 +63,12 @@ import app.quod.games.ui.components.QIcon
 import app.quod.games.ui.components.QuodIcons
 import app.quod.games.ui.components.ThemedBackground
 import app.quod.games.ui.components.pressable
-import app.quod.games.ui.state.Clock
+import app.quod.game.Clock
 import app.quod.games.ui.state.Days
-import app.quod.games.ui.state.GameClock
-import app.quod.games.ui.state.GameController
-import app.quod.games.ui.state.GameUiState
-import app.quod.games.ui.state.PlayPreferences
-import app.quod.games.ui.state.PuzzleKind
-import app.quod.games.ui.state.SolveResult
+import app.quod.game.GameSession
+import app.quod.game.SudokuPreferences
+import app.quod.game.PuzzleKind
+import app.quod.games.data.SudokuRepository
 import app.quod.games.ui.theme.theme
 import kotlinx.coroutines.delay
 
@@ -86,21 +78,21 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun PlayScreen(
-    game: GameController,
-    state: GameUiState,
-    prefs: PlayPreferences,
+    game: GameSession,
+    state: GameSession.State,
+    prefs: SudokuPreferences.State,
     onBack: () -> Unit,
     onSettings: () -> Unit,
     onNext: () -> Unit,
     /** What the solve earned, once [finish] has recorded it. Kept by the caller, so it survives rotation. */
-    result: SolveResult?,
+    result: SudokuRepository.Solve?,
     /** Record the solve (`SudokuStore.finish`); called once, when the last digit goes in. */
     finish: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val t = theme
     val reduceMotion = rememberReduceMotion()
-    var cardVisible by rememberSaveable(state.id) { mutableStateOf(false) }
+    var cardVisible by rememberSaveable(state.game.id) { mutableStateOf(false) }
     var confirmRestart by rememberSaveable { mutableStateOf(false) }
     var notQuite by remember { mutableStateOf(false) }
 
@@ -125,7 +117,7 @@ fun PlayScreen(
         }
     }
     val finishNow by rememberUpdatedState(finish)
-    val wasSolvedAtOpen = remember(state.id) { state.isSolved }
+    val wasSolvedAtOpen = remember(state.game.id) { state.isSolved }
     // Record the solve at once; show the card after the board's own celebration has played.
     LaunchedEffect(state.isSolved, result) {
         if (result != null && !cardVisible) {
@@ -142,12 +134,14 @@ fun PlayScreen(
             notQuite = false
         }
     }
-    // A hardware keyboard drives the board (SudokuGame `PlayKeys`). Keys arrive from the activity,
+    // A hardware keyboard drives the board through `:game`'s PlayKeys. Keys arrive from the activity,
     // so no focusable wrapper has to sit over the screen and swallow its accessibility labels.
-    val latest by rememberUpdatedState(state)
-    val keys = LocalPlayKeys.current
+    val keys = LocalKeyRouter.current
     DisposableEffect(keys, game) {
-        keys.handler = { event -> event.type == KeyEventType.KeyDown && handleKey(event, game, latest) }
+        keys.handler = { event ->
+            playAction(event.keyCode, event.getUnicodeChar(0), event.getUnicodeChar(event.metaState), event.metaState)
+                ?.let { game.perform(it) } ?: false
+        }
         onDispose { keys.handler = null }
     }
 
@@ -200,57 +194,9 @@ fun PlayScreen(
     }
 }
 
-/** Where the activity sends hardware key presses while a puzzle is on screen. */
-class PlayKeys {
-    var handler: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null
-}
-
-val LocalPlayKeys = androidx.compose.runtime.staticCompositionLocalOf { PlayKeys() }
-
-/** The hardware-keyboard map (SudokuGame `PlayKeys`), with Ctrl in place of ⌘. */
-private fun handleKey(event: androidx.compose.ui.input.key.KeyEvent, game: GameController, s: GameUiState): Boolean {
-    val digitKeys = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
-    val padKeys = listOf(Key.NumPad1, Key.NumPad2, Key.NumPad3, Key.NumPad4, Key.NumPad5, Key.NumPad6, Key.NumPad7, Key.NumPad8, Key.NumPad9)
-    val digit = digitKeys.indexOf(event.key).takeIf { it >= 0 } ?: padKeys.indexOf(event.key).takeIf { it >= 0 }
-    if (event.isCtrlPressed) {
-        return when (event.key) {
-            Key.Z -> { if (event.isShiftPressed) game.redo() else game.undo(); true }
-            Key.Y -> { game.redo(); true }
-            else -> false
-        }
-    }
-    if (digit != null) {
-        if (event.isShiftPressed) game.toggleNote(digit + 1) else game.enter(digit + 1)
-        return true
-    }
-    fun nextEmpty(forward: Boolean) {
-        val start = s.selected ?: if (forward) -1 else 81
-        for (step in 1..81) {
-            val i = ((start + if (forward) step else -step) % 81 + 81) % 81
-            if (s.digit(i) == 0) { game.select(i); return }
-        }
-    }
-    when (event.key) {
-        Key.DirectionUp -> game.moveSelection(-1, 0)
-        Key.DirectionDown -> game.moveSelection(1, 0)
-        Key.DirectionLeft -> game.moveSelection(0, -1)
-        Key.DirectionRight -> game.moveSelection(0, 1)
-        Key.Backspace, Key.Delete -> game.erase()
-        Key.Tab -> nextEmpty(!event.isShiftPressed)
-        Key.Spacebar -> game.togglePause()
-        Key.Enter, Key.NumPadEnter -> if (s.hint != null) game.advanceHint() else return false
-        Key.Escape -> if (s.hint != null) game.dismissHint() else return false
-        Key.N -> game.toggleMode()
-        Key.U, Key.Z -> game.undo()
-        Key.H -> game.requestHint()
-        else -> return false
-    }
-    return true
-}
-
 @Composable
 private fun TallLayout(
-    game: GameController, state: GameUiState, prefs: PlayPreferences,
+    game: GameSession, state: GameSession.State, prefs: SudokuPreferences.State,
     onBack: () -> Unit, onSettings: () -> Unit, onNext: () -> Unit, onRestart: () -> Unit, regular: Boolean,
 ) {
     Column(
@@ -272,7 +218,7 @@ private fun TallLayout(
             exit = slideOutVertically { it / 2 } + fadeOut(),
         ) {
             val hint = remember(state.hint) { state.hint }
-            hint?.let { HintBanner(it, state.hintAffectsNotes, game, Modifier.padding(horizontal = 14.dp).padding(bottom = 10.dp)) }
+            hint?.let { HintBanner(it, game, Modifier.padding(horizontal = 14.dp).padding(bottom = 10.dp)) }
         }
         Pad(state, prefs, game, modifier = Modifier.padding(horizontal = 10.dp).padding(bottom = 6.dp))
     }
@@ -280,7 +226,7 @@ private fun TallLayout(
 
 @Composable
 private fun WideLayout(
-    game: GameController, state: GameUiState, prefs: PlayPreferences,
+    game: GameSession, state: GameSession.State, prefs: SudokuPreferences.State,
     onBack: () -> Unit, onSettings: () -> Unit, onNext: () -> Unit, onRestart: () -> Unit, width: Dp, height: Dp,
 ) {
     // A phone on its side has little height: the title and clock move into the bar and the keys shrink.
@@ -295,22 +241,22 @@ private fun WideLayout(
         Column(Modifier.width(column).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp)) {
             TopBar(game, state, prefs, onBack, onSettings, onNext, onRestart, showTitle = compact, minHeight = if (compact) 48.dp else 56.dp)
             if (!compact) Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(state.difficulty.title, style = t.ui(24f, FontWeight.SemiBold), color = t.palette.ink)
+                Text(state.game.difficulty.title, style = t.ui(24f, FontWeight.SemiBold), color = t.palette.ink)
                 Subtitle(state, prefs)
-                if (prefs.showTimer) ClockText(state.clock, t.clock(40f, FontWeight.Medium), t.palette.ink, Modifier.padding(top = 10.dp))
+                if (prefs.showTimer) ClockText(state, t.clock(40f, FontWeight.Medium), t.palette.ink, Modifier.padding(top = 10.dp))
             }
             Spacer(Modifier.weight(1f))
-            state.hint?.let { HintBanner(it, state.hintAffectsNotes, game) }
+            state.hint?.let { HintBanner(it, game) }
             Pad(state, prefs, game, keyHeight = if (!compact) 54.dp else if (state.hint != null) 42.dp else 46.dp, compact = compact)
         }
     }
 }
 
 @Composable
-private fun PlayBoard(game: GameController, state: GameUiState, prefs: PlayPreferences, modifier: Modifier) {
+private fun PlayBoard(game: GameSession, state: GameSession.State, prefs: SudokuPreferences.State, modifier: Modifier) {
     val t = theme
     Box(modifier, contentAlignment = Alignment.Center) {
-        Board(state, prefs, hidden = state.isPaused, onSelect = { game.select(it) })
+        SudokuBoard(state, prefs, hidden = state.isPaused, onSelect = { game.select(it) })
         AnimatedVisibility(
             state.isPaused,
             enter = scaleIn(spring(dampingRatio = 0.85f, stiffness = 320f), initialScale = 0.9f) + fadeIn(),
@@ -327,49 +273,49 @@ private fun PlayBoard(game: GameController, state: GameUiState, prefs: PlayPrefe
                     QIcon(QuodIcons.Play, t.palette.accentInk, 32.dp)
                 }
                 Text("Paused", style = t.ui(17f, FontWeight.SemiBold), color = t.palette.ink)
-                if (prefs.showTimer) Text(Clock.format(state.clock.elapsed(SystemClock.elapsedRealtime())), style = t.clock(15f), color = t.palette.inkSoft)
+                if (prefs.showTimer) Text(Clock.format(state.elapsed(Instant.now())), style = t.clock(15f), color = t.palette.inkSoft)
             }
         }
     }
 }
 
 @Composable
-private fun Subtitle(state: GameUiState, prefs: PlayPreferences, modifier: Modifier = Modifier) {
+private fun Subtitle(state: GameSession.State, prefs: SudokuPreferences.State, modifier: Modifier = Modifier) {
     val t = theme
     val parts = buildList {
         add(
-            when (val k = state.kind) {
-                is PuzzleKind.Daily -> "Daily · ${Days.shortTitle(k.date)}"
+            when (val k = state.game.kind) {
+                is PuzzleKind.Daily -> "Daily · ${Days.shortTitle(k.day)}"
                 is PuzzleKind.Practice -> "Practice #${k.number}"
             },
         )
-        if (state.mistakes > 0 && prefs.checkMistakes) add(if (state.mistakes == 1) "1 mistake" else "${state.mistakes} mistakes")
+        if (state.game.mistakes > 0 && prefs.checkMistakes) add(if (state.game.mistakes == 1) "1 mistake" else "${state.game.mistakes} mistakes")
     }
     Text(parts.joinToString("  ·  "), style = t.ui(13f), color = t.palette.inkSoft, modifier = modifier)
 }
 
-/** The running clock, redrawn each second while it runs. */
+/** The running clock, redrawn each second while it runs (`GameSession.State.elapsed(now)`). */
 @Composable
-fun ClockText(clock: GameClock, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(clock) {
-        now = SystemClock.elapsedRealtime()
-        while (clock.isRunning) {
-            val elapsedMs = ((clock.elapsed(SystemClock.elapsedRealtime())) * 1000).toLong()
-            delay(1000 - elapsedMs % 1000 + 5)
-            now = SystemClock.elapsedRealtime()
+fun ClockText(state: GameSession.State, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    var now by remember { mutableStateOf(Instant.now()) }
+    LaunchedEffect(state.resumedAt, state.game.elapsed) {
+        now = Instant.now()
+        while (state.isClockRunning) {
+            val millis = (state.elapsed(Instant.now()) * 1000).toLong()
+            delay(1000 - millis % 1000 + 5)
+            now = Instant.now()
         }
     }
-    val seconds = clock.elapsed(now)
+    val seconds = state.elapsed(now)
     Text(
         Clock.format(seconds), style = style, color = color,
-        modifier = modifier.semantics { contentDescription = "Time ${Clock.spoken(seconds)}" },
+        modifier = modifier.semantics { contentDescription = "Time ${spokenTime(seconds)}" },
     )
 }
 
 @Composable
 private fun TopBar(
-    game: GameController, state: GameUiState, prefs: PlayPreferences,
+    game: GameSession, state: GameSession.State, prefs: SudokuPreferences.State,
     onBack: () -> Unit, onSettings: () -> Unit, onNext: () -> Unit, onRestart: () -> Unit,
     showTitle: Boolean = true,
     minHeight: Dp = 56.dp,
@@ -386,8 +332,8 @@ private fun TopBar(
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (showTitle) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(state.difficulty.title, style = t.ui(17f, FontWeight.SemiBold), color = p.ink)
-                if (prefs.showTimer) ClockText(state.clock, t.clock(17f, FontWeight.Medium), p.inkSoft)
+                Text(state.game.difficulty.title, style = t.ui(17f, FontWeight.SemiBold), color = p.ink)
+                if (prefs.showTimer) ClockText(state, t.clock(17f, FontWeight.Medium), p.inkSoft)
             }
         }
         Row(
@@ -412,12 +358,12 @@ private fun TopBar(
                     contentAlignment = Alignment.Center,
                 ) { QIcon(QuodIcons.More, if (state.isSolved) p.inkFaint else p.accent, 26.dp) }
                 DropdownMenu(menu, { menu = false }, containerColor = p.surface) {
-                    MenuItem(if (state.autoNotes) QuodIcons.CheckCircle else QuodIcons.Circle, "Auto notes", accent = state.autoNotes) {
-                        menu = false; game.setAutoNotes(!state.autoNotes)
+                    MenuItem(if (state.game.autoNotes) QuodIcons.CheckCircle else QuodIcons.Circle, "Auto notes", accent = state.game.autoNotes) {
+                        menu = false; game.setAutoNotes(!state.game.autoNotes)
                     }
                     MenuItem(QuodIcons.Redo, "Redo", enabled = state.canRedo) { menu = false; game.redo() }
                     MenuItem(QuodIcons.Restart, "Restart") { menu = false; onRestart() }
-                    if (!state.kind.isDaily) MenuItem(QuodIcons.Add, "New puzzle") { menu = false; onNext() }
+                    if (!state.game.kind.isDaily) MenuItem(QuodIcons.Add, "New puzzle") { menu = false; onNext() }
                     MenuItem(QuodIcons.Settings, "Settings") { menu = false; onSettings() }
                 }
             }

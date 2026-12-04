@@ -63,13 +63,14 @@ import app.quod.games.ui.components.VoxelQ
 import app.quod.games.ui.components.group
 import app.quod.games.ui.components.pressable
 import app.quod.games.ui.components.currentLocale
-import app.quod.games.ui.state.Appearance
-import app.quod.games.ui.state.BoardStyle
-import app.quod.games.ui.state.HapticEvent
-import app.quod.games.ui.state.KeyCount
-import app.quod.games.ui.state.LookSettings
-import app.quod.games.ui.state.PlayPreferences
-import app.quod.games.ui.state.Tint
+import app.quod.game.Appearance
+import app.quod.game.BoardStyle
+import app.quod.game.Haptics.Event as HapticEvent
+import app.quod.game.KeyCount
+import app.quod.game.QuodExport
+import app.quod.game.QuodSettings
+import app.quod.game.SudokuPreferences
+import app.quod.game.Tint
 import app.quod.games.ui.theme.LocalHaptics
 import app.quod.games.ui.theme.LocalQuodTheme
 import app.quod.games.ui.theme.QuodTheme
@@ -84,12 +85,13 @@ private enum class SettingsPage { Main, Licenses }
  */
 @Composable
 fun SettingsScreen(
-    look: LookSettings,
-    prefs: PlayPreferences,
+    /** `:game`'s settings objects: setting a property saves it under the iOS key and publishes. */
+    writeLook: QuodSettings,
+    writePrefs: SudokuPreferences,
+    look: QuodSettings.State,
+    prefs: SudokuPreferences.State,
     solveCount: Int,
-    onLook: ((LookSettings) -> LookSettings) -> Unit,
-    onPrefs: ((PlayPreferences) -> PlayPreferences) -> Unit,
-    exportJson: () -> String,
+    export: () -> QuodExport,
     onReset: () -> Unit,
     onDone: () -> Unit,
 ) {
@@ -104,7 +106,7 @@ fun SettingsScreen(
         label = "settings",
     ) { current ->
         when (current) {
-            SettingsPage.Main -> MainPage(look, prefs, solveCount, onLook, onPrefs, exportJson, onReset, onDone) { page = SettingsPage.Licenses }
+            SettingsPage.Main -> MainPage(writeLook, writePrefs, look, prefs, solveCount, export, onReset, onDone) { page = SettingsPage.Licenses }
             SettingsPage.Licenses -> LicensesPage { page = SettingsPage.Main }
         }
     }
@@ -143,12 +145,13 @@ private fun Section(header: String?, footer: String? = null, content: @Composabl
 
 @Composable
 private fun MainPage(
-    look: LookSettings,
-    prefs: PlayPreferences,
+    /** `:game`'s settings objects: setting a property saves it under the iOS key and publishes. */
+    writeLook: QuodSettings,
+    writePrefs: SudokuPreferences,
+    look: QuodSettings.State,
+    prefs: SudokuPreferences.State,
     solveCount: Int,
-    onLook: ((LookSettings) -> LookSettings) -> Unit,
-    onPrefs: ((PlayPreferences) -> PlayPreferences) -> Unit,
-    exportJson: () -> String,
+    export: () -> QuodExport,
     onReset: () -> Unit,
     onDone: () -> Unit,
     openLicenses: () -> Unit,
@@ -158,10 +161,12 @@ private fun MainPage(
     val feedback = LocalHaptics.current
     var confirmReset by remember { mutableStateOf(false) }
     var exportFailed by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<QuodExport?>(null) }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         exportFailed = runCatching {
-            context.contentResolver.openOutputStream(uri)!!.use { it.write(exportJson().toByteArray()) }
+            val data = pending ?: export()
+            context.contentResolver.openOutputStream(uri)!!.use { it.write(data.encoded().toByteArray()) }
         }.isFailure
         if (exportFailed) feedback.play(HapticEvent.Deny)
     }
@@ -183,7 +188,7 @@ private fun MainPage(
                         Column(
                             Modifier
                                 .weight(1f)
-                                .pressable(scale = 0.95f, haptic = HapticEvent.Tick) { onLook { it.copy(style = style) } }
+                                .pressable(scale = 0.95f, haptic = HapticEvent.Tick) { writeLook.style = style }
                                 .semantics { selected = on; contentDescription = "${style.title} style" },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -195,7 +200,7 @@ private fun MainPage(
                 }
                 Hairline(start = 16.dp)
                 Segmented(Appearance.entries, look.appearance, { it.title }, Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) { a ->
-                    onLook { it.copy(appearance = a) }
+                    writeLook.appearance = a
                 }
                 Hairline(start = 16.dp)
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -204,14 +209,14 @@ private fun MainPage(
                         Text(look.tint.title, style = t.ui(16f, FontWeight.Normal), color = t.palette.inkSoft)
                     }
                     Row {
-                        for (tint in Tint.entries) {
+                        for (tint in Tint.selectable) {
                             val on = look.tint == tint
                             val scale by animateFloatAsState(if (on) 1f else 0.94f, label = "tint")
                             Box(
                                 Modifier
                                     .weight(1f)
                                     .heightIn(min = 56.dp)
-                                    .pressable(scale = 0.9f, haptic = HapticEvent.Tick) { onLook { it.copy(tint = tint) } }
+                                    .pressable(scale = 0.9f, haptic = HapticEvent.Tick) { writeLook.tint = tint }
                                     .semantics { selected = on; contentDescription = "${tint.title} color" },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -229,31 +234,31 @@ private fun MainPage(
             }
 
             Section("Play") {
-                SettingToggle("Show timer", prefs.showTimer, { v -> onPrefs { it.copy(showTimer = v) } })
+                SettingToggle("Show timer", prefs.showTimer, { v -> writePrefs.showTimer = v })
                 Hairline(start = 16.dp)
-                SettingToggle("Mark mistakes", prefs.checkMistakes, { v -> onPrefs { it.copy(checkMistakes = v) } }, "Show a wrong digit the moment it’s written")
+                SettingToggle("Mark mistakes", prefs.checkMistakes, { v -> writePrefs.checkMistakes = v }, "Show a wrong digit the moment it’s written")
                 Hairline(start = 16.dp)
                 SettingToggle(
-                    "Highlight conflicts", prefs.highlightConflicts, { v -> onPrefs { it.copy(conflictsChoice = v) } },
+                    "Highlight conflicts", prefs.highlightConflicts, { v -> writePrefs.highlightConflicts = v },
                     "Underline a digit that repeats in its row, column or box. It never checks the answer",
                 )
                 Hairline(start = 16.dp)
-                SettingToggle("Highlight row, column and box", prefs.highlightHouse, { v -> onPrefs { it.copy(highlightHouse = v) } })
+                SettingToggle("Highlight row, column and box", prefs.highlightHouse, { v -> writePrefs.highlightHouse = v })
                 Hairline(start = 16.dp)
-                SettingToggle("Highlight matching numbers", prefs.highlightSame, { v -> onPrefs { it.copy(highlightSame = v) } }, "Including pencil marks")
+                SettingToggle("Highlight matching numbers", prefs.highlightSame, { v -> writePrefs.highlightSame = v }, "Including pencil marks")
                 Hairline(start = 16.dp)
-                SettingToggle("Tidy notes", prefs.autoCleanNotes, { v -> onPrefs { it.copy(autoCleanNotes = v) } }, "Writing a digit removes it from notes it can see")
+                SettingToggle("Tidy notes", prefs.autoCleanNotes, { v -> writePrefs.autoCleanNotes = v }, "Writing a digit removes it from notes it can see")
                 Hairline(start = 16.dp)
-                SettingToggle("Fade finished numbers", prefs.dimFinishedDigits, { v -> onPrefs { it.copy(dimFinishedDigits = v) } })
+                SettingToggle("Fade finished numbers", prefs.dimFinishedDigits, { v -> writePrefs.dimFinishedDigits = v })
                 Hairline(start = 16.dp)
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Number count", style = t.ui(16f, FontWeight.Normal), color = t.palette.ink)
-                    Segmented(KeyCount.entries, prefs.keyCount, { it.title }) { k -> onPrefs { it.copy(keyCount = k) } }
+                    Segmented(KeyCount.entries, prefs.keyCount, { it.title }) { k -> writePrefs.keyCount = k }
                 }
             }
 
             Section("Feel") {
-                SettingToggle("Haptics", look.haptics, { v -> onLook { it.copy(haptics = v) } }, "Taps, ticks and a swell when you finish")
+                SettingToggle("Haptics", look.haptics, { v -> writeLook.haptics = v }, "Taps, ticks and a swell when you finish")
             }
 
             Section(
@@ -261,7 +266,12 @@ private fun MainPage(
                 footer = if (exportFailed) "The export couldn’t be written. Try again in a moment."
                 else "The export is a plain JSON file of your solves, trophies, look and settings: $solveCount ${if (solveCount == 1) "solve" else "solves"} so far.",
             ) {
-                ActionRow(QuodIcons.Share, "Export my data", t.palette.ink) { exporter.launch("quod-export.json") }
+                ActionRow(QuodIcons.Share, "Export my data", t.palette.ink) {
+                    // Built now, from what is on the device this moment; the picker names the file.
+                    val data = export()
+                    pending = data
+                    exporter.launch(data.fileName())
+                }
                 Hairline(start = 50.dp)
                 ActionRow(QuodIcons.Restart, "Reset local progress", t.palette.error) { confirmReset = true }
             }

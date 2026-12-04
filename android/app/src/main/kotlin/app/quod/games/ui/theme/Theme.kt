@@ -13,9 +13,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import app.quod.games.ui.state.Appearance
-import app.quod.games.ui.state.BoardStyle
-import app.quod.games.ui.state.Tint
+import app.quod.game.Appearance
+import app.quod.game.BoardStyle
+import app.quod.game.Tint
 
 /** Every color a screen needs, by role. QuodCore `Palette`. */
 @Immutable
@@ -51,6 +51,24 @@ data class Palette(
 )
 
 enum class Tone { Light, Dark, Night }
+
+/** A tint's colors (QuodCore `Tint.swatch` and `Tint.voxel`): accent and pen for light and dark, and the voxel faces. */
+class Swatch(
+    val accentLight: Long, val accentDark: Long, val penLight: Long, val penDark: Long,
+    val voxelFront: Long, val voxelTop: Long, val voxelSide: Long,
+)
+
+val Tint.swatch: Swatch
+    get() = when (this) {
+        Tint.Tangerine -> Swatch(0xF0782A, 0xFF9B48, 0x2465C9, 0x76AEFF, 0xF58A35, 0xFFC089, 0xB8520F)
+        Tint.Amber -> Swatch(0xD99400, 0xF5BE38, 0x2465C9, 0x76AEFF, 0xE8A817, 0xFFE082, 0x9E6B00)
+        Tint.Coral -> Swatch(0xE04F3E, 0xFF7B6B, 0x9C2F3A, 0xFFA29A, 0xEA5B4A, 0xFFA397, 0xA62D21)
+        Tint.Rose -> Swatch(0xE0457B, 0xFF6F9F, 0x9C2F66, 0xFF9FC4, 0xF0588C, 0xFFB0CB, 0x9C2F66)
+        Tint.Iris -> Swatch(0x6A55D6, 0x9D8BFF, 0x4E3BB0, 0xB9ACFF, 0x7F6AF0, 0xC2B7FF, 0x4A37A8)
+        Tint.Ocean -> Swatch(0x1F7AE0, 0x4AA3FF, 0x1A56A8, 0x8CC4FF, 0x3B8EF0, 0x9CCBFF, 0x1A56A8)
+        Tint.Mint -> Swatch(0x0E9C78, 0x33D3A5, 0x0B6F78, 0x6FE0D0, 0x1DB88E, 0x8FEBD0, 0x0B6F5A)
+        Tint.Graphite -> Swatch(0x55555C, 0xB4B4BC, 0x2465C9, 0x76AEFF, 0x8E8E96, 0xD0D0D6, 0x4A4A52)
+    }
 
 enum class Texture { None, Paper, Graph }
 
@@ -226,8 +244,9 @@ private fun neutrals(style: BoardStyle, tone: Tone): Neutrals = when (style) {
 private fun makePalette(style: BoardStyle, tone: Tone, tint: Tint): Palette {
     val n = neutrals(style, tone)
     val light = tone == Tone.Light
-    var accent = hex(if (light) tint.accentLight else tint.accentDark)
-    var pen = hex(if (light) tint.penLight else tint.penDark)
+    val sw = tint.swatch
+    var accent = hex(if (light) sw.accentLight else sw.accentDark)
+    var pen = hex(if (light) sw.penLight else sw.penDark)
     if (style == BoardStyle.Book) {
         // A book is written in with a fountain pen, whatever the accent.
         pen = hex(if (light) 0x24468A else 0x93AEDB)

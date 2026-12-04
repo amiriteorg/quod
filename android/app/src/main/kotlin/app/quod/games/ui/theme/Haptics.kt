@@ -10,8 +10,7 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.staticCompositionLocalOf
-import app.quod.games.ui.state.Feedback
-import app.quod.games.ui.state.HapticEvent
+import app.quod.game.Haptics.Event as HapticEvent
 
 /**
  * The feel of the app in one place: QuodCore `Haptics` on Android. Simple events use the view's
@@ -19,7 +18,7 @@ import app.quod.games.ui.state.HapticEvent
  * vibration primitives where the device has them, with a plain constant as the fallback. Nothing
  * plays while the player has turned haptics off.
  */
-class Haptics(context: Context, private val view: View) : Feedback {
+class HapticsPlayer(context: Context, private val view: View) : Feedback {
     @Volatile var isEnabled: Boolean = true
 
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {
@@ -90,6 +89,11 @@ class Haptics(context: Context, private val view: View) : Feedback {
         }
         return c.compose()
     }
+}
+
+/** Plays the game's feedback moments (`Haptics.Event`) on the device. */
+fun interface Feedback {
+    fun play(event: HapticEvent)
 }
 
 /** Stands in until the activity's view is attached, and in previews. */

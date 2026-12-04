@@ -84,13 +84,16 @@ import app.quod.games.ui.me.TrophyDetail
 import app.quod.games.ui.play.GlassButton
 import app.quod.games.ui.play.PlayScreen
 import app.quod.games.ui.settings.SettingsScreen
-import app.quod.games.ui.state.HapticEvent
+import app.quod.game.Haptics.Event as HapticEvent
 import app.quod.games.ui.theme.LocalHaptics
 import app.quod.games.ui.theme.LocalQuodTheme
 import app.quod.games.ui.theme.QuodTheme
 import app.quod.games.ui.theme.theme
 import app.quod.games.ui.today.TodayScreen
 import app.quod.games.ui.today.ZoomKeys
+import app.quod.games.ui.play.LocalKeyRouter
+import app.quod.games.ui.state.StoreView
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -98,7 +101,7 @@ import kotlinx.coroutines.launch
 /** The resolved look for the current settings, system appearance and text size. */
 @Composable
 fun rememberQuodTheme(vm: QuodViewModel): QuodTheme {
-    val look by vm.settings.look.collectAsState()
+    val look by vm.repository.settings.state.collectAsState()
     val systemDark = isSystemInDarkTheme()
     val fontScale = LocalDensity.current.fontScale
     return remember(look.style, look.appearance, look.tint, systemDark, fontScale) {
@@ -116,7 +119,7 @@ fun QuodApp(vm: QuodViewModel, quodTheme: QuodTheme) {
     } else {
         lightColorScheme(primary = p.accent, onPrimary = p.accentInk, background = p.background, onBackground = p.ink, surface = p.surface, onSurface = p.ink, surfaceVariant = p.surfaceHigh, onSurfaceVariant = p.inkSoft, error = p.error, onError = p.errorInk, outline = p.hairline, surfaceContainer = p.surface, surfaceContainerHigh = p.surface, surfaceContainerLow = p.surface)
     }
-    CompositionLocalProvider(LocalQuodTheme provides quodTheme, LocalHaptics provides vm.feedback, app.quod.games.ui.play.LocalPlayKeys provides vm.keys) {
+    CompositionLocalProvider(LocalQuodTheme provides quodTheme, LocalHaptics provides vm.feedback, LocalKeyRouter provides vm.keys) {
         MaterialTheme(colorScheme = scheme) {
             Box(Modifier.fillMaxSize().background(p.background)) {
                 Stack(vm)
@@ -130,9 +133,9 @@ fun QuodApp(vm: QuodViewModel, quodTheme: QuodTheme) {
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun Stack(vm: QuodViewModel) {
-    val store by vm.store.state.collectAsState()
-    val prefs by vm.settings.play.collectAsState()
-    val look by vm.settings.look.collectAsState()
+    val storeState by vm.store.state.collectAsState()
+    val store = remember(storeState) { vm.view(storeState) }
+    val prefs by vm.repository.prefs.state.collectAsState()
     val holder = rememberSaveableStateHolder()
     val top = vm.routes.last()
     val seek = remember { SeekableTransitionState<Route>(top) }
@@ -186,7 +189,7 @@ private fun Stack(vm: QuodViewModel) {
                             onSettings = { vm.sheet = Sheet.Settings },
                             onNext = { vm.next(game) },
                             result = vm.results[route.gameId],
-                            finish = { vm.finish(route.gameId, game, look.style, look.appearance) },
+                            finish = { vm.finish(route.gameId, game) },
                             modifier = with(shared) { zoomModifier(route.source, animated) },
                         )
                     }
@@ -213,8 +216,10 @@ private fun SharedTransitionScope.zoomModifier(key: String, scope: AnimatedVisib
 }
 
 @Composable
-private fun Home(vm: QuodViewModel, store: app.quod.games.ui.state.StoreState, zoom: @Composable (String) -> Modifier) {
+private fun Home(vm: QuodViewModel, store: StoreView, zoom: @Composable (String) -> Modifier) {
     val t = theme
+    // Compose today's three grids for the card's thumbnail (and warm them for Play).
+    LaunchedEffect(store.today) { vm.loadPreviews(store.today) }
     val feedback = LocalHaptics.current
     val tabs = rememberSaveableStateHolder()
     fun select(tab: Tab) {
@@ -245,6 +250,7 @@ private fun Home(vm: QuodViewModel, store: app.quod.games.ui.state.StoreState, z
                     when (vm.tab) {
                         Tab.Today -> TodayScreen(
                             store = store,
+                            previews = vm.previews,
                             zoomSource = zoom,
                             onPlayDaily = { d ->
                                 // A solved daily is shown as solved, not reopened.
@@ -328,7 +334,8 @@ private fun Home(vm: QuodViewModel, store: app.quod.games.ui.state.StoreState, z
 @Composable
 private fun HistoryPage(vm: QuodViewModel) {
     val t = theme
-    val store by vm.store.state.collectAsState()
+    val storeState by vm.store.state.collectAsState()
+    val store = remember(storeState) { vm.view(storeState) }
     Box(Modifier.fillMaxSize()) {
         ThemedBackground()
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
@@ -357,9 +364,11 @@ private fun HistoryPage(vm: QuodViewModel) {
 private fun Sheets(vm: QuodViewModel) {
     val sheet = vm.sheet ?: return
     val t = theme
-    val store by vm.store.state.collectAsState()
-    val look by vm.settings.look.collectAsState()
-    val prefs by vm.settings.play.collectAsState()
+    val storeState by vm.store.state.collectAsState()
+    val store = remember(storeState) { vm.view(storeState) }
+    val look by vm.repository.settings.state.collectAsState()
+    val prefs by vm.repository.prefs.state.collectAsState()
+    val context = LocalContext.current
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     fun close(then: () -> Unit = {}) {
@@ -379,20 +388,23 @@ private fun Sheets(vm: QuodViewModel) {
     ) {
         when (sheet) {
             Sheet.Settings -> SettingsScreen(
+                writeLook = vm.repository.settings,
+                writePrefs = vm.repository.prefs,
                 look = look,
                 prefs = prefs,
                 solveCount = store.records.size,
-                onLook = { change -> vm.settings.updateLook(change) },
-                onPrefs = { change -> vm.settings.updatePlay(change) },
-                exportJson = { vm.store.exportJson(vm.settings.look.value, vm.settings.play.value) },
+                export = {
+                    val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+                    vm.repository.export(version)
+                },
                 onReset = { vm.store.resetProgress() },
                 onDone = { close() },
             )
             is Sheet.TrophyDetail -> TrophyDetail(sheet.trophy, store.trophies[sheet.trophy.id])
-            is Sheet.AccomplishmentDetail -> AccomplishmentDetail(sheet.accomplishment, store.accomplishmentValues[sheet.accomplishment.id])
-            is Sheet.Day -> DaySheet(store, sheet.date) { d ->
+            is Sheet.AccomplishmentDetail -> AccomplishmentDetail(sheet.accomplishment, store.value(sheet.accomplishment))
+            is Sheet.Day -> DaySheet(store, sheet.day) { d ->
                 // Opened once the sheet has gone, so the puzzle grows out of the day it belongs to.
-                close { vm.openDaily(sheet.date, d, ZoomKeys.day(sheet.date.toString())) }
+                close { vm.openDaily(sheet.day, d, ZoomKeys.day(sheet.day.key)) }
             }
         }
     }

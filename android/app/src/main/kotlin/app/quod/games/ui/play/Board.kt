@@ -1,5 +1,6 @@
 package app.quod.games.ui.play
 
+import app.quod.games.ui.state.cellPlace
 import android.provider.Settings
 import androidx.compose.animation.Animatable
 import androidx.compose.animation.core.Animatable
@@ -54,10 +55,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.quod.games.ui.components.PixelFont
-import app.quod.games.ui.state.BoardStyle
-import app.quod.games.ui.state.Cells
-import app.quod.games.ui.state.GameUiState
-import app.quod.games.ui.state.PlayPreferences
+import app.quod.game.BoardStyle
+import app.quod.engine.Board
+import app.quod.game.GameSession
+import app.quod.game.SudokuPreferences
 import app.quod.games.ui.theme.QuodTheme
 import app.quod.games.ui.theme.overlayed
 import app.quod.games.ui.theme.theme
@@ -75,7 +76,7 @@ fun rememberReduceMotion(): Boolean {
 }
 
 /** Per-cell animation state: the pop when a digit is written, the pulse glow and swell, the shake. */
-private class CellAnimations(initial: GameUiState) {
+private class CellAnimations(initial: GameSession.State) {
     val entry = Array(81) { Animatable(1f) }
     val glow = Array(81) { Animatable(0f) }
     val swell = Array(81) { Animatable(1f) }
@@ -91,9 +92,9 @@ private class CellAnimations(initial: GameUiState) {
  * cell grid on top so TalkBack reads and selects each cell where it is drawn.
  */
 @Composable
-fun Board(
-    state: GameUiState,
-    prefs: PlayPreferences,
+fun SudokuBoard(
+    state: GameSession.State,
+    prefs: SudokuPreferences.State,
     hidden: Boolean,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -102,7 +103,7 @@ fun Board(
     val p = t.palette
     val reduceMotion = rememberReduceMotion()
     val scope = rememberCoroutineScope()
-    val anims = remember(state.id) { CellAnimations(state) }
+    val anims = remember(state.game.id) { CellAnimations(state) }
     val select by rememberUpdatedState(onSelect)
 
     // Fire each cell's animation when its trigger moves. The coroutines live in the screen's scope,
@@ -111,7 +112,7 @@ fun Board(
         for (i in 0 until 81) {
             if (state.cellEntry[i] != anims.seenEntry[i]) {
                 anims.seenEntry[i] = state.cellEntry[i]
-                if (!reduceMotion && state.digit(i) != 0) scope.launch {
+                if (!reduceMotion && state.game.digit(i) != 0) scope.launch {
                     anims.entry[i].snapTo(0.84f)
                     anims.entry[i].animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 987f))
                 }
@@ -126,7 +127,7 @@ fun Board(
                         anims.glow[i].animateTo(strength, tween(140, easing = FastOutSlowInEasing))
                         anims.glow[i].animateTo(0f, tween(500, easing = FastOutSlowInEasing))
                     }
-                    if (state.digit(i) != 0) scope.launch {
+                    if (state.game.digit(i) != 0) scope.launch {
                         if (delaySeconds <= 0) anims.swell[i].snapTo(0.88f) else delay((delaySeconds * 1000).toLong())
                         anims.swell[i].animateTo(1.06f, tween(160, easing = FastOutSlowInEasing))
                         anims.swell[i].animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 440f))
@@ -152,28 +153,28 @@ fun Board(
     val focus = if (prefs.highlightSame) state.focusDigit else null
     val fills = List(81) { index -> background(index, state, prefs, focus, hidden, t) }
     val animatedFills = List(81) { index ->
-        val a = remember(state.id, index) { Animatable(fills[index]) }
+        val a = remember(state.game.id, index) { Animatable(fills[index]) }
         LaunchedEffect(fills[index]) { if (a.targetValue != fills[index]) a.animateTo(fills[index], tween(120)) }
         a
     }
 
     // The selection is one shape that glides between cells.
     val selection = state.selected?.takeIf { !hidden }
-    val selectionOffset = remember(state.id) {
-        Animatable(Offset(Cells.col(selection ?: 40).toFloat(), Cells.row(selection ?: 40).toFloat()), Offset.VectorConverter)
+    val selectionOffset = remember(state.game.id) {
+        Animatable(Offset(Board.col(selection ?: 40).toFloat(), Board.row(selection ?: 40).toFloat()), Offset.VectorConverter)
     }
     LaunchedEffect(selection) {
         if (selection != null) {
-            val target = Offset(Cells.col(selection).toFloat(), Cells.row(selection).toFloat())
+            val target = Offset(Board.col(selection).toFloat(), Board.row(selection).toFloat())
             if (reduceMotion) selectionOffset.snapTo(target) else selectionOffset.animateTo(target, spring(dampingRatio = 0.92f, stiffness = 815f))
         }
     }
-    val selectionWrong = selection != null && ((prefs.checkMistakes && state.isWrong(selection)) || selection in (state.hint?.mistakeCells ?: emptySet()))
-    val selectionColor = remember(state.id) { Animatable(p.accent) }
+    val selectionWrong = selection != null && ((prefs.checkMistakes && state.game.isWrong(selection)) || selection in (state.hint?.mistakeCells ?: emptySet()))
+    val selectionColor = remember(state.game.id) { Animatable(p.accent) }
     LaunchedEffect(selectionWrong, p.accent, p.error) { selectionColor.animateTo(if (selectionWrong) p.error else p.accent, tween(150)) }
 
     val measurer = rememberTextMeasurer(cacheSize = 48)
-    val conflicts = if (prefs.highlightConflicts) state.conflictingCells else emptySet()
+    val conflicts = if (prefs.highlightConflicts) state.game.conflictingCells else emptySet()
     val boardCorner: Dp = when (t.style) {
         BoardStyle.Clean -> 10.dp
         BoardStyle.Pixel -> 0.dp
@@ -216,8 +217,8 @@ fun Board(
                 val cell = cellPx
                 // Fills and the pulse glow.
                 for (i in 0 until 81) {
-                    val x = Cells.col(i) * cell
-                    val y = Cells.row(i) * cell
+                    val x = Board.col(i) * cell
+                    val y = Board.row(i) * cell
                     drawRect(animatedFills[i].value, Offset(x, y), Size(cell + 0.5f, cell + 0.5f))
                     val g = anims.glow[i].value
                     if (g > 0f) drawRect(p.accent.copy(alpha = g), Offset(x, y), Size(cell, cell))
@@ -268,27 +269,27 @@ private fun cellAt(position: Offset, cell: Float): Int? {
 }
 
 /** "Row 3, column 5, 7, given" — the iOS VoiceOver labels. */
-private fun cellLabel(index: Int, s: GameUiState, prefs: PlayPreferences, conflicts: Set<Int>, hidden: Boolean): String {
-    val place = Cells.place(index)
+private fun cellLabel(index: Int, s: GameSession.State, prefs: SudokuPreferences.State, conflicts: Set<Int>, hidden: Boolean): String {
+    val place = cellPlace(index)
     if (hidden) return "$place, hidden while paused"
-    val digit = s.digit(index)
+    val digit = s.game.digit(index)
     if (digit != 0) {
-        val wrong = (prefs.checkMistakes && s.isWrong(index)) || index in (s.hint?.mistakeCells ?: emptySet())
+        val wrong = (prefs.checkMistakes && s.game.isWrong(index)) || index in (s.hint?.mistakeCells ?: emptySet())
         return buildString {
             append("$place, $digit")
-            if (s.isGiven(index)) append(", given")
+            if (s.game.isGiven(index)) append(", given")
             if (wrong) append(", wrong")
             if (index in conflicts) append(", repeats in its row, column or box")
         }
     }
-    val notes = s.notes[index]
-    if (notes != 0) return "$place, notes ${Cells.digits(notes).joinToString(" ")}"
+    val notes = s.game.displayedNotes(index)
+    if (notes != 0) return "$place, notes ${Board.digits(notes).joinToString(" ")}"
     return "$place, empty"
 }
 
-private fun background(index: Int, s: GameUiState, prefs: PlayPreferences, focus: Int?, hidden: Boolean, t: QuodTheme): Color {
+private fun background(index: Int, s: GameSession.State, prefs: SudokuPreferences.State, focus: Int?, hidden: Boolean, t: QuodTheme): Color {
     val p = t.palette
-    val base = if (s.isGiven(index)) p.givenFill else p.cellFill
+    val base = if (s.game.isGiven(index)) p.givenFill else p.cellFill
     if (hidden) return base
     s.hint?.let { hint ->
         if (index in hint.mistakeCells) return base.overlayed(p.errorWash)
@@ -296,10 +297,10 @@ private fun background(index: Int, s: GameUiState, prefs: PlayPreferences, focus
         if (index in hint.affectedCells) return base.overlayed(p.errorWash)
         if (index in hint.unitCells) return base.overlayed(p.houseWash)
     }
-    if (prefs.checkMistakes && s.isWrong(index)) return base.overlayed(p.errorWash)
-    if (focus != null && s.digit(index) == focus) return base.overlayed(p.sameWash)
+    if (prefs.checkMistakes && s.game.isWrong(index)) return base.overlayed(p.errorWash)
+    if (focus != null && s.game.digit(index) == focus) return base.overlayed(p.sameWash)
     val sel = s.selected
-    if (prefs.highlightHouse && sel != null && Cells.sees(sel, index)) return base.overlayed(p.houseWash)
+    if (prefs.highlightHouse && sel != null && Board.sees(sel, index)) return base.overlayed(p.houseWash)
     return base
 }
 
@@ -337,19 +338,19 @@ private fun DrawScope.drawGridLines(t: QuodTheme, cell: Float) {
 }
 
 private fun DrawScope.outline(index: Int, cell: Float, color: Color, width: Float, inset: Float, corner: Float, dashed: Boolean = false) {
-    val x = Cells.col(index) * cell + inset
-    val y = Cells.row(index) * cell + inset
+    val x = Board.col(index) * cell + inset
+    val y = Board.row(index) * cell + inset
     val stroke = Stroke(width, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null)
     drawRoundRect(color, Offset(x + width / 2, y + width / 2), Size(cell - inset * 2 - width, cell - inset * 2 - width), CornerRadius(corner), style = stroke)
 }
 
-private fun DrawScope.drawHint(hint: app.quod.games.ui.state.Hint, s: GameUiState, t: QuodTheme, cell: Float) {
+private fun DrawScope.drawHint(hint: app.quod.game.Hint, s: GameSession.State, t: QuodTheme, cell: Float) {
     val p = t.palette
     val corner = if (t.isPixel) 0f else 6.dp.toPx()
     // The framing row, column or box as one crisp rectangle.
     if (hint.unitCells.isNotEmpty()) {
-        val rows = hint.unitCells.map(Cells::row)
-        val cols = hint.unitCells.map(Cells::col)
+        val rows = hint.unitCells.map { Board.row(it) }
+        val cols = hint.unitCells.map { Board.col(it) }
         val inset = 1.dp.toPx()
         val w = 2.dp.toPx()
         drawRoundRect(
@@ -362,7 +363,7 @@ private fun DrawScope.drawHint(hint: app.quod.games.ui.state.Hint, s: GameUiStat
     }
     for (i in hint.mistakeCells) outline(i, cell, p.error, 2.2.dp.toPx(), 1.5.dp.toPx(), corner)
     for (i in hint.patternCells) {
-        val filled = s.digit(i) != 0
+        val filled = s.game.digit(i) != 0
         outline(i, cell, p.accent.copy(alpha = if (filled) 0.65f else 1f), (if (filled) 1.5 else 2.0).dp.toPx(), 1.5.dp.toPx(), corner)
     }
     for (i in hint.affectedCells - hint.patternCells) outline(i, cell, p.error.copy(alpha = 0.75f), 1.75.dp.toPx(), 1.5.dp.toPx(), corner, dashed = true)
@@ -370,16 +371,16 @@ private fun DrawScope.drawHint(hint: app.quod.games.ui.state.Hint, s: GameUiStat
 }
 
 private fun DrawScope.drawCellContent(
-    i: Int, s: GameUiState, prefs: PlayPreferences, focus: Int?, conflicts: Set<Int>,
+    i: Int, s: GameSession.State, prefs: SudokuPreferences.State, focus: Int?, conflicts: Set<Int>,
     g: Glyphs, t: QuodTheme, cell: Float, anims: CellAnimations, selection: Int?,
 ) {
     val p = t.palette
-    val x = Cells.col(i) * cell
-    val y = Cells.row(i) * cell
-    val digit = s.digit(i)
+    val x = Board.col(i) * cell
+    val y = Board.row(i) * cell
+    val digit = s.game.digit(i)
     val isSelected = i == selection
     val hint = s.hint
-    val isWrong = (prefs.checkMistakes && s.isWrong(i)) || (hint != null && i in hint.mistakeCells)
+    val isWrong = (prefs.checkMistakes && s.game.isWrong(i)) || (hint != null && i in hint.mistakeCells)
     val isConflict = i in conflicts
     val scale = anims.entry[i].value * anims.swell[i].value
     val dx = anims.shake[i].value * density
@@ -389,10 +390,10 @@ private fun DrawScope.drawCellContent(
                 val ink = when {
                     isSelected -> p.accentInk
                     isWrong || isConflict -> p.error
-                    s.isGiven(i) -> p.givenInk
+                    s.game.isGiven(i) -> p.givenInk
                     else -> p.userInk
                 }
-                drawDigit(digit, s.isGiven(i), ink, g, t, cell)
+                drawDigit(digit, s.game.isGiven(i), ink, g, t, cell)
                 if (isConflict) {
                     val w = cell * 0.36f
                     val h = max(1.5.dp.toPx(), cell * 0.05f)
@@ -409,7 +410,7 @@ private fun DrawScope.drawCellContent(
                 } else {
                     val patternMask = hint?.patternMask(i) ?: 0
                     val eliminatedMask = hint?.eliminatedMask(i) ?: 0
-                    val notes = s.notes[i] or patternMask or eliminatedMask
+                    val notes = s.game.displayedNotes(i) or patternMask or eliminatedMask
                     if (notes != 0) drawNotes(notes, patternMask, eliminatedMask, focus, isSelected, g, t, cell)
                 }
             }
@@ -434,8 +435,8 @@ private fun DrawScope.drawNotes(notes: Int, patternMask: Int, eliminatedMask: In
     val p = t.palette
     val third = (cell - 2.dp.toPx()) / 3
     val origin = 1.dp.toPx()
-    for (digit in Cells.digits(notes)) {
-        val bit = Cells.bit(digit)
+    for (digit in Board.digits(notes)) {
+        val bit = Board.bit(digit)
         val eliminated = eliminatedMask and bit != 0
         val pattern = !eliminated && patternMask and bit != 0
         val isFocus = !eliminated && !pattern && digit == focus

@@ -1,32 +1,30 @@
 package app.quod.games.ui
 
-import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.quod.games.data.SettingsStore
-import app.quod.games.ui.play.PlayKeys
-import app.quod.games.ui.sample.SampleSudokuRepository
-import app.quod.games.ui.state.Accomplishment
-import app.quod.games.ui.state.Appearance
-import app.quod.games.ui.state.BoardStyle
-import app.quod.games.ui.state.SolveResult
-import app.quod.games.ui.state.Difficulty
-import app.quod.games.ui.state.Feedback
-import app.quod.games.ui.state.GameController
-import app.quod.games.ui.state.HapticEvent
-import app.quod.games.ui.state.PuzzleKind
-import app.quod.games.ui.state.PuzzleStatus
-import app.quod.games.ui.state.SudokuRepository
-import app.quod.games.ui.state.Trophy
+import app.quod.engine.Difficulty
+import app.quod.game.Accomplishment
+import app.quod.game.Day
+import app.quod.game.GameSession
+import app.quod.game.Haptics
+import app.quod.game.PuzzleKind
+import app.quod.game.SudokuStore
+import app.quod.game.Trophy
+import app.quod.games.data.SudokuRepository
+import app.quod.games.ui.play.KeyRouter
+import app.quod.games.ui.state.StoreView
+import app.quod.games.ui.theme.Feedback
 import app.quod.games.ui.theme.SilentFeedback
 import app.quod.games.ui.today.ZoomKeys
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 /** A screen in the stack above the tabs. */
 sealed interface Route {
@@ -49,25 +47,31 @@ sealed interface Sheet {
     data object Settings : Sheet
     data class TrophyDetail(val trophy: Trophy) : Sheet
     data class AccomplishmentDetail(val accomplishment: Accomplishment) : Sheet
-    data class Day(val date: LocalDate) : Sheet
+    data class Day(val day: app.quod.game.Day) : Sheet
 }
 
-/** Forwards haptics to the activity's view once it is attached; silent before and after. */
+/** Forwards the game's feedback moments to the activity's haptics once attached; silent before and after. */
 class FeedbackBridge : Feedback {
     @Volatile var target: Feedback = SilentFeedback
-    override fun play(event: HapticEvent) = target.play(event)
+    override fun play(event: Haptics.Event) = target.play(event)
 }
 
 /**
- * App state that outlives configuration changes: the repository boundary, settings, the stack of
- * screens, the open sheet, and the live game sessions. Swap [store] for the `:game` adapter to wire
- * the real model in; nothing else here changes.
+ * App state that outlives configuration changes: the [repository] (the `:game` model), the stack of
+ * screens, the open sheet, the live game sessions and what each solve earned.
+ *
+ * The open puzzle is kept in [saved], so after the process is reclaimed the player comes back to it,
+ * paused. [scope] defaults to `viewModelScope`; tests pass their own.
  */
-class QuodViewModel(app: Application) : AndroidViewModel(app) {
-    val settings = SettingsStore(app)
-    val store: SudokuRepository = SampleSudokuRepository()
+class QuodViewModel(
+    val repository: SudokuRepository,
+    private val saved: SavedStateHandle,
+    scope: CoroutineScope? = null,
+) : ViewModel() {
+    private val scope: CoroutineScope = scope ?: viewModelScope
+    val store: SudokuStore get() = repository.store
     val feedback = FeedbackBridge()
-    val keys = PlayKeys()
+    val keys = KeyRouter()
 
     val routes = mutableStateListOf<Route>(Route.Home)
     var tab by mutableStateOf(Tab.Today)
@@ -75,55 +79,100 @@ class QuodViewModel(app: Application) : AndroidViewModel(app) {
     var loading by mutableStateOf(false)
         private set
 
-    private val sessions = HashMap<String, GameController>()
+    /** Today's grids for the Today card's thumbnail, once composed. */
+    val previews = mutableStateMapOf<Difficulty, List<Int>>()
 
     /** What each solve on screen earned, by game id, so the Solved card survives rotation. */
-    val results = mutableStateMapOf<String, SolveResult>()
+    val results = mutableStateMapOf<String, SudokuRepository.Solve>()
 
-    fun finish(gameId: String, game: GameController, style: BoardStyle, appearance: Appearance) {
-        if (gameId !in results) results[gameId] = store.finish(game, style, appearance)
+    private val sessions = HashMap<String, GameSession>()
+    private val pauseOnOpen = HashSet<String>()
+
+    init {
+        // Back after the process was reclaimed: reopen the puzzle that was on screen, paused.
+        val open = saved.get<String>(OPEN_GAME)
+        if (open != null && open in store.games) {
+            routes += Route.Play(open, saved.get<String>(OPEN_SOURCE) ?: ZoomKeys.DAILY)
+            pauseOnOpen += open
+        }
     }
 
-    fun session(gameId: String): GameController? =
-        sessions[gameId] ?: store.session(gameId, feedback) { settings.play.value }?.also { sessions[gameId] = it }
+    /** The store as screens read it, at its latest published state. */
+    fun view(state: SudokuStore.State = store.state.value): StoreView = StoreView(store, state)
 
-    private fun load(source: String, replace: Boolean = false, id: suspend () -> String) {
-        if (loading) return
+    /** The live session for a game on screen, created on first use. Null once the game is gone. */
+    fun session(gameId: String): GameSession? {
+        sessions[gameId]?.let { return it }
+        val game = store.games[gameId] ?: return null
+        val session = repository.session(game) { feedback.play(it) }
+        if (pauseOnOpen.remove(gameId)) session.pause()
+        sessions[gameId] = session
+        return session
+    }
+
+    /** Warm and show today's grids (iOS `TodayView.task`). */
+    suspend fun loadPreviews(day: Day) {
+        store.prefetch(day)
+        for (difficulty in Difficulty.entries) previews[difficulty] = repository.dailyGivens(day, difficulty)
+    }
+
+    private fun push(route: Route, replace: Boolean = false) {
+        val top = routes.last()
+        if (replace && top is Route.Play) {
+            sessions.remove(top.gameId)
+            routes[routes.lastIndex] = route
+        } else if (top != route) {
+            routes += route
+        }
+        remember(route)
+    }
+
+    private fun remember(route: Route?) {
+        val play = route as? Route.Play
+        saved[OPEN_GAME] = play?.gameId
+        saved[OPEN_SOURCE] = play?.source
+    }
+
+    /** Compose (or resume) a game off the main thread, then show it. */
+    private fun load(source: String, replace: Boolean = false, open: suspend () -> String): Job? {
+        if (loading) return null
         loading = true
-        viewModelScope.launch {
-            val gameId = id()
-            loading = false
-            val route = Route.Play(gameId, source)
-            if (replace && routes.last() is Route.Play) {
-                sessions.remove((routes.last() as Route.Play).gameId)
-                routes[routes.lastIndex] = route
-            } else if (routes.last() != route) {
-                routes += route
+        return scope.launch {
+            try {
+                push(Route.Play(open(), source), replace)
+            } finally {
+                loading = false
             }
         }
     }
 
-    fun openDaily(day: LocalDate, difficulty: Difficulty, source: String) = load(source) { store.daily(day, difficulty) }
+    fun openDaily(day: Day, difficulty: Difficulty, source: String): Job? = load(source) { store.daily(day, difficulty).id }
 
-    fun openPractice(difficulty: Difficulty) = load(ZoomKeys.practice(difficulty)) { store.practice(difficulty) }
+    fun openPractice(difficulty: Difficulty): Job? = load(ZoomKeys.practice(difficulty)) { store.practice(difficulty).id }
 
-    fun openGame(gameId: String, source: String) {
-        if (routes.last() != Route.Play(gameId, source)) routes += Route.Play(gameId, source)
-    }
+    fun openGame(gameId: String, source: String) = push(Route.Play(gameId, source))
 
-    fun openHistory() {
-        routes += Route.History
+    fun openHistory() = push(Route.History)
+
+    /** Record the solve on screen once (`SudokuStore.finish`). */
+    fun finish(gameId: String, session: GameSession) {
+        if (gameId !in results) results[gameId] = repository.finish(session)
     }
 
     /** After a solve or from the menu: the next practice puzzle, or the day's next unsolved daily. */
-    fun next(current: GameController) {
-        val s = current.state.value
+    fun next(session: GameSession): Job? {
+        val game = session.state.value.game
         val source = (routes.last() as? Route.Play)?.source ?: ZoomKeys.DAILY
-        when (val kind = s.kind) {
-            is PuzzleKind.Practice -> load(source, replace = true) { store.practice(s.difficulty, fresh = true) }
+        return when (val kind = game.kind) {
+            is PuzzleKind.Practice -> load(source, replace = true) { store.practice(game.difficulty, fresh = true).id }
             is PuzzleKind.Daily -> {
-                val open = Difficulty.entries.firstOrNull { store.state.value.status(kind, it) !is PuzzleStatus.Solved }
-                if (open == null) back() else load(source, replace = true) { store.daily(kind.date, open) }
+                val open = Difficulty.entries.firstOrNull { store.status(kind, it) !is SudokuStore.Status.Solved }
+                if (open == null) {
+                    back()
+                    null
+                } else {
+                    load(source, replace = true) { store.daily(kind.day, open).id }
+                }
             }
         }
     }
@@ -132,5 +181,11 @@ class QuodViewModel(app: Application) : AndroidViewModel(app) {
         if (routes.size <= 1) return
         val top = routes.removeAt(routes.lastIndex)
         if (top is Route.Play) sessions.remove(top.gameId)
+        remember(routes.last())
+    }
+
+    private companion object {
+        const val OPEN_GAME = "quod.open.game"
+        const val OPEN_SOURCE = "quod.open.source"
     }
 }

@@ -21,8 +21,8 @@ import androidx.compose.ui.unit.dp
 import app.quod.games.ui.components.QIcon
 import app.quod.games.ui.components.QuodIcons
 import app.quod.games.ui.components.currentLocale
-import app.quod.games.ui.state.Accomplishment
-import app.quod.games.ui.state.Trophy
+import app.quod.game.Accomplishment
+import app.quod.game.Trophy
 import app.quod.games.ui.theme.theme
 import java.time.Instant
 import java.time.ZoneId
