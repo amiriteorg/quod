@@ -191,3 +191,31 @@ private func gregorian(_ zone: String, firstWeekday: Int = 1) -> Calendar {
         }
     }
 }
+
+/// A phone set to the Buddhist, Japanese or Hebrew calendar still plays the same Gregorian dailies.
+@Suite struct OtherCalendarTests {
+    private func calendar(_ identifier: Calendar.Identifier, firstWeekday: Int = 1) -> Calendar {
+        var calendar = Calendar(identifier: identifier)
+        calendar.timeZone = TimeZone(identifier: "Asia/Bangkok")!
+        calendar.firstWeekday = firstWeekday
+        return calendar
+    }
+
+    @Test(arguments: [Calendar.Identifier.buddhist, .japanese, .hebrew, .islamicUmmAlQura, .persian])
+    func theDayIsGregorianWhateverTheDeviceShows(_ identifier: Calendar.Identifier) throws {
+        let device = calendar(identifier)
+        let instant = try Date("2026-12-26T05:00:00Z", strategy: .iso8601)
+        let day = Day(instant, calendar: device)
+        #expect(day.key == "2026-12-26", "the daily's seed is its date, so this must match every other phone")
+        #expect(day.adding(days: 6, calendar: device).key == "2027-01-01")
+        #expect(day.days(until: Day(year: 2027, month: 1, day: 1), calendar: device) == 6)
+        #expect(Day(day.date(calendar: device), calendar: device) == day)
+    }
+
+    @Test func theArchiveMonthIsGregorianToo() {
+        let weeks = Month(year: 2026, month: 2).weeks(calendar: calendar(.buddhist, firstWeekday: 2))
+        #expect(weeks.count == 5)
+        #expect(weeks.flatMap { $0 }.compactMap { $0 }.count == 28)
+        #expect(weeks[0].last! == Day(year: 2026, month: 2, day: 1), "1 February 2026 is a Sunday")
+    }
+}
