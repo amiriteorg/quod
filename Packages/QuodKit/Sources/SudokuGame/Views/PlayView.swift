@@ -172,15 +172,11 @@ struct PlayView: View {
                 .padding(.horizontal, 10)
                 .layoutPriority(1)
             Spacer(minLength: 10)
-            if let hint = session.hint {
-                HintBanner(hint: hint, session: session)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 10)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            pad
+            pad(hintReplacesTools: true)
                 .padding(.horizontal, 10)
                 .padding(.bottom, 6)
+                // Before the spacers, so the keys are full height wherever there is room.
+                .layoutPriority(0.5)
         }
     }
 
@@ -207,7 +203,7 @@ struct PlayView: View {
                     HintBanner(hint: hint, session: session)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
-                pad
+                pad(hintReplacesTools: false)
             }
             .frame(width: column, height: side)
         }
@@ -219,8 +215,8 @@ struct PlayView: View {
             .overlay { if session.isPaused { pausedCard } }
     }
 
-    private var pad: some View {
-        PadView(session: session, prefs: prefs)
+    private func pad(hintReplacesTools: Bool) -> some View {
+        PadView(session: session, prefs: prefs, hintReplacesTools: hintReplacesTools)
             .disabled(session.isPaused || session.isSolved)
             .opacity(session.isSolved ? 0.4 : 1)
     }

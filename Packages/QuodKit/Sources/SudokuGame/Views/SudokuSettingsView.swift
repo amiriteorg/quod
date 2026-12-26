@@ -40,6 +40,7 @@ struct SudokuSettingsView: View {
 
                 Section("Play") {
                     SettingToggle("Show timer", isOn: $prefs.showTimer)
+                    SettingToggle("Number first", detail: "Pick a number, then tap every cell it goes in", isOn: $prefs.numberFirst)
                     SettingToggle("Mark mistakes", detail: "Show a wrong digit the moment it’s written", isOn: $prefs.checkMistakes)
                     SettingToggle("Highlight conflicts", detail: "Underline a digit that repeats in its row, column or box. It never checks the answer", isOn: $prefs.highlightConflicts)
                     SettingToggle("Highlight row, column and box", isOn: $prefs.highlightHouse)

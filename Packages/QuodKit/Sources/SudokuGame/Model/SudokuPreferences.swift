@@ -42,6 +42,8 @@ public final class SudokuPreferences {
     public var autoCleanNotes: Bool { didSet { defaults.set(autoCleanNotes, forKey: "sudoku.autoCleanNotes") } }
     /// Dim a number key once all nine are placed.
     public var dimFinishedDigits: Bool { didSet { defaults.set(dimFinishedDigits, forKey: "sudoku.dimFinishedDigits") } }
+    /// Pick a number, then tap the cells it goes in, instead of picking the cell first.
+    public var numberFirst: Bool { didSet { defaults.set(numberFirst, forKey: "sudoku.numberFirst") } }
     /// Whether the number keys count remaining, placed, or nothing.
     public var keyCount: KeyCount { didSet { defaults.set(keyCount.rawValue, forKey: "sudoku.keyCount") } }
 
@@ -55,6 +57,7 @@ public final class SudokuPreferences {
         highlightSame = flag("sudoku.highlightSame", true)
         autoCleanNotes = flag("sudoku.autoCleanNotes", true)
         dimFinishedDigits = flag("sudoku.dimFinishedDigits", true)
+        numberFirst = flag("sudoku.numberFirst", false)
         keyCount = defaults.string(forKey: "sudoku.keyCount").flatMap(KeyCount.init) ?? .remaining
     }
 }

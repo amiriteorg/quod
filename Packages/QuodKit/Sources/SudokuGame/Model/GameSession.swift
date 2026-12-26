@@ -186,6 +186,7 @@ public final class GameSession {
     @ObservationIgnored private var paidHint: (board: [Int], hint: Hint)?
     /// Moves undone since the last new one, for redo. Kept in memory only.
     private var redoStack: [Move] = []
+    private var armed: Int?
     @ObservationIgnored private var isActive = true
     @ObservationIgnored private var isAbandoned = false
 
@@ -209,8 +210,13 @@ public final class GameSession {
 
     public var selected: Int? { game.selected }
 
-    /// The digit under the selection, which the board highlights everywhere.
+    /// The digit picked up from the keypad when numbers come first, waiting for the cells it goes in.
+    public var armedDigit: Int? { prefs.numberFirst && canPlay ? armed : nil }
+
+    /// The picked-up digit, or the one under the selection: the board highlights it everywhere.
+    /// A hint has its own highlights, so a picked-up digit steps back while one is open.
     public var focusDigit: Int? {
+        if hint == nil, let armedDigit { return armedDigit }
         guard let s = game.selected else { return nil }
         let d = game.digit(at: s)
         return d == 0 ? nil : d
@@ -350,6 +356,48 @@ public final class GameSession {
         // off the board takes whatever is written and says nothing until it is full.
         if prefs.checkMistakes, finishedDigits.contains(digit) { feedback(.deny); return }
         write(digit, at: cell)
+    }
+
+    /// A key on the number pad. Cell first, it writes in the selected cell; number first, it picks the
+    /// digit up, or puts it down again. (A keyboard always writes: see `enter`.)
+    public func press(_ digit: Int) {
+        guard prefs.numberFirst else { enter(digit); return }
+        guard canPlay else { return }
+        if armed == digit {
+            armed = nil
+        } else if mode == .pen, prefs.checkMistakes, finishedDigits.contains(digit) {
+            feedback(.deny)
+            return
+        } else {
+            armed = digit
+            game.selected = nil
+        }
+        feedback(.tick)
+    }
+
+    /// A long press on a number key: a pencil mark for one digit without a trip to the Notes switch.
+    public func hold(_ digit: Int) {
+        guard prefs.numberFirst else { toggleNote(digit); return }
+        guard canPlay else { return }
+        mode = .pencil
+        armed = digit
+        game.selected = nil
+        feedback(.toggle)
+    }
+
+    /// A tap on the board. With a digit picked up it goes in an open cell; on a cell that already holds
+    /// a digit, that digit is picked up instead, so nothing right is ever written over by a stray tap.
+    public func tap(_ cell: Int) {
+        guard let digit = armedDigit else { select(cell); return }
+        select(cell, haptic: false)
+        let held = game.digit(at: cell)
+        if held == 0 || (prefs.checkMistakes && game.isWrong(cell) && held != digit) {
+            enter(digit)
+            if mode == .pen, finishedDigits.contains(digit) { armed = nil }
+        } else if held != digit {
+            armed = held
+            feedback(.tick)
+        }
     }
 
     /// Toggles a pencil mark whatever the mode (Shift or Option with a digit).
@@ -567,6 +615,7 @@ public final class GameSession {
         isSolved = false
         hint = nil
         mode = .pen
+        armed = nil
         redoStack = []
         feedback(.undo)
         syncClock()

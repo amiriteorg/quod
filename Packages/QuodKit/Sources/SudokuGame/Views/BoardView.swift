@@ -208,7 +208,7 @@ struct BoardView: View {
                 shakeTrigger: session.cellShake[index],
                 reduceMotion: reduceMotion)
                 .frame(width: cell, height: cell)
-                .accessibilityAction { session.select(index) }
+                .accessibilityAction { session.tap(index) }
         }
         .allowsHitTesting(false)
     }
@@ -223,7 +223,11 @@ struct BoardView: View {
                 dragCell = index
                 session.select(index)
             }
-            .onEnded { _ in dragCell = nil }
+            .onEnded { _ in
+                // A picked-up digit goes in where the finger lifts, so a slide can still aim it.
+                if let dragCell, session.armedDigit != nil { session.tap(dragCell) }
+                dragCell = nil
+            }
     }
 
     private func cellIndex(at point: CGPoint, cell: CGFloat) -> Int? {

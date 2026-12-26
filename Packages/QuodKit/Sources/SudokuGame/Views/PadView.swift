@@ -9,12 +9,26 @@ struct PadView: View {
     @Environment(\.theme) private var theme
     let session: GameSession
     let prefs: SudokuPreferences
+    /// Where a hint is shown: in the tools' place on a phone, so neither the board nor the keys move
+    /// for it. False where the hint has room of its own (a wide window).
+    var hintReplacesTools = false
 
     var body: some View {
         VStack(spacing: 12) {
-            tools
+            if hintReplacesTools {
+                ZStack(alignment: .bottom) {
+                    if let hint = session.hint {
+                        HintBanner(hint: hint, session: session)
+                            .padding(.horizontal, 4)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    } else {
+                        tools.transition(.opacity)
+                    }
+                }
+            } else {
+                tools
+            }
             keys
-            autoNotes
         }
         // Paused, the board is hidden: the pad rests too, so neither a key nor a hint gives it away.
         .disabled(session.isPaused)
@@ -27,8 +41,14 @@ struct PadView: View {
     private var tools: some View {
         HStack(spacing: 0) {
             ToolButton(symbol: "arrow.uturn.backward", title: "Undo", enabled: session.canUndo) { session.undo() }
+            ToolButton(symbol: "arrow.uturn.forward", title: "Redo", enabled: session.canRedo) { session.redo() }
             ToolButton(symbol: session.mode == .pencil ? "pencil.circle.fill" : "pencil.circle",
                        title: session.mode == .pencil ? "Notes on" : "Notes", isOn: session.mode == .pencil) { session.toggleMode() }
+            ToolButton(symbol: session.game.autoNotes ? "square.grid.3x3.fill" : "square.grid.3x3",
+                       title: "Auto notes", isOn: session.game.autoNotes) {
+                withAnimation(.easeOut(duration: 0.2)) { session.setAutoNotes(!session.game.autoNotes) }
+            }
+            .accessibilityValue(session.game.autoNotes ? "On" : "Off")
             ToolButton(symbol: session.hint == nil ? "lightbulb" : "lightbulb.fill", title: "Hint", isOn: session.hint != nil) {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) { session.requestHint() }
             }
@@ -48,9 +68,11 @@ struct PadView: View {
                 isPencil: session.mode == .pencil,
                 isFinished: finished.contains(digit),
                 isFocus: !session.isPaused && session.focusDigit == digit,
-                noteAction: { session.toggleNote(digit) }
+                isArmed: session.armedDigit == digit,
+                numberFirst: prefs.numberFirst,
+                noteAction: { session.hold(digit) }
             ) {
-                session.enter(digit)
+                session.press(digit)
             }
         }
         return VStack(spacing: 8) {
@@ -60,29 +82,8 @@ struct PadView: View {
                 EraseKey { session.erase() }
             }
         }
-        .frame(height: 124)
-    }
-
-    private var autoNotes: some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.2)) { session.setAutoNotes(!session.game.autoNotes) }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: session.game.autoNotes ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(session.game.autoNotes ? theme.palette.accent : theme.palette.inkFaint)
-                    .contentTransition(.symbolEffect(.replace))
-                Text("Auto notes")
-                    .font(theme.uiFont(14))
-                    .foregroundStyle(theme.palette.inkSoft)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .contentShape(Capsule())
-            .hoverWash(Capsule())
-        }
-        .buttonStyle(.press(scale: 0.96, haptic: nil))
-        .accessibilityValue(session.game.autoNotes ? "On" : "Off")
+        // A short phone gives a little of the keys' height to a long hint before the board has to.
+        .frame(minHeight: 104, maxHeight: 128)
     }
 }
 
@@ -104,6 +105,8 @@ private struct ToolButton: View {
                     .frame(height: 26)
                 Text(title)
                     .font(theme.uiFont(12, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             .foregroundStyle(isOn ? theme.palette.accent : theme.palette.ink.opacity(enabled ? 0.9 : 0.35))
             .frame(maxWidth: .infinity, minHeight: 52)
@@ -144,6 +147,9 @@ private struct NumberKey: View {
     let isPencil: Bool
     let isFinished: Bool
     let isFocus: Bool
+    /// Picked up, waiting for the cells it goes in (number first).
+    let isArmed: Bool
+    let numberFirst: Bool
     /// A long press: toggle this digit's pencil mark without leaving pen mode.
     let noteAction: () -> Void
     let action: () -> Void
@@ -167,6 +173,7 @@ private struct NumberKey: View {
     }
 
     private var accessibilityHintText: String {
+        if numberFirst { return isArmed ? "Picked up. Tap the cells it goes in" : "Picks up the number" }
         if isPencil { return "Toggles a pencil mark" }
         switch countMode {
         case .remaining: return "\(remaining) left. Hold for a pencil mark"
@@ -184,7 +191,7 @@ private struct NumberKey: View {
             action()
         } label: {
             ZStack {
-                keyShape.fill(theme.palette.surface)
+                keyShape.fill(isArmed ? theme.palette.accent : theme.palette.surface)
                 keyShape.strokeBorder(isFocus ? theme.palette.accent : theme.palette.hairline,
                                       lineWidth: isFocus ? 1.5 : (theme.isPixel ? 2 : 0.5))
                 label
@@ -192,6 +199,7 @@ private struct NumberKey: View {
             .hoverWash(keyShape)
             .opacity(isFinished ? 0.28 : 1)
             .animation(.easeOut(duration: 0.25), value: isFinished)
+            .animation(.easeOut(duration: 0.12), value: isArmed)
         }
         .buttonStyle(.press(scale: 0.94, haptic: nil))
         .simultaneousGesture(
@@ -204,8 +212,14 @@ private struct NumberKey: View {
                 }
         )
         .accessibilityLabel("\(digit)")
+        .accessibilityAddTraits(isArmed ? .isSelected : [])
         .accessibilityHint(accessibilityHintText)
         .accessibilityAction(named: "Pencil mark \(digit)") { noteAction() }
+    }
+
+    private var numeralInk: Color {
+        if isArmed { return theme.palette.accentInk }
+        return isPencil ? theme.palette.noteInk : theme.palette.ink
     }
 
     private var keyShape: RoundedRectangle {
@@ -217,11 +231,11 @@ private struct NumberKey: View {
         ZStack {
             Group {
                 if theme.isPixel {
-                    PixelText("\(digit)", pixel: isPencil ? 2 : 3, color: isPencil ? theme.palette.noteInk : theme.palette.ink)
+                    PixelText("\(digit)", pixel: isPencil ? 2 : 3, color: numeralInk)
                 } else {
                     Text("\(digit)")
                         .font(DigitFace.key(for: theme.style, size: 27))
-                        .foregroundStyle(isPencil ? theme.palette.noteInk : theme.palette.ink)
+                        .foregroundStyle(numeralInk)
                         .scaleEffect(isPencil ? 0.68 : 1)
                 }
             }
@@ -231,7 +245,7 @@ private struct NumberKey: View {
                 Spacer(minLength: 0)
                 Text(countText ?? " ")
                     .font(theme.clockFont(10, weight: .medium))
-                    .foregroundStyle(theme.palette.inkSoft)
+                    .foregroundStyle(isArmed ? theme.palette.accentInk.opacity(0.85) : theme.palette.inkSoft)
                     .opacity(countText == nil ? 0 : 1)
                     .padding(.bottom, 5)
             }
