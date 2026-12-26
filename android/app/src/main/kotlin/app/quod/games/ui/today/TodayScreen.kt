@@ -110,8 +110,7 @@ fun TodayScreen(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(28.dp)) {
         Header(store, onStreak, onSettings)
         DailyCard(store, previews, selected, { selected = it }, zoomSource, onPlayDaily)
-        val open = store.latestInProgress
-        if (open != null && open.kind.day != today) ContinueCard(open, zoomSource(ZoomKeys.CONTINUE)) { onContinue(open) }
+        store.continued?.let { open -> ContinueCard(open, zoomSource(ZoomKeys.CONTINUE)) { onContinue(open) } }
         Practice(store, zoomSource, onPractice)
     }
 }

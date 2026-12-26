@@ -222,7 +222,12 @@ class QuodViewModel(
         val game = session.state.value.game
         val source = (routes.last() as? Route.Play)?.source ?: ZoomKeys.DAILY
         return when (val kind = game.kind) {
-            is PuzzleKind.Practice -> load(source, replace = true) { store.practice(game.difficulty, fresh = true).id }
+            is PuzzleKind.Practice -> load(source, replace = true) {
+                val current = session.snapshot
+                // The store lets go of an untouched puzzle; its screen must not save it back as it closes.
+                if (current.isUntouched) session.abandon()
+                store.nextPractice(after = current).id
+            }
             is PuzzleKind.Daily -> {
                 val open = Difficulty.entries.firstOrNull { store.status(kind, it) !is SudokuStore.Status.Solved }
                 if (open == null) {

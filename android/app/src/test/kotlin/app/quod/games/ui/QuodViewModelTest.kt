@@ -37,9 +37,10 @@ import java.time.ZoneOffset
 class QuodViewModelTest {
     private val today = Day(2026, 12, 1)
 
-    /** 9am on the first fixture day, in UTC. */
+    /** 9am on the first fixture day, in UTC, until a test moves it. */
+    private var now = Instant.parse("2026-12-01T09:00:00Z")
     private val clock = object : QuodClock {
-        override fun now(): Instant = Instant.parse("2026-12-01T09:00:00Z")
+        override fun now(): Instant = this@QuodViewModelTest.now
         override fun zone(): ZoneId = ZoneOffset.UTC
     }
 
@@ -141,6 +142,34 @@ class QuodViewModelTest {
         vm.next(session)!!.join()
         assertEquals("practice:hard:2", vm.open())
         assertEquals(2, vm.routes.size)
+    }
+
+    @Test fun newPuzzleFromAnUntouchedOneIsAnotherOne() = runBlocking {
+        val vm = viewModel()
+        vm.openPractice(Difficulty.Easy)!!.join()
+        val first = vm.open()
+        val session = vm.session(first)!!
+        vm.next(session)!!.join()
+        assertEquals("The untouched puzzle must not come straight back", "practice:easy:2", vm.open())
+        // The screen it was on stops its clock as it closes.
+        session.setActive(false)
+        assertFalse("It is not left behind as in progress", first in vm.store.games)
+    }
+
+    @Test fun continueOffersTheOlderGameWhileTodaysIsTheLatest() = runBlocking {
+        val vm = viewModel()
+        for (day in listOf(today.adding(-2), today)) {
+            now = now.plusSeconds(60)
+            vm.openDaily(day, Difficulty.Easy, ZoomKeys.DAILY)!!.join()
+            val session = vm.session(vm.open())!!
+            val cell = session.state.value.game.givens.indexOf(0)
+            session.select(cell)
+            session.enter(session.state.value.game.solution[cell])
+            vm.back()
+        }
+        val open = vm.view().latestInProgress
+        assertEquals(today, open?.kind?.day)
+        assertEquals("daily:2026-11-29:easy", vm.view().continued?.id)
     }
 
     @Test fun thePuzzleOnScreenComesBackPausedAfterTheProcessIsReclaimed() = runBlocking {

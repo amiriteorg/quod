@@ -243,6 +243,7 @@ class GameSession(
     /** Moves undone since the last new one, for redo. Kept in memory only. */
     private val redoStack = ArrayList<Move>()
     private var isActive = true
+    private var isAbandoned = false
 
     init {
         syncClock()
@@ -842,8 +843,13 @@ class GameSession(
         game = game.copy(history = if (history.size > HISTORY_CAP) history.drop(history.size - HISTORY_CAP) else history)
     }
 
+    /** Stop saving: the store has let go of this game, and the screen closing must not bring it back. */
+    fun abandon() {
+        isAbandoned = true
+    }
+
     private fun commit() {
-        persist(snapshot)
+        if (!isAbandoned) persist(snapshot)
     }
 
     /** The game with the clock folded in, for saving or finishing. */

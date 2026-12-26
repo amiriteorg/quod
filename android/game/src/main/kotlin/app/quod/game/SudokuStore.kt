@@ -224,8 +224,14 @@ class SudokuStore(
         games.values.filter { !it.completed && it.difficulty == difficulty && !it.kind.isDaily }.maxByOrNull { it.updatedAt }
 
     /** The most recently touched unfinished game. */
-    val latestInProgress: SavedGame?
-        get() = games.values.filter { game -> !game.completed && game.filledCount > game.givens.count { it != 0 } }.maxByOrNull { it.updatedAt }
+    val latestInProgress: SavedGame? get() = latestInProgress(besides = null)
+
+    /**
+     * As [latestInProgress], leaving out one day's dailies: Today gives those their own card, and
+     * touching one must not hide the older game it would otherwise offer.
+     */
+    fun latestInProgress(besides: Day?): SavedGame? =
+        games.values.filter { !it.completed && !it.isUntouched && (besides == null || it.kind.day != besides) }.maxByOrNull { it.updatedAt }
 
     fun practiceNumber(difficulty: Difficulty): Int = nextPractice[difficulty.rawValue] ?: 1
 
@@ -247,7 +253,7 @@ class SudokuStore(
     suspend fun practice(difficulty: Difficulty, fresh: Boolean = false): SavedGame {
         val open = practiceInProgress(difficulty)
         if (!fresh && open != null) return open
-        if (fresh && open != null && open.filledCount == open.givens.count { it != 0 }) {
+        if (fresh && open != null && open.isUntouched) {
             // An untouched puzzle is not worth skipping past.
             return open
         }
@@ -260,6 +266,15 @@ class SudokuStore(
         val game = SavedGame(kind, puzzle, updatedAt = clock.now())
         save(game)
         return games.getValue(game.id)
+    }
+
+    /**
+     * The puzzle "New puzzle" gives from a practice puzzle: always another one. An untouched puzzle is
+     * let go of; a started one stays in progress.
+     */
+    suspend fun nextPractice(after: SavedGame): SavedGame {
+        if (!after.kind.isDaily && after.isUntouched) discard(after.id)
+        return practice(after.difficulty, fresh = true)
     }
 
     /** Warm the generator for the day's dailies so they open instantly. */

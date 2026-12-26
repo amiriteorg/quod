@@ -39,6 +39,9 @@ class StoreView(private val store: SudokuStore, val state: SudokuStore.State) {
 
     val latestInProgress: SavedGame? get() = store.latestInProgress
 
+    /** What Today's Continue card offers: today's dailies have their own card. */
+    val continued: SavedGame? get() = store.latestInProgress(besides = today)
+
     fun dailiesSolved(day: Day): Set<Difficulty> = store.dailiesSolved(day)
 
     fun dailiesStarted(day: Day): Set<Difficulty> = store.dailiesStarted(day)

@@ -98,6 +98,9 @@ data class SavedGame(
 
     val filledCount: Int get() = (0 until 81).count { digit(it) != 0 }
 
+    /** Nothing written yet, not even a note: not worth keeping as a game in progress. */
+    val isUntouched: Boolean get() = values.all { it == 0 } && notes.all { it == 0 }
+
     /** 0..1, for progress rings. */
     val progress: Double
         get() {
