@@ -382,6 +382,7 @@ struct SocialView: View {
             .scrollIndicators(.hidden)
             .background(ThemedBackground())
             .toolbar(.hidden, for: .navigationBar)
+            .statusBarBacking()
             .sheet(isPresented: $signingIn) { SignInView(account: account, profile: store.profile, store: store) }
         }
     }

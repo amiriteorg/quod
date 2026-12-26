@@ -138,9 +138,9 @@ struct ArchiveView: View {
         let complete = days.filter { store.dailiesSolved(on: $0).count == 3 }.count
         let any = days.filter { !store.dailiesSolved(on: $0).isEmpty }.count
         return HStack(spacing: 0) {
-            summaryStat("\(any)", "days this month")
+            summaryStat("\(any)", "days played")
             summaryStat("\(complete)", "full sets")
-            summaryStat("\(store.longestStreak)", "longest streak ever")
+            summaryStat("\(store.longestStreak)", "best ever streak")
         }
         .card(padding: 14)
     }
@@ -149,6 +149,8 @@ struct ArchiveView: View {
         VStack(spacing: 2) {
             Text(value).font(theme.clockFont(22, weight: .semibold)).foregroundStyle(theme.palette.ink)
             Text(label).font(theme.uiFont(12)).foregroundStyle(theme.palette.inkSoft)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity)
     }

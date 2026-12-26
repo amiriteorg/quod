@@ -62,6 +62,7 @@ struct MeView: View {
             .navigationTitle("Me")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
+            .statusBarBacking()
             .sheet(isPresented: $editing) { ProfileEditor(profile: profile, account: account) }
             .sheet(isPresented: $signingIn) { SignInView(account: account, profile: profile, store: store) }
             .sheet(isPresented: $showBlocked) { BlockedAccountsSheet(account: account) }
