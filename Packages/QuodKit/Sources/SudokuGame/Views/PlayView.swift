@@ -293,7 +293,8 @@ struct PlayView: View {
     }
 
     private func clock(size: CGFloat, color: Color) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        // Ticks on the clock's own seconds (a hair after, so rounding never shows the one before).
+        TimelineView(.periodic(from: session.clockOrigin.addingTimeInterval(0.01), by: 1)) { context in
             Text(Clock.format(session.elapsed(at: context.date)))
                 .font(theme.clockFont(size, weight: .medium))
                 .foregroundStyle(color)
@@ -380,12 +381,13 @@ struct PlayView: View {
     private func next() {
         guard !advancing else { return }
         advancing = true
-        let difficulty = session.game.difficulty
         switch session.game.kind {
         case .practice:
             Task { @MainActor in
-                let game = await store.practice(difficulty, fresh: true)
-                router.replace(with: game)
+                let current = session.snapshot
+                // The store lets go of an untouched puzzle; this screen must not save it back as it closes.
+                if current.isUntouched { session.abandon() }
+                router.replace(with: await store.nextPractice(after: current))
             }
         case let .daily(day):
             let open = Difficulty.allCases.first { !isSolved(day, $0) }

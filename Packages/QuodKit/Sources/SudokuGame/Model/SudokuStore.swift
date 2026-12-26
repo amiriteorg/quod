@@ -216,8 +216,15 @@ public final class SudokuStore {
     }
 
     /// The most recently touched unfinished game.
-    public var latestInProgress: SavedGame? {
-        games.values.filter { !$0.completed && $0.filledCount > $0.givens.filter { $0 != 0 }.count }
+    public var latestInProgress: SavedGame? { latestInProgress(besides: nil) }
+
+    /// As `latestInProgress`, leaving out one day's dailies: Today gives those their own card, and
+    /// touching one must not hide the older game it would otherwise offer.
+    public func latestInProgress(besides day: Day?) -> SavedGame? {
+        games.values
+            .filter { game in
+                !game.completed && !game.isUntouched && (day == nil || game.kind.day != day)
+            }
             .max { $0.updatedAt < $1.updatedAt }
     }
 
@@ -238,7 +245,7 @@ public final class SudokuStore {
     /// Resume the open practice puzzle of a level, or begin the next one.
     public func practice(_ difficulty: Difficulty, fresh: Bool = false) async -> SavedGame {
         if !fresh, let open = practiceInProgress(difficulty) { return open }
-        if fresh, let open = practiceInProgress(difficulty), open.filledCount == open.givens.filter({ $0 != 0 }).count {
+        if fresh, let open = practiceInProgress(difficulty), open.isUntouched {
             // An untouched puzzle is not worth skipping past.
             return open
         }
@@ -250,6 +257,13 @@ public final class SudokuStore {
         let game = SavedGame(kind: kind, puzzle: puzzle)
         save(game)
         return game
+    }
+
+    /// The puzzle "New puzzle" gives from a practice puzzle: always another one. An untouched puzzle is
+    /// let go of; a started one stays in progress.
+    public func nextPractice(after game: SavedGame) async -> SavedGame {
+        if !game.kind.isDaily, game.isUntouched { discard(game.id) }
+        return await practice(game.difficulty, fresh: true)
     }
 
     /// Warm the generator for the day's dailies so they open instantly.
@@ -312,7 +326,7 @@ public final class SudokuStore {
         }
         let record = SolveRecord(
             id: game.id, kind: game.kind, difficulty: game.difficulty,
-            seconds: game.elapsed.rounded(), mistakes: game.mistakes, hints: game.hintsUsed,
+            seconds: game.elapsed.rounded(.down), mistakes: game.mistakes, hints: game.hintsUsed,
             usedNotes: game.usedNotes, solvedOn: currentDay, finishedAt: Date(),
             style: style, appearance: appearance)
         records.append(record)

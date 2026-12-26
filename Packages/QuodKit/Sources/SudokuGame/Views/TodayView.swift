@@ -32,7 +32,7 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     header(today)
                     dailyCard(today)
-                    if let open = store.latestInProgress, open.kind.day != today {
+                    if let open = store.latestInProgress(besides: today) {
                         continueCard(open)
                     }
                     practice
@@ -238,7 +238,7 @@ struct StreakBadge: View {
         .background(Capsule().fill(theme.palette.surface))
         .overlay(Capsule().strokeBorder(theme.palette.hairline, lineWidth: 0.5))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(count) day streak")
+        .accessibilityLabel("\(count)-day streak")
     }
 }
 
@@ -274,11 +274,24 @@ struct DifficultyPicker: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.press(scale: 0.96, haptic: nil))
+                // The status mark is a symbol VoiceOver would read as "selected" on a solved level.
+                .accessibilityLabel(difficulty.title)
+                .accessibilityValue(status(difficulty).spoken)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
         .padding(3)
         .background(Capsule().fill(theme.palette.background.opacity(theme.isDark ? 0.8 : 0.7)))
+    }
+}
+
+private extension SudokuStore.Status {
+    var spoken: String {
+        switch self {
+        case .fresh: ""
+        case let .playing(progress, _): "\(Int((progress * 100).rounded())) percent done"
+        case let .solved(seconds): "Solved in \(Clock.spoken(seconds))"
+        }
     }
 }
 

@@ -184,7 +184,7 @@ struct SolvedView: View {
                 .font(theme.clockFont(20, weight: .semibold))
                 .foregroundStyle(theme.palette.ink)
                 .contentTransition(.numericText(value: Double(shownStreak)))
-            Text(shownStreak == 1 ? "day streak" : "day streak")
+            Text("day streak")
                 .font(theme.uiFont(15, weight: .medium))
                 .foregroundStyle(theme.palette.inkSoft)
         }
@@ -195,8 +195,7 @@ struct SolvedView: View {
         VStack(spacing: 8) {
             ForEach(Array(result.earned.prefix(3).enumerated()), id: \.element.id) { index, trophy in
                 HStack(spacing: 12) {
-                    Image(systemName: trophy.symbol)
-                        .font(.system(size: 16, weight: .semibold))
+                    RewardGlyph(symbol: trophy.symbol, size: 16)
                         .foregroundStyle(theme.palette.accentInk)
                         .frame(width: 34, height: 34)
                         .background(Circle().fill(theme.palette.accent))
@@ -265,7 +264,7 @@ struct SolvedView: View {
         if result.record.mistakes == 0 { extras.append("no mistakes") }
         if result.record.hints == 0 { extras.append("no hints") }
         if !extras.isEmpty { lines[2] += " · " + extras.joined(separator: ", ") }
-        if result.record.kind.isDaily && result.streak > 1 { lines.append("🔥 \(result.streak) day streak") }
+        if result.record.kind.isDaily && result.streak > 1 { lines.append("🔥 \(result.streak)-day streak") }
         return lines.joined(separator: "\n")
     }
 

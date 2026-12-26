@@ -187,6 +187,13 @@ private func accomplishment(_ id: String) -> Accomplishment { Accomplishments.al
         #expect(earned(record(), solveCount: 50).isSuperset(of: ["ten", "fifty"]))
         #expect(earned(record(), isNewBest: true).contains("best"))
     }
+
+    @Test func speedTrophiesNeedAnUnassistedSolve() {
+        #expect(earned(record(.easy, seconds: 100)).contains("quick"))
+        #expect(!earned(record(.easy, seconds: 100, hints: 1)).contains("quick"))
+        #expect(!earned(record(.medium, seconds: 100, hints: 1)).contains("swift"))
+        #expect(!earned(record(.hard, seconds: 100, hints: 40)).contains("lightning"), "Hints fill the grid in seconds")
+    }
 }
 
 @MainActor
@@ -228,6 +235,48 @@ private func accomplishment(_ id: String) -> Accomplishment { Accomplishments.al
         let again = store.finish(finished(.easy, .practice(2), seconds: 250), style: .book, appearance: .system)
         #expect(again.stickers.isEmpty)
         #expect(!again.earned.contains { $0.id == "first" || $0.id == "book" })
+    }
+
+    @Test func theSolveIsRecordedAsTheClockShowedIt() {
+        let (storeRoot, profileRoot) = roots()
+        let store = SudokuStore(root: storeRoot, today: { today }, profile: ProfileStore(root: profileRoot))
+        let result = store.finish(finished(.easy, .practice(1), seconds: 219.7), style: .clean, appearance: .system)
+        #expect(Clock.format(result.record.seconds) == Clock.format(219.7), "The card must agree with the clock on the board")
+        #expect(result.record.seconds == 219)
+    }
+
+    @Test func continueOffersTheLatestGameThatIsNotTodays() {
+        let (storeRoot, profileRoot) = roots()
+        let store = SudokuStore(root: storeRoot, today: { today }, profile: ProfileStore(root: profileRoot))
+        func playing(_ kind: PuzzleKind) -> SavedGame {
+            var game = finished(.medium, kind, seconds: 30)
+            game.completed = false
+            game.values[80] = 0
+            return game
+        }
+        store.save(playing(.daily(today.adding(days: -2))))
+        store.save(playing(.daily(today)))
+        #expect(store.latestInProgress?.kind == .daily(today))
+        #expect(store.latestInProgress(besides: today)?.kind == .daily(today.adding(days: -2)),
+                "Today's puzzle has its own card; it must not hide the older one")
+    }
+
+    @Test func aNewPracticePuzzleIsAlwaysAnotherOne() async {
+        let (storeRoot, profileRoot) = roots()
+        let store = SudokuStore(root: storeRoot, today: { today }, profile: ProfileStore(root: profileRoot))
+        let first = await store.practice(.easy)
+        // Asked for from the untouched puzzle itself, "New puzzle" must not hand the same one back.
+        let second = await store.nextPractice(after: first)
+        #expect(second.id != first.id)
+        #expect(store.games[first.id] == nil, "An untouched puzzle is not left behind as in progress")
+
+        // A started one waits.
+        var started = second
+        started.values[started.givens.firstIndex(of: 0)!] = 1
+        store.save(started)
+        let third = await store.nextPractice(after: started)
+        #expect(third.id != started.id)
+        #expect(store.games[started.id] != nil)
     }
 
     @Test func aSecondTierGivesATitle() throws {
