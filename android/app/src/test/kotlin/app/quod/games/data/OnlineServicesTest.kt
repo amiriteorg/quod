@@ -158,6 +158,14 @@ class OnlineServicesTest {
         assertNull(online.onConnectivity(true))
     }
 
+    @Test fun pullingMeBringsWhatWasPlayedElsewhere() = withServices { online, repository, account ->
+        account.login("ada", "pw")
+        online.refresh(progress = false)
+        assertFalse("Friends has no progress to show", "GET /v1/me/sync" in api.calls)
+        online.refresh(progress = true)
+        assertTrue("GET /v1/me/sync" in api.calls)
+    }
+
     @Test fun theRankOpensThatDaysBoard() = withServices { online, repository, _ ->
         val vm = QuodViewModel(repository, SavedStateHandle(), this, online)
         vm.openDaily(today, Difficulty.Hard, ZoomKeys.DAILY)!!.join()

@@ -335,7 +335,7 @@ private fun Home(vm: QuodViewModel, store: StoreView, zoom: @Composable (String)
                         refreshScope.launch {
                             refreshing = true
                             try {
-                                online.refresh()
+                                online.refresh(progress = vm.tab == Tab.Me)
                             } finally {
                                 vm.socialRevision++
                                 refreshing = false
