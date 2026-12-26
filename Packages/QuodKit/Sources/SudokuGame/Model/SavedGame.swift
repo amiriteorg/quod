@@ -70,6 +70,8 @@ public struct SavedGame: Codable, Sendable, Identifiable {
     public var history: [Move]
     public var selected: Int?
     public var updatedAt: Date
+    /// The digits so far in order, packed (see `SolveLog.Event`). Stays on this device.
+    public var log: [Int]?
 
     public init(kind: PuzzleKind, puzzle: Puzzle) {
         id = PuzzleSeed.id(kind, puzzle.difficulty)

@@ -25,6 +25,9 @@ struct TodayView: View {
     @State private var selected: Difficulty = .easy
     @State private var preview: [Difficulty: Puzzle] = [:]
     @State private var showSettings = false
+    /// How today's solved puzzles were filled in, for their pictures.
+    @State private var stories: [Difficulty: SolveStory] = [:]
+    @State private var reviewing: SolveRecord?
     @Namespace private var zoom
     private let store: SudokuStore = .shared
 
@@ -58,6 +61,7 @@ struct TodayView: View {
                     .environment(router)
             }
             .sheet(isPresented: $showSettings) { SudokuSettingsView() }
+            .sheet(item: $reviewing) { ReviewView(record: $0, store: store) }
             .overlay { if router.isLoading { LoadingVeil() } }
         }
         .environment(router)
@@ -67,6 +71,11 @@ struct TodayView: View {
             for difficulty in Difficulty.allCases {
                 preview[difficulty] = await PuzzleFactory.shared.puzzle(.daily(today), difficulty)
             }
+        }
+        .task(id: "\(today.key) \(store.records.count)") {
+            stories = Dictionary(uniqueKeysWithValues: Difficulty.allCases.compactMap { level in
+                store.solveLog(PuzzleSeed.id(.daily(today), level)).flatMap(SolveStory.init).map { (level, $0) }
+            })
         }
         .onChange(of: DeepLinkRouter.shared.pendingDaily, initial: true) { _, target in
             guard let target else { return }
@@ -127,8 +136,14 @@ struct TodayView: View {
                 store.status(.daily(today), difficulty)
             }
             HStack(alignment: .center, spacing: 18) {
-                MiniGrid(givens: preview[selected]?.givens, game: store.games[PuzzleSeed.id(.daily(today), selected)],
-                         solved: isSolved(store.status(.daily(today), selected)))
+                Group {
+                    if let story = stories[selected], isSolved(store.status(.daily(today), selected)) {
+                        Fingerprint(givens: story.givens, order: story.order)
+                    } else {
+                        MiniGrid(givens: preview[selected]?.givens, game: store.games[PuzzleSeed.id(.daily(today), selected)],
+                                 solved: isSolved(store.status(.daily(today), selected)))
+                    }
+                }
                     .frame(width: 128, height: 128)
                     .zoomSource("daily", in: zoom)
                     .id(selected)
@@ -146,7 +161,8 @@ struct TodayView: View {
                             .foregroundStyle(theme.palette.inkSoft)
                     }
                     Spacer(minLength: 6)
-                    PlayButton(status: store.status(.daily(today), selected)) {
+                    PlayButton(status: store.status(.daily(today), selected),
+                               review: { reviewing = store.record(.daily(today), selected) }) {
                         let difficulty = selected
                         router.open { await store.daily(today, difficulty) }
                     }
@@ -341,15 +357,29 @@ struct ProgressRing: View {
 struct PlayButton: View {
     @Environment(\.theme) private var theme
     let status: SudokuStore.Status
+    /// Look back on a solved puzzle.
+    let review: () -> Void
     let action: () -> Void
 
     var body: some View {
         switch status {
         case let .solved(seconds):
-            Label("Solved in \(Clock.format(seconds))", systemImage: "checkmark")
+            Button(action: review) {
+                HStack(spacing: 6) {
+                    Label("Solved in \(Clock.format(seconds))", systemImage: "checkmark")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .opacity(0.6)
+                }
                 .font(theme.uiFont(15, weight: .semibold))
                 .foregroundStyle(theme.palette.accent)
-                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press(scale: 0.97))
+            .accessibilityHint("Looks back on the solve")
         default:
             Button(action: action) {
                 HStack(spacing: 6) {

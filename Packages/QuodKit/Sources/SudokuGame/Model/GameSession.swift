@@ -189,6 +189,9 @@ public final class GameSession {
     private var armed: Int?
     @ObservationIgnored private var isActive = true
     @ObservationIgnored private var isAbandoned = false
+    /// The digits as last written to the solve log, to tell what a move changed.
+    @ObservationIgnored private var loggedValues: [Int]
+    @ObservationIgnored private var hintedCell: Int?
 
     private static let historyCap = 400
 
@@ -202,6 +205,7 @@ public final class GameSession {
         self.prefs = prefs
         self.feedback = feedback
         self.persist = persist
+        loggedValues = game.values
         isSolved = game.completed
         syncClock()
     }
@@ -441,6 +445,7 @@ public final class GameSession {
         let clean = (prefs.autoCleanNotes || game.autoNotes) && (!wrong || !prefs.checkMistakes)
         let touchedPeers = clean ? Board.peers[cell].filter { game.notes[$0] & bit != 0 } : []
         remember([cell] + touchedPeers)
+        if fromHint { hintedCell = cell }
         game.values[cell] = digit
         game.notes[cell] = 0
         game.autoNotesHidden?[cell] = 0
@@ -610,6 +615,7 @@ public final class GameSession {
         fresh.hintsUsed = game.hintsUsed
         fresh.usedNotes = game.usedNotes
         game = fresh
+        loggedValues = fresh.values
         resumedAt = nil
         isPaused = false
         isSolved = false
@@ -811,9 +817,24 @@ public final class GameSession {
 
     private func commit() {
         guard !isAbandoned else { return }
+        logChanges()
         var snapshot = game
         snapshot.elapsed = elapsed()
         persist(snapshot)
+    }
+
+    /// Add what changed since the last save to the solve log: a write, an erasure, an undo, whatever
+    /// moved the digits.
+    private func logChanges() {
+        guard game.values != loggedValues else { return }
+        var log = game.log ?? []
+        let seconds = Int(elapsed())
+        for cell in 0..<81 where game.values[cell] != loggedValues[cell] && log.count < SolveLog.cap {
+            log.append(SolveLog.Event(seconds: seconds, cell: cell, digit: game.values[cell], byHint: cell == hintedCell).packed)
+        }
+        game.log = log
+        loggedValues = game.values
+        hintedCell = nil
     }
 
     /// The game with the clock folded in, for saving or finishing.

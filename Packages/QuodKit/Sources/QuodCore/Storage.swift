@@ -74,6 +74,11 @@ public struct JSONStore<Value: Codable>: Sendable {
         writer.async { write(value) }
     }
 
+    /// Delete this file and every other in its namespace.
+    public func removeFolder() {
+        writer.sync { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    }
+
     private func write(_ value: Value) {
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

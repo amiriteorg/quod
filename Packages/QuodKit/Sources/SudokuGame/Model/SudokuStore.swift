@@ -45,6 +45,7 @@ public final class SudokuStore {
     public private(set) var syncRevision = 0
     private var nextPractice: [String: Int]
 
+    @ObservationIgnored private let root: URL?
     @ObservationIgnored private let gamesFile: JSONStore<[String: SavedGame]>
     @ObservationIgnored private let recordsFile: JSONStore<[SolveRecord]>
     @ObservationIgnored private let metaFile: JSONStore<Meta>
@@ -73,6 +74,7 @@ public final class SudokuStore {
                 server: (any ProgressServer)? = nil) {
         self.profile = profile ?? ProfileStore(root: root)
         self.server = server
+        self.root = root
         pendingScores = PendingScoreQueue(root: root)
         gamesFile = JSONStore(namespace: "sudoku", name: "games", root: root)
         recordsFile = JSONStore(namespace: "sudoku", name: "records", root: root)
@@ -208,6 +210,12 @@ public final class SudokuStore {
         return .fresh
     }
 
+    /// The solve of a puzzle, if it is solved.
+    public func record(_ kind: PuzzleKind, _ difficulty: Difficulty) -> SolveRecord? {
+        let id = PuzzleSeed.id(kind, difficulty)
+        return records.last { $0.id == id }
+    }
+
     /// The in-progress practice puzzle of a level, if any.
     public func practiceInProgress(_ difficulty: Difficulty) -> SavedGame? {
         games.values
@@ -338,6 +346,7 @@ public final class SudokuStore {
             style: style, appearance: appearance)
         records.append(record)
         recordsFile.save(records)
+        if let log = SolveLog(game) { logFile(record.id).save(log) }
         noteSolved(record.id)
         games[game.id] = nil
         gamesFile.save(games)
@@ -407,6 +416,15 @@ public final class SudokuStore {
         metaFile.save(Meta(trophies: trophies, nextPractice: nextPractice))
     }
 
+    // MARK: Solve logs
+
+    private func logFile(_ id: String) -> JSONStore<SolveLog> {
+        JSONStore(namespace: "sudoku/solves", name: id.replacingOccurrences(of: ":", with: "-"), root: root)
+    }
+
+    /// How a finished puzzle was solved, when it was solved on this device.
+    public func solveLog(_ id: String) -> SolveLog? { logFile(id).load() }
+
     // MARK: Stats
 
     /// Days with a daily solved on the day itself.
@@ -456,6 +474,7 @@ public final class SudokuStore {
         gamesFile.save(games)
         recordsFile.save(records)
         saveMeta()
+        logFile("any").removeFolder()
         forgetSyncProgress()
         publishWidgetSnapshot()
     }

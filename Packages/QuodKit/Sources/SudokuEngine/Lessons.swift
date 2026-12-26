@@ -128,6 +128,16 @@ public enum Lessons {
 }
 
 public extension Technique {
+    /// "a hidden pair", "an X-Wing": for the middle of a sentence.
+    var inSentence: String {
+        switch self {
+        case .xWing: "an X-Wing"
+        case .yWing: "a Y-Wing"
+        case .pointing: "a pointing pair"
+        default: "a \(title.lowercased())"
+        }
+    }
+
     /// Why it works, for someone meeting it.
     var explanation: String {
         switch self {

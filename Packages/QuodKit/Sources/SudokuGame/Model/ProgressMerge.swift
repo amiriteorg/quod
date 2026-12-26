@@ -119,10 +119,11 @@ public extension SolveRecord {
 }
 
 extension SavedGame {
-    /// The copy another device receives: no undo history, which stays where it was made.
+    /// The copy another device receives: no undo history or solve log, which stay where they were made.
     var syncCopy: SavedGame {
         var copy = self
         copy.history = []
+        copy.log = nil
         return copy
     }
 
@@ -323,6 +324,7 @@ public enum ProgressMerge {
         merged.hintsUsed = max(local.hintsUsed, remote.hintsUsed)
         merged.usedNotes = local.usedNotes || remote.usedNotes
         merged.selected = local.selected
+        merged.log = local.log
         merged.updatedAt = max(local.updatedAt, remote.updatedAt)
         // The undo stack is this device's own, and still true only if its board did not change.
         merged.history = SyncedBoard(merged) == SyncedBoard(local) ? local.history : []
