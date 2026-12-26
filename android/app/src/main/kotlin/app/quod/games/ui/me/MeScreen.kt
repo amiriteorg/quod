@@ -61,9 +61,9 @@ import app.quod.games.ui.theme.mix
 import app.quod.games.ui.theme.theme
 
 /**
- * You: profile, accomplishments, stickers, streak, personal bests (with History), trophies and the
- * account. SudokuGame `MeView`. Without [me] (tests of the offline game) the profile, stickers and
- * account are left out.
+ * You: profile, accomplishments, stickers, streak, the last year, personal bests (with History),
+ * trophies and the account. SudokuGame `MeView`. Without [me] (tests of the offline game) the
+ * profile, stickers and account are left out.
  */
 @Composable
 fun MeScreen(
@@ -79,6 +79,7 @@ fun MeScreen(
         AccomplishmentList(store, onAccomplishment)
         if (me != null) StickerStrip(me)
         StreakCard(store)
+        if (store.records.isNotEmpty()) YearCard(store)
         Bests(store, onHistory)
         TrophyGrid(store, onTrophy)
         if (me != null) AccountSection(me)
