@@ -44,6 +44,8 @@ public struct QuodExport: Codable, Sendable {
         public var autoCleanNotes: Bool
         public var dimFinishedDigits: Bool
         public var keyCount: KeyCount
+        /// Missing from exports made before number-first input.
+        public var numberFirst: Bool?
         public var reminder: Reminder
 
         public struct Reminder: Codable, Equatable, Sendable {
@@ -96,6 +98,7 @@ public extension SudokuStore {
                 showTimer: prefs.showTimer, checkMistakes: prefs.checkMistakes, highlightConflicts: prefs.highlightConflicts,
                 highlightHouse: prefs.highlightHouse, highlightSame: prefs.highlightSame,
                 autoCleanNotes: prefs.autoCleanNotes, dimFinishedDigits: prefs.dimFinishedDigits, keyCount: prefs.keyCount,
+                numberFirst: prefs.numberFirst,
                 reminder: .init(on: reminder.isOn, hour: reminder.hour, minute: reminder.minute)))
     }
 }
