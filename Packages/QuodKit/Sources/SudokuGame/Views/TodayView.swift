@@ -23,6 +23,8 @@ struct TodayView: View {
     @Environment(\.theme) private var theme
     @State private var router = SudokuRouter()
     @State private var selected: Difficulty = .easy
+    /// The day `selected` was picked on.
+    @State private var pickedOn: Day?
     @State private var preview: [Difficulty: Puzzle] = [:]
     @State private var showSettings = false
     /// How today's solved puzzles were filled in, for their pictures.
@@ -66,7 +68,11 @@ struct TodayView: View {
         }
         .environment(router)
         .task(id: today) {
-            selected = Difficulty.allCases.first { !store.dailiesSolved(on: today).contains($0) } ?? .medium
+            // This runs again whenever the tab comes back: only a new day picks a new level.
+            if pickedOn != today {
+                pickedOn = today
+                selected = Difficulty.allCases.first { !store.dailiesSolved(on: today).contains($0) } ?? .medium
+            }
             store.prefetch(today)
             for difficulty in Difficulty.allCases {
                 preview[difficulty] = await PuzzleFactory.shared.puzzle(.daily(today), difficulty)
@@ -81,6 +87,7 @@ struct TodayView: View {
             guard let target else { return }
             DeepLinkRouter.shared.pendingDaily = nil
             selected = target
+            pickedOn = store.currentDay
             // A solved daily is shown as solved, not reopened as a fresh grid to replay.
             if case .solved = store.status(.daily(store.currentDay), target) { return }
             router.open { await store.daily(store.currentDay, target) }

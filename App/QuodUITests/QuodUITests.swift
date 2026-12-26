@@ -51,6 +51,18 @@ final class QuodUITests: XCTestCase {
             taps += 1
         }
         XCTAssertTrue(solved.waitForExistence(timeout: 10), "Not solved after \(taps) taps")
+
+        // The solve can be looked back on from its last digit to its first and forward again.
+        let replay = app.buttons["Replay the solve"]
+        XCTAssertTrue(replay.waitForExistence(timeout: 5))
+        replay.tap()
+        let title = app.navigationBars["Practice #1 · Easy"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "The replay did not open")
+        let filled = NSPredicate(format: "label BEGINSWITH 'Row ' AND NOT label ENDSWITH ', empty'")
+        XCTAssertTrue(waitUntil { app.buttons.matching(filled).count >= 81 }, "The replay does not start on the finished grid")
+        title.buttons["Done"].tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+
         let done = app.buttons["Done"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         done.tap()
@@ -124,6 +136,45 @@ final class QuodUITests: XCTestCase {
         levels[0].tap()
         XCTAssertTrue(app.otherElements["Sudoku grid"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Daily · Nov 14"].exists)
+    }
+
+    // MARK: Widget links
+
+    /// A puzzle left open from another tab could swallow the link, and today’s puzzle would then not
+    /// open again until the app was restarted.
+    func testAWidgetLinkOpensTodayOverAnArchivePuzzle() throws {
+        let app = launch()
+        app.tabBars.buttons["Archive"].tap()
+        let past = app.buttons["Tuesday, December 1, 0 of 3 solved"]
+        XCTAssertTrue(past.waitForExistence(timeout: 5))
+        past.tap()
+        let easy = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Easy'")).firstMatch
+        XCTAssertTrue(easy.waitForExistence(timeout: 5))
+        easy.tap()
+        XCTAssertTrue(app.staticTexts["Daily · Dec 1"].waitForExistence(timeout: 10))
+
+        try follow("quod://daily/hard")
+        XCTAssertTrue(app.staticTexts["Daily · Dec 2"].waitForExistence(timeout: 10), "The link did not open today's puzzle")
+        XCTAssertFalse(app.staticTexts["Daily · Dec 1"].exists)
+        app.buttons["Back"].tap()
+        XCTAssertTrue(app.staticTexts["Today"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Hard"].isSelected, "Today is not on the level the link named")
+    }
+
+    // MARK: Techniques
+
+    func testATechniqueOpensItsLesson() throws {
+        let app = launch()
+        let card = app.buttons["learn"]
+        scrollTo(card, in: app)
+        card.tap()
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'technique.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        rows.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Naked single"].waitForExistence(timeout: 5), "The lesson did not open")
+        XCTAssertTrue(app.otherElements["Sudoku grid"].exists, "The lesson has no board")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Techniques"].waitForExistence(timeout: 5))
     }
 
     // MARK: Friends
@@ -227,6 +278,14 @@ final class QuodUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 15), "App did not finish launching")
         return app
+    }
+
+    /// Open a link as a widget does, with the app as it is: `XCUIApplication.open` would relaunch it.
+    private func follow(_ link: String) throws {
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: link)))
+        // The simulator may ask first.
+        let open = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+        if open.waitForExistence(timeout: 3) { open.tap() }
     }
 
     private func openPractice(_ app: XCUIApplication, _ level: String) {
