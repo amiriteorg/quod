@@ -58,7 +58,7 @@ public enum StickerCatalog {
         .init(id: "sun", name: "Morning Sun", symbol: "sun.max.fill", colors: [0xFFE27A, 0xFF9B48], shape: .seal, rarity: .rare, hint: "A 30-day streak"),
         .init(id: "trophy-holo", name: "Hundred", symbol: "trophy.fill", colors: [0xFFE07A, 0xC98A00], shape: .hexagon, rarity: .holo, hint: "A 100-day streak"),
         .init(id: "rosette", name: "Rosette", symbol: "rosette", colors: [0xFF9EC4, 0xB0306A], shape: .circle, rarity: .rare, hint: "All three dailies of one day"),
-        .init(id: "bolt", name: "Lightning", symbol: "bolt.fill", colors: [0xFFF07A, 0xF0B800], shape: .hexagon, rarity: .rare, hint: "Hard in under 10 minutes"),
+        .init(id: "bolt", name: "Lightning", symbol: "bolt.fill", colors: [0xFFF07A, 0xF0B800], shape: .hexagon, rarity: .rare, hint: "Hard in under 10 minutes, no hints"),
         .init(id: "controller", name: "Sprite", symbol: "gamecontroller.fill", colors: [0xE6A4B8, 0x7B4F8A], shape: .squircle, rarity: .common, hint: "Finish in the Pixel style"),
         .init(id: "book", name: "Margins", symbol: "book.closed.fill", colors: [0xE8D2A8, 0xA8783C], shape: .squircle, rarity: .common, hint: "Finish in the Book style"),
     ]
