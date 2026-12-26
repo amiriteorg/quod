@@ -128,6 +128,18 @@ data class Hint(val kind: Kind) {
         return s.eliminatedMask(cell)
     }
 
+    /** The cells the hint is about: where asking again means asking for this same hint. */
+    internal val subjectCells: Set<Int>
+        get() = when (kind) {
+            is Kind.Mistake -> kind.cells.toSet()
+            is Kind.Reveal -> setOf(kind.cell)
+            is Kind.Steps -> {
+                val s = kind.steps[kind.index]
+                val p = s.placement
+                if (p != null) setOf(p.cell) else s.patternCells.toSet() + s.affectedCells
+            }
+        }
+
     /** Cells to outline on the board. */
     val cells: Set<Int>
         get() = when (kind) {
@@ -183,7 +195,7 @@ class GameSession(
         val isClockRunning: Boolean get() = resumedAt != null
 
         /** Seconds on the clock at [now]; tick it from the UI while [isClockRunning]. */
-        fun elapsed(now: Instant): Double = game.elapsed + (resumedAt?.let { secondsBetween(it, now) } ?: 0.0)
+        fun elapsed(now: Instant): Double = game.elapsed + secondsSince(resumedAt, now)
 
         /** The digit under the selection, which the board highlights everywhere. */
         val focusDigit: Int? get() = focusDigit(game)
@@ -214,11 +226,18 @@ class GameSession(
     var notQuite: Int = 0
         private set
     var hint: Hint? = null
-        private set
+        private set(value) {
+            field = value
+            if (value != null) paidHint = PaidHint(game.board, value)
+        }
     var isPaused: Boolean = false
         private set
     var isSolved: Boolean = game.completed
         private set
+
+    /** The last hint shown and the board it was about. Closing a hint and asking again is free. */
+    private class PaidHint(val board: List<Int>, val hint: Hint)
+    private var paidHint: PaidHint? = null
 
     private var resumedAt: Instant? = null
     /** Moves undone since the last new one, for redo. Kept in memory only. */
@@ -241,13 +260,14 @@ class GameSession(
     /** The digit under the selection, which the board highlights everywhere. */
     val focusDigit: Int? get() = focusDigit(game)
 
-    fun elapsed(at: Instant = clock.now()): Double = game.elapsed + (resumedAt?.let { secondsBetween(it, at) } ?: 0.0)
+    /** Never less than what is banked, even if the device's clock is set back mid-game. */
+    fun elapsed(at: Instant = clock.now()): Double = game.elapsed + secondsSince(resumedAt, at)
 
     val isClockRunning: Boolean get() = resumedAt != null
 
     private val canPlay: Boolean get() = !isPaused && !isSolved
 
-    /** Digits with all nine placed and none clashing. */
+    /** Digits with all nine placed and none clashing. Every row already has one, so a tenth can only clash. */
     val finishedDigits: Set<Int> get() = finishedDigits(game)
 
     // Clock
@@ -280,7 +300,7 @@ class GameSession(
         if (shouldRun && started == null) {
             resumedAt = clock.now()
         } else if (!shouldRun && started != null) {
-            game = game.copy(elapsed = game.elapsed + secondsBetween(started, clock.now()))
+            game = game.copy(elapsed = game.elapsed + secondsSince(started, clock.now()))
             resumedAt = null
             commit()
         }
@@ -374,6 +394,12 @@ class GameSession(
         }
         // Writing the digit a cell already holds does nothing; a double tap must not erase it.
         if (game.values[cell] == digit) return@mutating
+        // A finished digit has nowhere left to go: a slip on its faded key is not a mistake. With marks
+        // off the board takes whatever is written and says nothing until it is full.
+        if (prefs.checkMistakes && digit in finishedDigits) {
+            feedback(Haptics.Event.Deny)
+            return@mutating
+        }
         write(digit, cell)
     }
 
@@ -657,36 +683,54 @@ class GameSession(
             hint = null
             return@mutating
         }
-        game = game.copy(hintsUsed = game.hintsUsed + 1)
         feedback(Haptics.Event.Press)
+        val again = paidHintAgain()
+        if (again != null) {
+            show(again)
+            return@mutating
+        }
+        game = game.copy(hintsUsed = game.hintsUsed + 1)
+        show(nextHint())
+        commit()
+    }
+
+    /** The last hint, when the board has not changed since and the player has not asked about another cell. */
+    private fun paidHintAgain(): Hint? {
+        val paid = paidHint?.takeIf { it.board == game.board } ?: return null
+        val cell = game.selected
+        return if (cell == null || cell in paid.hint.subjectCells) paid.hint else null
+    }
+
+    private fun nextHint(): Hint {
         val wrong = (0 until 81).filter { game.isWrong(it) }.toMutableList()
         if (wrong.isNotEmpty()) {
-            val s = game.selected
-            val idx = if (s != null) wrong.indexOf(s) else -1
-            if (idx > 0) {
-                wrong[idx] = wrong[0]
-                wrong[0] = s!!
-            }
-            hint = Hint(Hint.Kind.Mistake(wrong))
-            game = game.copy(selected = wrong[0])
-        } else {
-            val steps = Grader.hintSteps(game.board, preferredCell = game.selected)
-            if (steps.isEmpty()) {
-                val cell = game.selected?.takeIf { game.digit(it) == 0 }
-                    ?: (0 until 81).firstOrNull { game.digit(it) == 0 } ?: 0
-                hint = Hint(Hint.Kind.Reveal(cell, game.solution[cell], Hint.Stage.Nudge))
-                game = game.copy(selected = cell)
-            } else if (steps[0].placement != null) {
-                // Single-step placement opens with a gentle nudge so the player can spot the answer first.
-                hint = Hint(Hint.Kind.Steps(steps, 0, Hint.Stage.Nudge))
-                game = game.copy(selected = if (steps[0].technique == Technique.HiddenSingle) null else steps[0].placement?.cell)
-            } else {
-                // Multi-step elimination chains open directly in detail with pattern & struck-out marks visible.
-                hint = Hint(Hint.Kind.Steps(steps, 0, Hint.Stage.Detail))
-                game = game.copy(selected = null)
-            }
+            val idx = wrong.indexOf(game.selected ?: -1)
+            if (idx > 0) wrong[idx] = wrong[0].also { wrong[0] = wrong[idx] }
+            return Hint(Hint.Kind.Mistake(wrong))
         }
-        commit()
+        // Start past what the player has already crossed off; the placement at the end always stays.
+        val steps = Grader.hintSteps(game.board, preferredCell = game.selected)
+            .dropWhile { it.placement == null && isCrossedOff(it) }
+        if (steps.isEmpty()) {
+            val cell = game.selected?.takeIf { game.digit(it) == 0 }
+                ?: (0 until 81).firstOrNull { game.digit(it) == 0 } ?: 0
+            return Hint(Hint.Kind.Reveal(cell, game.solution[cell], Hint.Stage.Nudge))
+        }
+        // A placement opens with a gentle nudge so the player can spot the answer first; an elimination
+        // opens in detail, with its pattern and struck-out marks visible.
+        return Hint(Hint.Kind.Steps(steps, 0, if (steps[0].placement == null) Hint.Stage.Detail else Hint.Stage.Nudge))
+    }
+
+    /** Shows a hint and moves the selection to what it is about, or away when that would give it away. */
+    private fun show(next: Hint) {
+        hint = next
+        game = game.copy(selected = (next.kind as? Hint.Kind.Mistake)?.cells?.firstOrNull() ?: next.targetCell)
+    }
+
+    /** True when the player's notes already show everything a step would rule out. */
+    private fun isCrossedOff(step: Step): Boolean = step.eliminations.all {
+        val shown = game.displayedNotes(it.cell)
+        shown != 0 && shown and Board.bit(it.digit) == 0
     }
 
     /** True when advancing an elimination step will visibly cross off at least one displayed note. */
@@ -848,6 +892,10 @@ class GameSession(
             val counts = game.digitCounts
             return (1..9).filter { d -> counts[d] == 9 && (0 until 81).none { game.digit(it) == d && game.conflicts(it) } }.toSet()
         }
+
+        /** Seconds the clock has run since [started], or none if it is stopped or the device's clock went back. */
+        fun secondsSince(started: Instant?, now: Instant): Double =
+            if (started == null) 0.0 else maxOf(0.0, secondsBetween(started, now))
 
         fun List<Int>.with(index: Int, value: Int): List<Int> = toMutableList().also { it[index] = value }
     }

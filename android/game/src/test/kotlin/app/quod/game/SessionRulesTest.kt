@@ -3,6 +3,7 @@ package app.quod.game
 import app.quod.engine.Board
 import app.quod.engine.Difficulty
 import app.quod.engine.Generator
+import app.quod.engine.Grader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -227,6 +228,101 @@ class SessionRulesTest {
         h.session.requestHint()
         assertNull(h.session.hint)
         assertEquals(1, h.game.hintsUsed)
+    }
+
+    @Test fun theSameHintAgainIsFree() {
+        val h = Harness()
+        h.session.requestHint()
+        val first = h.session.hint
+        assertNotNull(first)
+        h.session.dismissHint()
+        h.session.requestHint()
+        assertEquals(first, h.session.hint)
+        assertEquals("Reading a hint again after closing it is not a second hint", 1, h.game.hintsUsed)
+
+        // A hint about something else is.
+        h.session.advanceHint()
+        h.session.advanceHint()
+        assertNull("The digit is placed", h.session.hint)
+        h.session.requestHint()
+        assertEquals(2, h.game.hintsUsed)
+    }
+
+    @Test fun aHintElsewhereOnTheSameBoardCosts() {
+        val h = Harness()
+        val board = h.game.board
+        val singles = h.openCells.filter { Grader.hintSteps(board, preferredCell = it).firstOrNull()?.placement?.cell == it }
+        assertTrue(singles.size >= 2)
+        h.session.select(singles[0])
+        h.session.requestHint()
+        h.session.dismissHint()
+        h.session.select(singles[1])
+        h.session.requestHint()
+        assertEquals("Selecting another cell must not make every hint free", 2, h.game.hintsUsed)
+    }
+
+    @Test fun aHintSkipsWhatTheNotesAlreadyRuleOut() {
+        // A hard grid whose next hint opens with an elimination.
+        val start = SavedGame(PuzzleKind.Practice(1), Generator.generate("crossed", Difficulty.Hard))
+        val values = start.values.toMutableList()
+        fun board() = List(81) { if (start.givens[it] != 0) start.givens[it] else values[it] }
+        var chain = Grader.hintSteps(board())
+        while (true) {
+            val place = chain.firstOrNull()?.placement ?: break
+            values[place.cell] = place.digit
+            chain = Grader.hintSteps(board())
+        }
+        val first = chain.first()
+        val session = GameSession(start.copy(values = values, selected = null), SudokuPreferences(InMemoryKeyValueStore()), clock = TestClock())
+        session.setAutoNotes(true)
+        for (elimination in first.eliminations) {
+            session.select(elimination.cell)
+            session.note(elimination.digit)
+        }
+        session.select(null)
+        session.requestHint()
+        assertEquals("The player has already done the first step", chain[1], session.hint?.step)
+        assertEquals(1, session.game.hintsUsed)
+    }
+
+    @Test fun aFinishedDigitIsDeniedNotCountedAsAMistake() {
+        val h = Harness()
+        val digit = 5
+        for (cell in h.openCells) if (h.game.solution[cell] == digit) h.write(digit, cell)
+        assertTrue(digit in h.session.finishedDigits)
+        val open = h.openCells.first { h.game.values[it] == 0 }
+        h.write(digit, open)
+        assertEquals("All nine are placed: a tenth can only be a slip", 0, h.game.values[open])
+        assertEquals(0, h.game.mistakes)
+        assertEquals(Haptics.Event.Deny, h.recorder.events.last())
+
+        // With marks off nothing is judged as it is written.
+        h.prefs.checkMistakes = false
+        h.write(digit, open)
+        assertEquals(digit, h.game.values[open])
+    }
+
+    @Test fun aClashingNinthCopyLeavesTheDigitPlayable() {
+        val h = Harness()
+        val digit = 5
+        val spots = h.openCells.filter { h.game.solution[it] == digit }
+        for (cell in spots.dropLast(1)) h.write(digit, cell)
+        // The ninth copy goes somewhere wrong, so the player can still put one in the right place.
+        h.write(digit, h.openCells.first { h.game.values[it] == 0 && h.game.solution[it] != digit })
+        h.write(digit, spots.last())
+        assertEquals(digit, h.game.values[spots.last()])
+    }
+
+    @Test fun aClockThatJumpsBackNeverTakesTimeAway() {
+        val h = Harness()
+        h.clock.advance(90.0)
+        h.session.setActive(false)
+        h.session.setActive(true)
+        h.clock.advance(-3600.0)
+        assertEquals(90.0, h.session.elapsed(), 0.0)
+        assertEquals(90.0, h.session.state.value.elapsed(h.clock.now()), 0.0)
+        h.session.setActive(false)
+        assertEquals(90.0, h.game.elapsed, 0.0)
     }
 
     @Test fun selectionWrapsAroundTheEdges() {

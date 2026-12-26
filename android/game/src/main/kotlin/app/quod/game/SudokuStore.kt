@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
 import java.time.Instant
+import kotlin.math.floor
 
 /**
  * Composes puzzles off the caller's thread and remembers them for the process.
@@ -324,7 +325,8 @@ class SudokuStore(
         val now = clock.now()
         val record = SolveRecord(
             id = game.id, kind = game.kind, difficulty = game.difficulty,
-            seconds = roundHalfAwayFromZero(game.elapsed), mistakes = game.mistakes, hints = game.hintsUsed,
+            // The seconds the clock showed, not rounded up.
+            seconds = floor(game.elapsed), mistakes = game.mistakes, hints = game.hintsUsed,
             usedNotes = game.usedNotes, solvedOn = currentDay, finishedAt = now,
             style = style, appearance = appearance,
         )
@@ -478,7 +480,3 @@ class SudokuStore(
         ),
     )
 }
-
-/** Swift's `Double.rounded()`: to nearest, halves away from zero (Kotlin's `round` goes to even). */
-internal fun roundHalfAwayFromZero(value: Double): Double =
-    if (value < 0) -Math.round(-value).toDouble() else Math.round(value).toDouble()
