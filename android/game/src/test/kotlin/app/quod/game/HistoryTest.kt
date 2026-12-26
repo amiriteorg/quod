@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
 import java.time.Instant
 
 private val historyToday = Day(2026, 12, 3)
@@ -79,6 +80,47 @@ class HistoryTest {
         assertEquals(180.0, store.best(Difficulty.Easy))
         assertEquals("Solved counts every solve, hinted or not", 4, store.solvedCount(Difficulty.Easy))
         assertEquals(listOf(240.0, 200.0), store.history(Difficulty.Easy, HistorySource.Practice).map { it.seconds })
+    }
+}
+
+/** Port of `HistoryTests.swift`: PlayYearTests. */
+class PlayYearTest {
+    @Test fun itEndsOnTodayAndStartsOnTheFirstWeekday() {
+        // Thursday 3 December 2026.
+        val year = PlayYear(emptyList(), historyToday, DayOfWeek.MONDAY)
+        assertEquals(53, year.weeks.size)
+        assertTrue(year.weeks.all { it.size == 7 })
+        assertEquals(listOf("2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03"), year.weeks.last().mapNotNull { it?.key })
+        assertEquals("2025-12-01", year.weeks[0][0]?.key)
+        val days = year.weeks.flatten().filterNotNull()
+        assertTrue("Every day once and in order", days.zipWithNext().all { (a, b) -> a.days(until = b) == 1 })
+    }
+
+    @Test fun aSundayStartPutsTodayElsewhereInItsWeek() {
+        val year = PlayYear(emptyList(), historyToday, DayOfWeek.SUNDAY)
+        assertEquals(
+            listOf("2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", null, null),
+            year.weeks.last().map { it?.key },
+        )
+    }
+
+    @Test fun aSolveCountsOnTheDayItWasMade() {
+        val archive = historyToday.adding(-40)
+        val late = solve(Difficulty.Hard, PuzzleKind.Daily(archive), seconds = 1000.0, order = 6).copy(solvedOn = historyToday)
+        val old = solve(Difficulty.Easy, PuzzleKind.Practice(9), seconds = 50.0, order = 0).copy(solvedOn = historyToday.adding(-400))
+        val year = PlayYear(records + late + old, historyToday, DayOfWeek.MONDAY)
+        // The two practice puzzles, the easy daily and the archive one.
+        assertEquals(PlayYear.Tally(solved = 4, seconds = 200.0 + 240 + 180 + 1000), year.days[historyToday])
+        assertNull("An archive puzzle belongs to the day it was solved", year.days[archive])
+        assertEquals("The one from over a year ago is left out", 6, year.solved)
+        assertEquals(300.0 + 900 + 200 + 240 + 180 + 1000, year.seconds, 0.0)
+    }
+
+    @Test fun aYearsPlayReadsInHoursAndMinutes() {
+        assertEquals("14h 20m", Clock.hours(14 * 3600 + 20 * 60 + 59.0))
+        assertEquals("2h", Clock.hours(7200.0))
+        assertEquals("5m", Clock.hours(300.0))
+        assertEquals("0m", Clock.hours(12.0))
     }
 }
 
