@@ -81,11 +81,12 @@ class OnlineServices(
         return job
     }
 
-    /** Pull to refresh on Friends and Me (iOS `.refreshable`). */
-    suspend fun refresh() {
+    /** Pull to refresh on Friends and Me (iOS `.refreshable`). With [progress], what was played on other devices too. */
+    suspend fun refresh(progress: Boolean) {
         store.refreshDay()
         if (!account.isSignedIn) return
         account.refresh()
+        if (progress) sync.syncProgress()
         sync.syncOnline(account)
     }
 

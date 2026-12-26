@@ -54,6 +54,8 @@ data class QuodExport(
         val autoCleanNotes: Boolean,
         val dimFinishedDigits: Boolean,
         val keyCount: KeyCount,
+        /** Missing from exports made before number-first input. */
+        val numberFirst: Boolean? = null,
         val reminder: Reminder,
     ) {
         @Serializable

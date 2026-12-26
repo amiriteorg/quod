@@ -104,6 +104,15 @@ class SyncClientTest {
         assertTrue("Dates as seconds since 2001", expected.contains(""""updatedAt":786283212.345678"""))
     }
 
+    @Test fun theSolveLogStaysOnThisDevice() {
+        val game = syncTestGame(filled = 4, at = 12.0).copy(log = listOf(6085))
+        assertEquals("Not sent", null, game.syncCopy.log)
+        val remote = game.syncCopy.copy(elapsed = game.elapsed + 10)
+        for (preferLocal in listOf(true, false)) {
+            assertEquals("A merge keeps this device's", game.log, ProgressMerge.merge(game, remote, shared = null, preferLocal = preferLocal).log)
+        }
+    }
+
     @Test fun deletingAGameLeavesATombstone() = runBlocking {
         server.on("DELETE", "/v1/me/games/practice:medium:3", StubReply.Json(200, """{"id":"practice:medium:3","updatedAt":77}"""))
         val stamp = makeAccount().deleteGame("practice:medium:3")

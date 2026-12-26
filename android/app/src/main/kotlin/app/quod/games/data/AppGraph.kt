@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.util.Log
 import androidx.core.content.ContextCompat
 import app.quod.games.BuildConfig
 import app.quod.online.Account
@@ -26,7 +27,7 @@ class AppGraph(private val context: Context) {
     /** Main thread, app lifetime: the sync engine's debounced pushes and lifecycle work run here. */
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private val storage = FileStorage(File(context.filesDir, "Quod"))
+    private val storage = WriteBehindStorage(FileStorage(File(context.filesDir, "Quod"))) { path, cause -> Log.e("Quod", "Could not save $path", cause) }
     private val keyValues = SharedPreferencesKeyValueStore(
         context.getSharedPreferences(SharedPreferencesKeyValueStore.FILE, Context.MODE_PRIVATE),
     )
@@ -61,9 +62,10 @@ class AppGraph(private val context: Context) {
         }
     }
 
-    /** The app went to the back: push now, and stop watching. */
+    /** The app went to the back: push now, stop watching, and see that the last move is on disk. */
     fun background() {
         online.onBackground()
+        storage.flush()
         if (watching) {
             watching = false
             runCatching { context.unregisterReceiver(timeReceiver) }

@@ -10,11 +10,17 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.quod.engine.Difficulty
+import app.quod.engine.Technique
 import app.quod.game.Accomplishment
 import app.quod.game.Day
 import app.quod.game.GameSession
 import app.quod.game.Haptics
+import app.quod.game.LessonSession
 import app.quod.game.PuzzleKind
+import app.quod.game.PuzzleSeed
+import app.quod.game.SolveLog
+import app.quod.game.SolveRecord
+import app.quod.game.SolveStory
 import app.quod.game.Sticker
 import app.quod.game.SudokuStore
 import app.quod.game.Trophy
@@ -22,6 +28,7 @@ import app.quod.games.data.OnlineServices
 import app.quod.games.data.SudokuRepository
 import app.quod.online.ScoreResult
 import app.quod.games.ui.play.KeyRouter
+import app.quod.games.ui.review.ReviewState
 import app.quod.games.ui.state.StoreView
 import app.quod.games.ui.theme.Feedback
 import app.quod.games.ui.theme.SilentFeedback
@@ -40,6 +47,9 @@ sealed interface Route {
     data class Play(val gameId: String, val source: String) : Route { override val key = "play:$gameId" }
 
     data object History : Route { override val key = "history" }
+
+    /** Every technique, by level, with its lessons. */
+    data object Techniques : Route { override val key = "techniques" }
 
     /** Create an account or sign in. */
     data object SignIn : Route { override val key = "sign-in" }
@@ -79,6 +89,18 @@ sealed interface Sheet {
     data class StickerDetail(val sticker: Sticker, val equip: Boolean) : Sheet
 }
 
+/**
+ * A full-height sheet over whatever is on screen, puzzle included, which waits underneath as it was.
+ * They stack: a review opens the lesson on its hardest step, and closing that comes back to it.
+ */
+sealed interface Overlay {
+    /** One technique's lesson. It keeps its own place, so turning the phone changes nothing. */
+    class Lesson(val session: LessonSession) : Overlay
+
+    /** A finished puzzle, looked back on. */
+    class Review(val state: ReviewState) : Overlay
+}
+
 /** Forwards the game's feedback moments to the activity's haptics once attached; silent before and after. */
 class FeedbackBridge : Feedback {
     @Volatile var target: Feedback = SilentFeedback
@@ -107,11 +129,15 @@ class QuodViewModel(
     val routes = mutableStateListOf<Route>(Route.Home)
     var tab by mutableStateOf(Tab.Today)
     var sheet by mutableStateOf<Sheet?>(null)
+    val overlays = mutableStateListOf<Overlay>()
     var loading by mutableStateOf(false)
         private set
 
     /** Today's grids for the Today card's thumbnail, once composed. */
     val previews = mutableStateMapOf<Difficulty, List<Int>>()
+
+    /** How today's solved dailies were filled in, for their pictures. */
+    val stories = mutableStateMapOf<Difficulty, SolveStory>()
 
     /** What each solve on screen earned, by game id, so the Solved card survives rotation. */
     val results = mutableStateMapOf<String, SudokuRepository.Solve>()
@@ -156,6 +182,14 @@ class QuodViewModel(
         for (difficulty in Difficulty.entries) previews[difficulty] = repository.dailyGivens(day, difficulty)
     }
 
+    /** Read how [day]'s solved dailies went in; run again when a solve lands or the day turns. */
+    fun loadStories(day: Day) {
+        for (difficulty in Difficulty.entries) {
+            val story = store.solveLog(PuzzleSeed.id(PuzzleKind.Daily(day), difficulty))?.let(SolveStory::of)
+            if (story == null) stories.remove(difficulty) else stories[difficulty] = story
+        }
+    }
+
     private fun push(route: Route, replace: Boolean = false) {
         val top = routes.last()
         if (replace && top is Route.Play) {
@@ -194,6 +228,26 @@ class QuodViewModel(
 
     fun openHistory() = push(Route.History)
 
+    fun openTechniques() = push(Route.Techniques)
+
+    /** The lesson on a technique, over whatever is on screen. */
+    fun openLesson(technique: Technique) {
+        overlays += Overlay.Lesson(LessonSession(technique, repository.learn) { feedback.play(it) })
+    }
+
+    /** Look back on a solve, over whatever is on screen: from [log], or from what the store kept of it. */
+    fun openReview(record: SolveRecord, log: SolveLog? = store.solveLog(record.id)): Job {
+        val state = ReviewState(record)
+        overlays += Overlay.Review(state)
+        return scope.launch { state.show(repository.review(record, log)) }
+    }
+
+    /** Close [overlay] and anything opened from it. */
+    fun close(overlay: Overlay) {
+        val at = overlays.indexOf(overlay)
+        if (at >= 0) overlays.removeRange(at, overlays.size)
+    }
+
     /** A page over the tabs: sign in, the profile editor, stickers, blocked players, account actions. */
     fun open(route: Route) = push(route)
 
@@ -222,7 +276,12 @@ class QuodViewModel(
         val game = session.state.value.game
         val source = (routes.last() as? Route.Play)?.source ?: ZoomKeys.DAILY
         return when (val kind = game.kind) {
-            is PuzzleKind.Practice -> load(source, replace = true) { store.practice(game.difficulty, fresh = true).id }
+            is PuzzleKind.Practice -> load(source, replace = true) {
+                val current = session.snapshot
+                // The store lets go of an untouched puzzle; its screen must not save it back as it closes.
+                if (current.isUntouched) session.abandon()
+                store.nextPractice(after = current).id
+            }
             is PuzzleKind.Daily -> {
                 val open = Difficulty.entries.firstOrNull { store.status(kind, it) !is SudokuStore.Status.Solved }
                 if (open == null) {

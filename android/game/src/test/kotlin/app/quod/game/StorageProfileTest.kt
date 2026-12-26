@@ -210,6 +210,7 @@ class SettingsTest {
         assertEquals(QuodSettings.State(BoardStyle.Book, Appearance.Night, Tint.Ocean, false), QuodSettings(defaults).state.value)
 
         val prefs = SudokuPreferences(defaults)
+        assertFalse(prefs.numberFirst)
         assertTrue(prefs.showTimer && prefs.checkMistakes && prefs.highlightHouse && prefs.highlightSame && prefs.autoCleanNotes && prefs.dimFinishedDigits)
         prefs.showTimer = false
         assertEquals(false, defaults.getBoolean("sudoku.showTimer"))

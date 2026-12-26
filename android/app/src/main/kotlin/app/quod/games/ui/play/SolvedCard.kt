@@ -1,9 +1,9 @@
 package app.quod.games.ui.play
 
 import app.quod.games.ui.state.spokenTime
-import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -14,9 +14,11 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,20 +36,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -56,24 +62,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quod.games.ui.components.QIcon
+import app.quod.games.ui.components.Pill
+import app.quod.games.ui.components.Stat
+import app.quod.games.ui.components.StatRow
 import app.quod.games.ui.components.QuodIcons
 import app.quod.games.ui.components.ThemedTitle
 import app.quod.games.ui.components.pressable
 import app.quod.game.Clock
 import app.quod.games.ui.state.Days
 import app.quod.game.Haptics.Event as HapticEvent
-import app.quod.game.PuzzleKind
+import app.quod.game.SolveShare
+import app.quod.game.SolveStory
 import app.quod.games.data.SudokuRepository
 import app.quod.game.Trophy
 import app.quod.games.ui.theme.LocalHaptics
 import app.quod.games.ui.theme.theme
 import app.quod.game.Sticker
 import app.quod.games.ui.profile.StickerView
+import app.quod.games.ui.review.Fingerprint
+import app.quod.games.ui.review.shareSolve
 import app.quod.online.ScoreResult
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.scaleIn
 import androidx.compose.ui.unit.em
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The moment after the last digit: time, what it took, what it earned. Pieces arrive in sequence,
@@ -88,9 +101,15 @@ fun SolvedCard(
     reduceMotion: Boolean,
     rank: ScoreResult? = null,
     onShowBoard: (() -> Unit)? = null,
+    /** Opens the replay, from the solve's picture. */
+    onReview: () -> Unit = {},
 ) {
     val t = theme
     val p = t.palette
+    val scope = rememberCoroutineScope()
+    val story = remember(result) { result.log?.let(SolveStory::of) }
+    // The picture fills in, first digit to last, as the card lands.
+    val filled = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val feedback = LocalHaptics.current
     val context = LocalContext.current
     var stage by remember { mutableIntStateOf(0) }
@@ -101,6 +120,7 @@ fun SolvedCard(
         stage = 1
         rise.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 160f))
     }
+    LaunchedEffect(result, "picture") { filled.animateTo(1f, tween(1600, delayMillis = 250, easing = FastOutSlowInEasing)) }
     LaunchedEffect(result, "sequence") {
         val beat = if (reduceMotion) 30L else 170L
         delay(beat * 2); stage = 2; feedback.play(HapticEvent.Place)
@@ -114,13 +134,11 @@ fun SolvedCard(
         }
     }
 
-    val kicker = when (val k = result.result.record.kind) {
-        is PuzzleKind.Daily -> "Daily · ${Days.shortTitle(k.day)} · ${result.result.record.difficulty.title}"
-        is PuzzleKind.Practice -> "Practice #${k.number} · ${result.result.record.difficulty.title}"
-    }
+    val record = result.result.record
+    val kicker = SolveShare.title(record) { Days.shortTitle(it) }
     val shape = RoundedCornerShape(if (t.isPixel) 4.dp else 32.dp)
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(p.background.copy(alpha = if (t.isDark) 0.72f else 0.6f))
@@ -128,6 +146,8 @@ fun SolvedCard(
             .pointerInput(Unit) { detectTapGestures { } },
         contentAlignment = Alignment.BottomCenter,
     ) {
+        // A phone on its side: the picture beside the time, or it would push the time out of view.
+        val short = maxWidth > maxHeight && maxHeight < 480.dp
         Column(
             Modifier
                 .statusBarsPadding()
@@ -139,55 +159,122 @@ fun SolvedCard(
                 .shadow(30.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
                 .background(p.surface, shape)
                 .border(if (t.isPixel) 2.dp else 0.5.dp, p.hairline, shape)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(top = 28.dp, bottom = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+                .padding(horizontal = 24.dp),
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(kicker, style = t.ui(13f), color = p.inkSoft)
-                ThemedTitle("Solved", 34f)
+            // Early solves bring stickers and trophies, and those can outgrow a small screen: then they
+            // scroll, fading out above the buttons, which stay in reach.
+            val scroll = rememberScrollState()
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
+                    .fadingBelow(scroll)
+                    .verticalScroll(scroll)
+                    .padding(top = 28.dp, bottom = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+            ) {
+                val picture = @Composable { if (story != null) Picture(story, { filled.value }, badge = stage >= 4, onReview) }
+                val title = @Composable {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(kicker, style = t.ui(13f), color = p.inkSoft)
+                        ThemedTitle("Solved", 34f)
+                    }
+                }
+                if (short) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                        picture()
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            title()
+                            TimeBlock(result, stage)
+                        }
+                    }
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        picture()
+                        title()
+                    }
+                    TimeBlock(result, stage)
+                }
+                RankLine(rank, onShowBoard)
+                StatRow(
+                    listOf(
+                        Stat("${record.mistakes}", if (record.mistakes == 1) "Mistake" else "Mistakes"),
+                        Stat("${record.hints}", if (record.hints == 1) "Hint" else "Hints"),
+                    ),
+                    Stat(result.hardest?.title ?: "—", "Hardest step"),
+                    Modifier
+                        .alpha(if (stage >= 3) 1f else 0f)
+                        .fillMaxWidth()
+                        .background(p.background.copy(alpha = 0.6f), RoundedCornerShape(if (t.isPixel) 2.dp else 16.dp))
+                        .padding(vertical = 12.dp, horizontal = 6.dp),
+                    dividers = true,
+                )
+                if (record.kind.isDaily) StreakLine(shownStreak, Modifier.alpha(if (stage >= 4) 1f else 0f))
+                if (result.result.stickers.isNotEmpty()) NewStickers(result.result.stickers, Modifier.alpha(if (stage >= 4) 1f else 0f))
+                if (result.result.earned.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    result.result.earned.take(3).forEachIndexed { i, trophy -> TrophyLine(trophy, visible = stage >= 5 + i) }
+                }
             }
-            TimeBlock(result, stage)
-            RankLine(rank, onShowBoard)
-            StatsRow(result, Modifier.alpha(if (stage >= 3) 1f else 0f))
-            if (result.result.record.kind.isDaily) StreakLine(shownStreak, Modifier.alpha(if (stage >= 4) 1f else 0f))
-            if (result.result.stickers.isNotEmpty()) NewStickers(result.result.stickers, Modifier.alpha(if (stage >= 4) 1f else 0f))
-            if (result.result.earned.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                result.result.earned.take(3).forEachIndexed { i, trophy -> TrophyLine(trophy, visible = stage >= 5 + i) }
-            }
-            Row(Modifier.alpha(if (stage >= 2) 1f else 0f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.alpha(if (stage >= 2) 1f else 0f).padding(bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Box(
                     Modifier
                         .size(52.dp)
-                        .pressable {
-                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText(result, kicker))
-                            context.startActivity(Intent.createChooser(send, null))
-                        }
+                        .pressable { scope.launch { shareSolve(context, record, result.givens, story?.order, result.result.streak, t) } }
                         .background(p.surfaceHigh, CircleShape)
                         .semantics { contentDescription = "Share" },
                     contentAlignment = Alignment.Center,
                 ) { QIcon(QuodIcons.Share, p.ink, 20.dp) }
-                CapsuleButton("Done", p.surfaceHigh, p.ink, Modifier.weight(1f), onDone)
-                if (result.hasNext) {
-                    CapsuleButton(if (result.result.record.kind.isDaily) "Next daily" else "New puzzle", p.accent, p.accentInk, Modifier.weight(1f), onNext)
-                }
+                Pill("Done", Modifier.weight(1f), fill = p.surfaceHigh, ink = p.ink, minHeight = 52.dp, onClick = onDone)
+                if (result.hasNext) Pill(if (record.kind.isDaily) "Next daily" else "New puzzle", Modifier.weight(1f), minHeight = 52.dp, onClick = onNext)
             }
         }
     }
 }
 
+/** Fades the content out at the bottom edge for as long as there is more of it below. */
 @Composable
-private fun CapsuleButton(title: String, fill: Color, ink: Color, modifier: Modifier, onClick: () -> Unit) {
-    val t = theme
+private fun Modifier.fadingBelow(scroll: ScrollState): Modifier {
+    val fade by animateFloatAsState(if (scroll.canScrollForward) 1f else 0f, tween(150), label = "fade")
+    return this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val height = 28.dp.toPx()
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Black, Color.Black.copy(alpha = 1 - fade)), startY = size.height - height, endY = size.height),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+}
+
+/** The solve as it was filled in, faint to full. It opens the replay. */
+@Composable
+private fun Picture(story: SolveStory, progress: () -> Float, badge: Boolean, onReview: () -> Unit) {
+    val p = theme.palette
+    val shown by animateFloatAsState(if (badge) 1f else 0f, tween(200), label = "badge")
     Box(
-        modifier
-            .heightIn(min = 52.dp)
-            .pressable(onClick = onClick)
-            .background(fill, if (t.isPixel) RoundedCornerShape(2.dp) else CircleShape),
-        contentAlignment = Alignment.Center,
-    ) { Text(title, style = t.ui(17f, FontWeight.SemiBold), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Modifier
+            .size(112.dp)
+            .pressable(onClick = onReview)
+            .semantics { contentDescription = "Replay the solve" },
+    ) {
+        Fingerprint(story.givens, story.order, Modifier.size(112.dp), progress)
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 10.dp, y = 10.dp)
+                .alpha(shown)
+                .size(28.dp)
+                .background(p.surface, CircleShape)
+                .padding(3.dp)
+                .background(p.accent, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { QIcon(QuodIcons.Play, p.accentInk, 15.dp) }
+    }
 }
 
 @Composable
@@ -265,37 +352,6 @@ private fun NewStickers(stickers: List<Sticker>, modifier: Modifier) {
 }
 
 @Composable
-private fun StatsRow(result: SudokuRepository.Solve, modifier: Modifier) {
-    val t = theme
-    val p = t.palette
-    Row(
-        modifier
-            .fillMaxWidth()
-            .background(p.background.copy(alpha = 0.6f), RoundedCornerShape(if (t.isPixel) 2.dp else 16.dp))
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        @Composable
-        fun stat(value: String, label: String) = Column(
-            Modifier.weight(1f).padding(horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            // "Hidden single" is wider than a third of the card: shrink a little rather than cut it (iOS minimumScaleFactor 0.6).
-            val style = t.ui(17f, FontWeight.SemiBold).copy(color = p.ink)
-            BasicText(value, style = style, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = style.fontSize * 0.6f, maxFontSize = style.fontSize))
-            Text(label, style = t.ui(12f), color = p.inkSoft, maxLines = 1)
-        }
-        val divider = @Composable { Box(Modifier.width(0.5.dp).heightIn(min = 30.dp).background(p.hairline)) }
-        stat("${result.result.record.mistakes}", if (result.result.record.mistakes == 1) "Mistake" else "Mistakes")
-        divider()
-        stat("${result.result.record.hints}", if (result.result.record.hints == 1) "Hint" else "Hints")
-        divider()
-        stat(result.hardest?.title ?: "—", "Hardest step")
-    }
-}
-
-@Composable
 private fun StreakLine(streak: Int, modifier: Modifier) {
     val t = theme
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -328,16 +384,4 @@ private fun TrophyLine(trophy: Trophy, visible: Boolean) {
         }
         Spacer(Modifier.width(0.dp))
     }
-}
-
-private fun shareText(result: SudokuRepository.Solve, kicker: String): String {
-    val r = result.result.record
-    val lines = mutableListOf("Quod · Sudoku", kicker, "⏱ ${Clock.format(r.seconds)}")
-    val extras = buildList {
-        if (r.mistakes == 0) add("no mistakes")
-        if (r.hints == 0) add("no hints")
-    }
-    if (extras.isNotEmpty()) lines[2] = lines[2] + " · " + extras.joinToString(", ")
-    if (r.kind.isDaily && result.result.streak > 1) lines += "🔥 ${result.result.streak} day streak"
-    return lines.joinToString("\n")
 }

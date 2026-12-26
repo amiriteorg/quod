@@ -84,6 +84,8 @@ data class SavedGame(
     val history: List<Move> = emptyList(),
     val selected: Int? = null,
     @Contextual val updatedAt: Instant,
+    /** The digits so far in order, packed (see [SolveLog.Event]). Stays on this device. */
+    val log: List<Int>? = null,
 ) {
     fun digit(index: Int): Int = if (givens[index] != 0) givens[index] else values[index]
 
@@ -97,6 +99,9 @@ data class SavedGame(
     val isSolved: Boolean get() = (0 until 81).all { digit(it) == solution[it] }
 
     val filledCount: Int get() = (0 until 81).count { digit(it) != 0 }
+
+    /** Nothing written yet, not even a note: not worth keeping as a game in progress. */
+    val isUntouched: Boolean get() = values.all { it == 0 } && notes.all { it == 0 }
 
     /** 0..1, for progress rings. */
     val progress: Double

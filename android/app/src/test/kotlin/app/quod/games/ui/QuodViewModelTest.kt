@@ -37,9 +37,10 @@ import java.time.ZoneOffset
 class QuodViewModelTest {
     private val today = Day(2026, 12, 1)
 
-    /** 9am on the first fixture day, in UTC. */
+    /** 9am on the first fixture day, in UTC, until a test moves it. */
+    private var now = Instant.parse("2026-12-01T09:00:00Z")
     private val clock = object : QuodClock {
-        override fun now(): Instant = Instant.parse("2026-12-01T09:00:00Z")
+        override fun now(): Instant = this@QuodViewModelTest.now
         override fun zone(): ZoneId = ZoneOffset.UTC
     }
 
@@ -85,6 +86,24 @@ class QuodViewModelTest {
         assertEquals(game.givens, vm.previews[Difficulty.Easy])
     }
 
+    @Test fun aLessonOpensOverThePuzzleAndLeavesItWaiting() = runBlocking {
+        val storage = InMemoryStorage()
+        val vm = viewModel(repository(storage))
+        vm.openDaily(today, Difficulty.Easy, ZoomKeys.DAILY)!!.join()
+        val session = vm.session(vm.open())
+        vm.openLesson(Technique.NakedPair)
+        vm.openLesson(Technique.XWing)
+        assertEquals("the puzzle is still the screen underneath", session, vm.session(vm.open()))
+
+        val first = vm.overlays.first() as Overlay.Lesson
+        for (cell in first.session.state.value.lesson.answer) first.session.tap(cell)
+        assertEquals(1, vm.repository.learn.progress.foundCount(Technique.NakedPair))
+        assertEquals("kept on the device", 1, repository(storage).learn.progress.foundCount(Technique.NakedPair))
+
+        vm.close(first)
+        assertTrue("closing a sheet closes what was opened from it", vm.overlays.isEmpty())
+    }
+
     @Test fun aSolvedDailyIsRecordedAndSurvivesARestart() = runBlocking {
         val storage = InMemoryStorage()
         val keyValues = InMemoryKeyValueStore()
@@ -120,6 +139,49 @@ class QuodViewModelTest {
         assertTrue(again.view().trophies.containsKey("first"))
     }
 
+    @Test fun aSolveIsLookedBackOnFromItsLogAlsoAfterARestart() = runBlocking {
+        val storage = InMemoryStorage()
+        val vm = viewModel(repository(storage))
+        vm.openDaily(today, Difficulty.Medium, ZoomKeys.DAILY)!!.join()
+        val session = vm.session(vm.open())!!
+        solve(session)
+        vm.finish(vm.open(), session)
+        val solve = vm.results.getValue(vm.open())
+        val (puzzle, solution, hardest) = fixture("2026-12-01", "medium")
+        assertEquals(puzzle, Board.string(solve.givens))
+
+        val again = viewModel(repository(storage))
+        again.openReview(again.store.records.single()).join()
+        val state = (again.overlays.single() as Overlay.Review).state
+        val review = state.review!!
+        val story = review.story!!
+        assertEquals(puzzle, Board.string(story.board(0)))
+        assertEquals("one move per empty cell", puzzle.count { it == '0' || it == '.' }, story.events.size)
+        assertEquals(solution, Board.string(story.board(state.position)))
+        assertEquals(Technique.of(hardest), review.hardest)
+        assertNull("no pause worth saying in a solve this quick", review.pause)
+
+        again.loadStories(today)
+        assertEquals(setOf(Difficulty.Medium), again.stories.keys)
+        again.loadStories(Day(2026, 12, 2))
+        assertTrue("another day has pictures of its own", again.stories.isEmpty())
+    }
+
+    @Test fun aSolveWithoutALogStillShowsItsFinishedGrid() = runBlocking {
+        val vm = viewModel()
+        vm.openDaily(today, Difficulty.Easy, ZoomKeys.DAILY)!!.join()
+        val session = vm.session(vm.open())!!
+        solve(session)
+        vm.finish(vm.open(), session)
+        vm.openReview(vm.store.records.single(), log = null).join()
+        val state = (vm.overlays.single() as Overlay.Review).state
+        val (puzzle, solution, hardest) = fixture("2026-12-01", "easy")
+        assertNull(state.review!!.story)
+        assertEquals(puzzle, Board.string(state.review!!.givens))
+        assertEquals(solution, Board.string(state.review!!.solution))
+        assertEquals(Technique.of(hardest), state.review!!.hardest)
+    }
+
     @Test fun nextGoesToTheDaysNextUnsolvedDaily() = runBlocking {
         val vm = viewModel()
         vm.openDaily(today, Difficulty.Easy, ZoomKeys.DAILY)!!.join()
@@ -141,6 +203,34 @@ class QuodViewModelTest {
         vm.next(session)!!.join()
         assertEquals("practice:hard:2", vm.open())
         assertEquals(2, vm.routes.size)
+    }
+
+    @Test fun newPuzzleFromAnUntouchedOneIsAnotherOne() = runBlocking {
+        val vm = viewModel()
+        vm.openPractice(Difficulty.Easy)!!.join()
+        val first = vm.open()
+        val session = vm.session(first)!!
+        vm.next(session)!!.join()
+        assertEquals("The untouched puzzle must not come straight back", "practice:easy:2", vm.open())
+        // The screen it was on stops its clock as it closes.
+        session.setActive(false)
+        assertFalse("It is not left behind as in progress", first in vm.store.games)
+    }
+
+    @Test fun continueOffersTheOlderGameWhileTodaysIsTheLatest() = runBlocking {
+        val vm = viewModel()
+        for (day in listOf(today.adding(-2), today)) {
+            now = now.plusSeconds(60)
+            vm.openDaily(day, Difficulty.Easy, ZoomKeys.DAILY)!!.join()
+            val session = vm.session(vm.open())!!
+            val cell = session.state.value.game.givens.indexOf(0)
+            session.select(cell)
+            session.enter(session.state.value.game.solution[cell])
+            vm.back()
+        }
+        val open = vm.view().latestInProgress
+        assertEquals(today, open?.kind?.day)
+        assertEquals("daily:2026-11-29:easy", vm.view().continued?.id)
     }
 
     @Test fun thePuzzleOnScreenComesBackPausedAfterTheProcessIsReclaimed() = runBlocking {

@@ -4,6 +4,7 @@ import app.quod.engine.Board
 import app.quod.engine.Difficulty
 import app.quod.engine.Generator
 import app.quod.engine.Puzzle
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -238,6 +239,41 @@ class StoreRewardTest {
         val again = store.finish(finished(Difficulty.Easy, PuzzleKind.Practice(2), 250.0), BoardStyle.Book, Appearance.System)
         assertTrue(again.stickers.isEmpty())
         assertFalse(again.earned.any { it.id == "first" || it.id == "book" })
+    }
+
+    @Test fun continueOffersTheLatestGameThatIsNotTodays() {
+        val (storage, profileStorage, clock) = stores()
+        val store = SudokuStore(storage, ProfileStore(profileStorage), clock, today = { rewardsToday })
+        fun playing(kind: PuzzleKind): SavedGame {
+            clock.advance(60.0)
+            val game = finished(Difficulty.Medium, kind, seconds = 30.0)
+            return game.copy(completed = false, values = game.values.toMutableList().also { it[80] = 0 })
+        }
+        store.save(playing(PuzzleKind.Daily(rewardsToday.adding(-2))))
+        store.save(playing(PuzzleKind.Daily(rewardsToday)))
+        assertEquals(PuzzleKind.Daily(rewardsToday), store.latestInProgress?.kind)
+        assertEquals(
+            "Today's puzzle has its own card; it must not hide the older one",
+            PuzzleKind.Daily(rewardsToday.adding(-2)), store.latestInProgress(besides = rewardsToday)?.kind,
+        )
+    }
+
+    @Test fun aNewPracticePuzzleIsAlwaysAnotherOne() = runBlocking<Unit> {
+        val (storage, profileStorage, clock) = stores()
+        val store = SudokuStore(storage, ProfileStore(profileStorage), clock, today = { rewardsToday })
+        val first = store.practice(Difficulty.Easy)
+        // Asked for from the untouched puzzle itself, "New puzzle" must not hand the same one back.
+        val second = store.nextPractice(after = first)
+        assertTrue(second.id != first.id)
+        assertNull("An untouched puzzle is not left behind as in progress", store.games[first.id])
+
+        // A started one waits, even with only a note in it.
+        val open = second.givens.indexOf(0)
+        val started = second.copy(notes = second.notes.toMutableList().also { it[open] = Board.bit(1) })
+        store.save(started)
+        val third = store.nextPractice(after = started)
+        assertTrue(third.id != started.id)
+        assertNotNull(store.games[started.id])
     }
 
     @Test fun aSecondTierGivesATitle() {

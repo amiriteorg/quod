@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,6 +62,7 @@ import app.quod.games.ui.theme.theme
 import app.quod.games.ui.today.ZoomKeys
 import app.quod.game.Day
 import app.quod.game.Month
+import app.quod.game.SolveRecord
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
@@ -217,17 +220,18 @@ private fun Summary(store: StoreView, month: Month) {
         @Composable
         fun stat(value: String, label: String) = Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(value, style = t.clock(22f), color = t.palette.ink)
-            Text(label, style = t.ui(12f), color = t.palette.inkSoft)
+            val style = t.ui(12f).copy(color = t.palette.inkSoft)
+            BasicText(label, style = style, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = style.fontSize * 0.75f, maxFontSize = style.fontSize))
         }
         stat("$any", "days played")
         stat("$complete", "full sets")
-        stat("${store.longestStreak}", "longest streak")
+        stat("${store.longestStreak}", "best ever streak")
     }
 }
 
 /** The three dailies of one day. SudokuGame `DaySheet`. */
 @Composable
-fun DaySheet(store: StoreView, day: Day, onPlay: (Difficulty) -> Unit) {
+fun DaySheet(store: StoreView, day: Day, onReview: (SolveRecord) -> Unit, onPlay: (Difficulty) -> Unit) {
     val t = theme
     val p = t.palette
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -238,12 +242,14 @@ fun DaySheet(store: StoreView, day: Day, onPlay: (Difficulty) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (d in Difficulty.entries) {
                 val status = store.status(PuzzleKind.Daily(day), d)
-                val solved = status is SudokuStore.Status.Solved
+                val record = store.record(PuzzleKind.Daily(day), d)
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
-                        .pressable(enabled = !solved, scale = 0.97f) { onPlay(d) }
+                        .pressable(scale = 0.97f, onClickLabel = if (record != null) "Look back on the solve" else null) {
+                            if (record != null) onReview(record) else onPlay(d)
+                        }
                         .background(p.surface, RoundedCornerShape(if (t.isPixel) 2.dp else 14.dp))
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -255,6 +261,7 @@ fun DaySheet(store: StoreView, day: Day, onPlay: (Difficulty) -> Unit) {
                         is SudokuStore.Status.Solved -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             QIcon(QuodIcons.CheckCircle, p.accent, 17.dp)
                             Text(Clock.format(status.seconds), style = t.clock(15f), color = p.accent)
+                            QIcon(QuodIcons.ChevronRight, p.inkFaint, 18.dp)
                         }
                         is SudokuStore.Status.Playing -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(Clock.format(status.elapsed), style = t.clock(15f, FontWeight.Normal), color = p.inkSoft)

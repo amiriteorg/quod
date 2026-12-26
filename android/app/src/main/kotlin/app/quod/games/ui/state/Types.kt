@@ -43,6 +43,9 @@ object Days {
     /** "December 2026". */
     fun monthTitle(day: Day, locale: Locale = Locale.getDefault()): String = pattern("MMMMyyyy", locale).format(day.toLocalDate())
 
+    /** "Dec". */
+    fun monthName(day: Day, locale: Locale = Locale.getDefault()): String = pattern("LLL", locale).format(day.toLocalDate())
+
     /** "M", "T", "W"... */
     fun narrowWeekday(day: Day, locale: Locale = Locale.getDefault()): String =
         DateTimeFormatter.ofPattern("EEEEE", locale).format(day.toLocalDate())

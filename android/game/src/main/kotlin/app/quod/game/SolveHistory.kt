@@ -1,6 +1,7 @@
 package app.quod.game
 
 import app.quod.engine.Difficulty
+import java.time.DayOfWeek
 import java.time.Instant
 
 /** Which solves a history view counts. */
@@ -64,4 +65,30 @@ object SolveHistory {
             TrendPoint(offset + 1, record.id, record.seconds, !record.countsForBest, record.finishedAt)
         }
     }
+}
+
+/** A year of play, a square a day: what was solved on each, whatever puzzle it was. Port of `PlayYear`. */
+class PlayYear(records: List<SolveRecord>, ending: Day, firstDayOfWeek: DayOfWeek) {
+    data class Tally(val solved: Int = 0, val seconds: Double = 0.0)
+
+    /**
+     * Fifty-three weeks, oldest first, each from [firstDayOfWeek]; the last one holds the day it ends
+     * on, and that week's days still to come are null.
+     */
+    val weeks: List<List<Day?>>
+
+    /** Only the days in [weeks] with something solved. */
+    val days: Map<Day, Tally>
+
+    init {
+        val sinceWeekStart = Math.floorMod(ending.toLocalDate().dayOfWeek.value - firstDayOfWeek.value, 7)
+        val first = ending.adding(-(52 * 7 + sinceWeekStart))
+        weeks = List(53) { week -> List(7) { offset -> first.adding(week * 7 + offset).takeIf { it <= ending } } }
+        days = records.filter { it.solvedOn in first..ending }
+            .groupingBy { it.solvedOn }
+            .fold(Tally()) { tally, record -> Tally(tally.solved + 1, tally.seconds + record.seconds) }
+    }
+
+    val solved: Int get() = days.values.sumOf { it.solved }
+    val seconds: Double get() = days.values.sumOf { it.seconds }
 }

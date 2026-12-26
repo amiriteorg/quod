@@ -78,7 +78,7 @@ class PuzzleFactory(dispatcher: CoroutineDispatcher = Dispatchers.Default) {
  * @param today the player's local day; by default [clock]'s day in its zone.
  */
 class SudokuStore(
-    storage: QuodStorage,
+    private val storage: QuodStorage,
     val profile: ProfileStore = ProfileStore(storage),
     private val clock: QuodClock = QuodClock.system,
     private val today: () -> Day = { clock.today() },
@@ -219,13 +219,25 @@ class SudokuStore(
         return Status.Fresh
     }
 
+    /** The solve of a puzzle, if it is solved. */
+    fun record(kind: PuzzleKind, difficulty: Difficulty): SolveRecord? {
+        val id = PuzzleSeed.id(kind, difficulty)
+        return records.lastOrNull { it.id == id }
+    }
+
     /** The in-progress practice puzzle of a level, if any. */
     fun practiceInProgress(difficulty: Difficulty): SavedGame? =
         games.values.filter { !it.completed && it.difficulty == difficulty && !it.kind.isDaily }.maxByOrNull { it.updatedAt }
 
     /** The most recently touched unfinished game. */
-    val latestInProgress: SavedGame?
-        get() = games.values.filter { game -> !game.completed && game.filledCount > game.givens.count { it != 0 } }.maxByOrNull { it.updatedAt }
+    val latestInProgress: SavedGame? get() = latestInProgress(besides = null)
+
+    /**
+     * As [latestInProgress], leaving out one day's dailies: Today gives those their own card, and
+     * touching one must not hide the older game it would otherwise offer.
+     */
+    fun latestInProgress(besides: Day?): SavedGame? =
+        games.values.filter { !it.completed && !it.isUntouched && (besides == null || it.kind.day != besides) }.maxByOrNull { it.updatedAt }
 
     fun practiceNumber(difficulty: Difficulty): Int = nextPractice[difficulty.rawValue] ?: 1
 
@@ -247,7 +259,7 @@ class SudokuStore(
     suspend fun practice(difficulty: Difficulty, fresh: Boolean = false): SavedGame {
         val open = practiceInProgress(difficulty)
         if (!fresh && open != null) return open
-        if (fresh && open != null && open.filledCount == open.givens.count { it != 0 }) {
+        if (fresh && open != null && open.isUntouched) {
             // An untouched puzzle is not worth skipping past.
             return open
         }
@@ -260,6 +272,15 @@ class SudokuStore(
         val game = SavedGame(kind, puzzle, updatedAt = clock.now())
         save(game)
         return games.getValue(game.id)
+    }
+
+    /**
+     * The puzzle "New puzzle" gives from a practice puzzle: always another one. An untouched puzzle is
+     * let go of; a started one stays in progress.
+     */
+    suspend fun nextPractice(after: SavedGame): SavedGame {
+        if (!after.kind.isDaily && after.isUntouched) discard(after.id)
+        return practice(after.difficulty, fresh = true)
     }
 
     /** Warm the generator for the day's dailies so they open instantly. */
@@ -332,6 +353,7 @@ class SudokuStore(
         )
         records = records + record
         recordsFile.save(records)
+        SolveLog.of(game)?.let { logFile(record.id).save(it) }
         syncHooks?.noteSolved(record.id)
         games = games - game.id
         gamesFile.save(games)
@@ -367,6 +389,13 @@ class SudokuStore(
     private fun saveMeta() {
         metaFile.save(Meta(trophies, nextPractice))
     }
+
+    // Solve logs
+
+    private fun logFile(id: String) = JSONStore(storage, SOLVES, id.replace(':', '-'), SolveLog.serializer(), clock)
+
+    /** How a finished puzzle was solved, when it was solved on this device. */
+    fun solveLog(id: String): SolveLog? = logFile(id).load()
 
     // Stats
 
@@ -414,6 +443,7 @@ class SudokuStore(
         gamesFile.save(games)
         recordsFile.save(records)
         saveMeta()
+        for (file in storage.list(SOLVES)) storage.delete("$SOLVES/$file")
         syncHooks?.forgetSyncProgress()
         publish()
     }
@@ -476,7 +506,13 @@ class SudokuStore(
             showTimer = prefs.showTimer, checkMistakes = prefs.checkMistakes, highlightConflicts = prefs.highlightConflicts,
             highlightHouse = prefs.highlightHouse, highlightSame = prefs.highlightSame,
             autoCleanNotes = prefs.autoCleanNotes, dimFinishedDigits = prefs.dimFinishedDigits, keyCount = prefs.keyCount,
+            numberFirst = prefs.numberFirst,
             reminder = reminder,
         ),
     )
+
+    private companion object {
+        /** One file per solve logged here. */
+        const val SOLVES = "sudoku/solves"
+    }
 }

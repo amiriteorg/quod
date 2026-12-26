@@ -242,6 +242,8 @@ private fun MainPage(
             Section("Play") {
                 SettingToggle("Show timer", prefs.showTimer, { v -> writePrefs.showTimer = v })
                 Hairline(start = 16.dp)
+                SettingToggle("Number first", prefs.numberFirst, { v -> writePrefs.numberFirst = v }, "Pick a number, then tap every cell it goes in")
+                Hairline(start = 16.dp)
                 SettingToggle("Mark mistakes", prefs.checkMistakes, { v -> writePrefs.checkMistakes = v }, "Show a wrong digit the moment it’s written")
                 Hairline(start = 16.dp)
                 SettingToggle(

@@ -3,7 +3,9 @@ package app.quod.games.ui.play
 import app.quod.games.ui.state.spokenTime
 import java.time.Instant
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -12,6 +14,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -49,11 +52,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -63,6 +68,7 @@ import app.quod.games.ui.components.QIcon
 import app.quod.games.ui.components.QuodIcons
 import app.quod.games.ui.components.ThemedBackground
 import app.quod.games.ui.components.pressable
+import app.quod.engine.Technique
 import app.quod.game.Clock
 import app.quod.games.ui.state.Days
 import app.quod.game.GameSession
@@ -84,6 +90,10 @@ fun PlayScreen(
     onBack: () -> Unit,
     onSettings: () -> Unit,
     onNext: () -> Unit,
+    /** Opens the lesson on the technique a hint uses. */
+    onExplain: (Technique) -> Unit,
+    /** Something is open over the puzzle that hides the board (a lesson): the clock stops for it. */
+    covered: Boolean,
     /** What the solve earned, once [finish] has recorded it. Kept by the caller, so it survives rotation. */
     result: SudokuRepository.Solve?,
     /** Record the solve (`SudokuStore.finish`); called once, when the last digit goes in. */
@@ -93,6 +103,8 @@ fun PlayScreen(
     rank: app.quod.online.ScoreResult? = null,
     /** Opens the day's board from the rank. */
     onShowBoard: (() -> Unit)? = null,
+    /** Looks back on this solve, from its picture on the Solved card. */
+    onReview: (SudokuRepository.Solve) -> Unit = {},
 ) {
     val t = theme
     val reduceMotion = rememberReduceMotion()
@@ -103,10 +115,12 @@ fun PlayScreen(
     // The clock runs only while the screen is in front: leaving the app pauses the game.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val activity = LocalActivity.current
+    val hidden by rememberUpdatedState(covered)
+    LaunchedEffect(game, covered) { game.setActive(!covered && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(lifecycle, game) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> game.setActive(true)
+                Lifecycle.Event.ON_RESUME -> game.setActive(!hidden)
                 Lifecycle.Event.ON_PAUSE -> game.setActive(false)
                 // Leaving the app pauses; turning the phone (the activity is recreated) does not.
                 Lifecycle.Event.ON_STOP -> if (activity?.isChangingConfigurations != true) game.pause()
@@ -114,7 +128,6 @@ fun PlayScreen(
             }
         }
         lifecycle.addObserver(observer)
-        game.setActive(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         onDispose {
             lifecycle.removeObserver(observer)
             game.setActive(false)
@@ -138,6 +151,8 @@ fun PlayScreen(
             notQuite = false
         }
     }
+    // Turning number first off (in Settings, over the board) puts the picked-up number down.
+    LaunchedEffect(prefs.numberFirst) { game.refresh() }
     // A hardware keyboard drives the board through `:game`'s PlayKeys. Keys arrive from the activity,
     // so no focusable wrapper has to sit over the screen and swallow its accessibility labels.
     val keys = LocalKeyRouter.current
@@ -154,9 +169,9 @@ fun PlayScreen(
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             val wide = maxWidth > maxHeight * 1.1f && maxWidth >= 600.dp
             if (wide) {
-                WideLayout(game, state, prefs, onBack, onSettings, onNext, { confirmRestart = true }, maxWidth, maxHeight)
+                WideLayout(game, state, prefs, onBack, onSettings, onNext, onExplain, { confirmRestart = true }, maxWidth, maxHeight)
             } else {
-                TallLayout(game, state, prefs, onBack, onSettings, onNext, { confirmRestart = true }, regular = maxWidth >= 600.dp)
+                TallLayout(game, state, prefs, onBack, onSettings, onNext, onExplain, { confirmRestart = true }, regular = maxWidth >= 600.dp)
             }
         }
         AnimatedVisibility(
@@ -178,7 +193,7 @@ fun PlayScreen(
             }
         }
         AnimatedVisibility(cardVisible && result != null, enter = fadeIn(tween(300)), exit = fadeOut()) {
-            result?.let { SolvedCard(it, onNext = onNext, onDone = onBack, reduceMotion = reduceMotion, rank = rank, onShowBoard = onShowBoard) }
+            result?.let { SolvedCard(it, onNext = onNext, onDone = onBack, reduceMotion = reduceMotion, rank = rank, onShowBoard = onShowBoard, onReview = { onReview(it) }) }
         }
     }
 
@@ -198,40 +213,81 @@ fun PlayScreen(
     }
 }
 
+/**
+ * A phone: the bar, the board as wide as the screen allows, and the pad at the bottom. A hint takes
+ * the tools' place, so neither the board nor the keys move for it. When a long hint needs more room
+ * than is spare, the keys give up a little of their height first, and only then the board.
+ */
 @Composable
 private fun TallLayout(
     game: GameSession, state: GameSession.State, prefs: SudokuPreferences.State,
-    onBack: () -> Unit, onSettings: () -> Unit, onNext: () -> Unit, onRestart: () -> Unit, regular: Boolean,
+    onBack: () -> Unit, onSettings: () -> Unit, onNext: () -> Unit, onExplain: (Technique) -> Unit, onRestart: () -> Unit, regular: Boolean,
 ) {
-    Column(
-        Modifier.fillMaxSize().then(if (regular) Modifier.widthIn(max = 600.dp) else Modifier).padding(horizontal = if (regular) 0.dp else 0.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        TopBar(game, state, prefs, onBack, onSettings, onNext, onRestart)
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp)) {
-            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(12.dp))
-                Subtitle(state, prefs, Modifier.padding(bottom = 12.dp))
-                PlayBoard(game, state, prefs, Modifier.weight(1f, fill = false))
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxHeight().then(if (regular) Modifier.widthIn(max = 600.dp) else Modifier)) {
+            TopBar(game, state, prefs, onBack, onSettings, onNext, onRestart)
+            Layout(
+                content = {
+                    Box(contentAlignment = Alignment.Center) { Subtitle(state, prefs) }
+                    PlayBoard(game, state, prefs, Modifier)
+                    AnimatedContent(
+                        state.hint,
+                        contentKey = { it != null },
+                        contentAlignment = Alignment.BottomCenter,
+                        transitionSpec = {
+                            val gentle = spring<androidx.compose.ui.unit.IntOffset>(dampingRatio = 0.9f, stiffness = 380f)
+                            if (targetState != null) {
+                                (slideInVertically(gentle) { it / 2 } + fadeIn()) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false)
+                            } else {
+                                fadeIn(tween(200, delayMillis = 60)) togetherWith (slideOutVertically { it / 2 } + fadeOut(tween(160))) using SizeTransform(clip = false)
+                            }
+                        },
+                        label = "tools",
+                    ) { hint ->
+                        if (hint == null) PadTools(state, game, Modifier.resting(state))
+                        else HintBanner(hint, game, onExplain, Modifier.resting(state).padding(horizontal = 4.dp), enabled = !state.isPaused)
+                    }
+                    PadKeys(state, prefs, game, Modifier.resting(state))
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp).padding(top = 12.dp, bottom = 6.dp),
+            ) { (subtitle, board, upper, keys), constraints ->
+                val width = constraints.maxWidth
+                val height = constraints.maxHeight
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val gap = 12.dp.roundToPx()
+                val under = subtitle.measure(loose.copy(minWidth = width))
+                val tools = upper.measure(loose.copy(minWidth = width))
+                val room = height - under.height - tools.height - gap * 3
+                val keysHeight = (room - width).coerceIn(KEYS_MIN.roundToPx(), KEYS_MAX.roundToPx())
+                val side = minOf(width, room - keysHeight).coerceAtLeast(0)
+                // A tall phone has height to spare: a little of it goes above, by the tools' height
+                // rather than the hint's, so the board stays where it is when a hint opens.
+                val spare = height - under.height - TOOLS.roundToPx() - gap * 3 - KEYS_MAX.roundToPx() - width
+                val top = (spare / 3).coerceIn(0, 24.dp.roundToPx()).coerceAtMost((room - keysHeight - side).coerceAtLeast(0))
+                val grid = board.measure(Constraints.fixed(side, side))
+                val pad = keys.measure(Constraints.fixed(width, keysHeight))
+                layout(width, height) {
+                    under.place(0, top)
+                    grid.place((width - side) / 2, top + under.height + gap)
+                    tools.place(0, height - keysHeight - gap - tools.height)
+                    pad.place(0, height - keysHeight)
+                }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        AnimatedVisibility(
-            state.hint != null,
-            enter = slideInVertically(spring(dampingRatio = 0.86f, stiffness = 270f)) { it / 2 } + fadeIn(),
-            exit = slideOutVertically { it / 2 } + fadeOut(),
-        ) {
-            val hint = remember(state.hint) { state.hint }
-            hint?.let { HintBanner(it, game, Modifier.padding(horizontal = 14.dp).padding(bottom = 10.dp)) }
-        }
-        Pad(state, prefs, game, modifier = Modifier.padding(horizontal = 10.dp).padding(bottom = 6.dp))
     }
 }
+
+/** The two rows of keys and the gap between them: full size, and what they shrink to for a long hint. */
+private val KEYS_MAX = 128.dp
+private val KEYS_MIN = 104.dp
+
+/** The tools' row, as tall as it is without a hint in its place. */
+private val TOOLS = 56.dp
 
 @Composable
 private fun WideLayout(
     game: GameSession, state: GameSession.State, prefs: SudokuPreferences.State,
-    onBack: () -> Unit, onSettings: () -> Unit, onNext: () -> Unit, onRestart: () -> Unit, width: Dp, height: Dp,
+    onBack: () -> Unit, onSettings: () -> Unit, onNext: () -> Unit, onExplain: (Technique) -> Unit, onRestart: () -> Unit, width: Dp, height: Dp,
 ) {
     // A phone on its side has little height: the title and clock move into the bar and the keys shrink.
     val compact = height < 520.dp
@@ -250,7 +306,7 @@ private fun WideLayout(
                 if (prefs.showTimer) ClockText(state, t.clock(40f, FontWeight.Medium), t.palette.ink, Modifier.padding(top = 10.dp))
             }
             Spacer(Modifier.weight(1f))
-            state.hint?.let { HintBanner(it, game) }
+            state.hint?.let { HintBanner(it, game, onExplain, enabled = !state.isPaused) }
             Pad(state, prefs, game, keyHeight = if (!compact) 54.dp else if (state.hint != null) 42.dp else 46.dp, compact = compact)
         }
     }
@@ -260,7 +316,7 @@ private fun WideLayout(
 private fun PlayBoard(game: GameSession, state: GameSession.State, prefs: SudokuPreferences.State, modifier: Modifier) {
     val t = theme
     Box(modifier, contentAlignment = Alignment.Center) {
-        SudokuBoard(state, prefs, hidden = state.isPaused, onSelect = { game.select(it) })
+        SudokuBoard(state, prefs, hidden = state.isPaused, onSelect = { game.select(it) }, onTap = { game.tap(it) })
         AnimatedVisibility(
             state.isPaused,
             enter = scaleIn(spring(dampingRatio = 0.85f, stiffness = 320f), initialScale = 0.9f) + fadeIn(),
@@ -365,7 +421,6 @@ private fun TopBar(
                     MenuItem(if (state.game.autoNotes) QuodIcons.CheckCircle else QuodIcons.Circle, "Auto notes", accent = state.game.autoNotes) {
                         menu = false; game.setAutoNotes(!state.game.autoNotes)
                     }
-                    MenuItem(QuodIcons.Redo, "Redo", enabled = state.canRedo) { menu = false; game.redo() }
                     MenuItem(QuodIcons.Restart, "Restart") { menu = false; onRestart() }
                     if (!state.game.kind.isDaily) MenuItem(QuodIcons.Add, "New puzzle") { menu = false; onNext() }
                     MenuItem(QuodIcons.Settings, "Settings") { menu = false; onSettings() }

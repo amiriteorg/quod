@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +21,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -41,12 +46,20 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -296,4 +309,122 @@ fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
                 }
             },
     )
+}
+
+/** A wide rounded button. A long title shrinks a little before it is cut (iOS minimumScaleFactor). */
+@Composable
+fun Pill(
+    title: String,
+    modifier: Modifier = Modifier,
+    fill: Color = theme.palette.accent,
+    ink: Color = theme.palette.accentInk,
+    minHeight: Dp = 48.dp,
+    onClick: () -> Unit,
+) {
+    val t = theme
+    val style = t.ui(16f, FontWeight.SemiBold).copy(color = ink, textAlign = TextAlign.Center)
+    Box(
+        modifier
+            .heightIn(min = minHeight)
+            .pressable(scale = 0.96f, onClick = onClick)
+            .background(fill, if (t.isPixel) RoundedCornerShape(2.dp) else CircleShape)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(title, style = style, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = style.fontSize * 0.7f, maxFontSize = style.fontSize))
+    }
+}
+
+/** The top of a full-height sheet: its title in the middle and the way out on the right. */
+@Composable
+fun SheetBar(title: String, action: String, onAction: () -> Unit, leading: (@Composable () -> Unit)? = null) {
+    val t = theme
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The same width on both sides, so the title is centered on the sheet and never runs under the action.
+        Box(Modifier.widthIn(min = 76.dp)) { leading?.invoke() }
+        Box(Modifier.weight(1f).semantics { heading() }, contentAlignment = Alignment.Center) {
+            Text(title, style = t.ui(17f, FontWeight.SemiBold).copy(textAlign = TextAlign.Center), color = t.palette.ink)
+        }
+        Box(
+            Modifier.widthIn(min = 76.dp).heightIn(min = 48.dp).pressable(scale = 0.95f, haptic = null, onClick = onAction).padding(horizontal = 12.dp),
+            contentAlignment = Alignment.CenterEnd,
+        ) { Text(action, style = t.ui(17f, FontWeight.SemiBold), color = t.palette.accent, maxLines = 1) }
+    }
+}
+
+/**
+ * The first of [options] that is no taller than the room there is, or the last one, which should
+ * scroll. SwiftUI's `ViewThatFits(in: .vertical)`.
+ */
+@Composable
+fun FirstThatFits(modifier: Modifier = Modifier, vararg options: @Composable () -> Unit) {
+    SubcomposeLayout(modifier) { constraints ->
+        val open = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)
+        var chosen: Placeable? = null
+        for ((index, option) in options.withIndex()) {
+            val last = index == options.lastIndex
+            val measurable = subcompose(index, option).first()
+            val placeable = measurable.measure(if (last) constraints.copy(minWidth = 0, minHeight = 0) else open)
+            chosen = placeable
+            if (last || placeable.height <= constraints.maxHeight) break
+        }
+        val it = chosen
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            if (it != null) it.place((constraints.maxWidth - it.width) / 2, 0)
+        }
+    }
+}
+
+/** A number and what it counts. With [onClick] it is a way somewhere, in the accent. */
+class Stat(val value: String, val label: String, val spoken: String = value, val onClick: (() -> Unit)? = null)
+
+/**
+ * [counts] side by side, then [last], whose value is a name: as wide as it needs to be, or on a row
+ * of its own when that leaves the counts no room (large text).
+ */
+@Composable
+fun StatRow(counts: List<Stat>, last: Stat, modifier: Modifier = Modifier, dividers: Boolean = false) {
+    val t = theme
+    val measurer = rememberTextMeasurer()
+    val value = t.ui(17f, FontWeight.SemiBold)
+    val label = t.ui(12f)
+    val side = 6.dp
+
+    @Composable
+    fun Item(stat: Stat, modifier: Modifier) = Column(
+        modifier
+            .then(if (stat.onClick != null) Modifier.heightIn(min = 48.dp).pressable(scale = 0.96f, onClick = stat.onClick) else Modifier)
+            .semantics(mergeDescendants = true) { contentDescription = "${stat.label}: ${stat.spoken}" }
+            .padding(horizontal = side),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        val style = value.copy(color = if (stat.onClick != null) t.palette.accent else t.palette.ink)
+        BasicText(stat.value, Modifier.clearAndSetSemantics { }, style = style, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = style.fontSize * 0.6f, maxFontSize = style.fontSize))
+        Text(stat.label, Modifier.clearAndSetSemantics { }, style = label, color = t.palette.inkSoft, maxLines = 1)
+    }
+
+    @Composable
+    fun Divider() = Box(Modifier.size(0.5.dp, 30.dp).background(t.palette.hairline))
+
+    BoxWithConstraints(modifier) {
+        val density = LocalDensity.current
+        fun width(stat: Stat): Dp = with(density) {
+            maxOf(measurer.measure(stat.value, value, maxLines = 1).size.width, measurer.measure(stat.label, label, maxLines = 1).size.width).toDp()
+        } + side * 2
+        val fits = counts.maxOf(::width) * counts.size + width(last) + 2.dp <= maxWidth
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                counts.forEachIndexed { i, stat ->
+                    if (dividers && i > 0) Divider()
+                    Item(stat, Modifier.weight(1f))
+                }
+                if (fits) {
+                    if (dividers) Divider()
+                    Item(last, Modifier)
+                }
+            }
+            if (!fits) Item(last, Modifier.fillMaxWidth())
+        }
+    }
 }

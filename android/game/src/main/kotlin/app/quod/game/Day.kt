@@ -125,4 +125,12 @@ object Clock {
         val s = total % 60
         return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%d:%02d", m, s)
     }
+
+    /** "14h 20m", for a total too long for seconds to matter. */
+    fun hours(seconds: Double): String {
+        val minutes = maxOf(0L, seconds.toLong()) / 60
+        val h = minutes / 60
+        val m = minutes % 60
+        return listOfNotNull(if (h > 0) "${h}h" else null, if (m > 0 || h == 0L) "${m}m" else null).joinToString(" ")
+    }
 }

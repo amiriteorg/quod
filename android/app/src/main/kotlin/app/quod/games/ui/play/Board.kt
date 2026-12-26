@@ -52,12 +52,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.quod.games.ui.components.PixelFont
 import app.quod.game.BoardStyle
 import app.quod.engine.Board
 import app.quod.game.GameSession
+import app.quod.game.Hint
 import app.quod.game.SudokuPreferences
 import app.quod.games.ui.theme.QuodTheme
 import app.quod.games.ui.theme.overlayed
@@ -86,8 +86,35 @@ private class CellAnimations(initial: GameSession.State) {
     val seenShake = initial.cellShake.toIntArray()
 }
 
+/** The board's corners in each style. */
+internal fun boardShape(t: QuodTheme) = RoundedCornerShape(
+    when (t.style) {
+        BoardStyle.Clean -> 10.dp
+        BoardStyle.Pixel -> 0.dp
+        BoardStyle.Book -> 2.dp
+    },
+)
+
+/** The pop when a digit is written. */
+internal suspend fun Animatable<Float, *>.pop() {
+    snapTo(0.84f)
+    animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 987f))
+}
+
+/** The shake of a wrong cell, in dp from its place. */
+internal suspend fun Animatable<Float, *>.shake() {
+    animateTo(0f, keyframes {
+        durationMillis = 360
+        -2.5f at 50 using LinearEasing
+        2.5f at 120 using LinearEasing
+        -1.2f at 180 using LinearEasing
+        0f at 360
+    })
+}
+
 /**
- * The 9×9 grid. Drag across it to move the selection, with a tick per cell. SudokuGame `BoardView`:
+ * The 9×9 grid. Drag across it to move the selection, with a tick per cell; with a number picked up
+ * (number first), it goes in the cell the finger lifts from. SudokuGame `BoardView`:
  * same fills, highlights, hint outlines, notes and motion, drawn on one canvas, with a semantic
  * cell grid on top so TalkBack reads and selects each cell where it is drawn.
  */
@@ -97,6 +124,8 @@ fun SudokuBoard(
     prefs: SudokuPreferences.State,
     hidden: Boolean,
     onSelect: (Int) -> Unit,
+    /** A finished tap or drag, by the cell the finger left (`GameSession.tap`). */
+    onTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val t = theme
@@ -105,6 +134,8 @@ fun SudokuBoard(
     val scope = rememberCoroutineScope()
     val anims = remember(state.game.id) { CellAnimations(state) }
     val select by rememberUpdatedState(onSelect)
+    val tap by rememberUpdatedState(onTap)
+    val armed by rememberUpdatedState(state.armedDigit != null)
 
     // Fire each cell's animation when its trigger moves. The coroutines live in the screen's scope,
     // so a fast run of entries never cancels the pop already playing on another cell.
@@ -112,10 +143,7 @@ fun SudokuBoard(
         for (i in 0 until 81) {
             if (state.cellEntry[i] != anims.seenEntry[i]) {
                 anims.seenEntry[i] = state.cellEntry[i]
-                if (!reduceMotion && state.game.digit(i) != 0) scope.launch {
-                    anims.entry[i].snapTo(0.84f)
-                    anims.entry[i].animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 987f))
-                }
+                if (!reduceMotion && state.game.digit(i) != 0) scope.launch { anims.entry[i].pop() }
             }
             if (state.cellPulse[i] != anims.seenPulse[i]) {
                 anims.seenPulse[i] = state.cellPulse[i]
@@ -136,15 +164,7 @@ fun SudokuBoard(
             }
             if (state.cellShake[i] != anims.seenShake[i]) {
                 anims.seenShake[i] = state.cellShake[i]
-                if (!reduceMotion) scope.launch {
-                    anims.shake[i].animateTo(0f, keyframes {
-                        durationMillis = 360
-                        -2.5f at 50 using LinearEasing
-                        2.5f at 120 using LinearEasing
-                        -1.2f at 180 using LinearEasing
-                        0f at 360
-                    })
-                }
+                if (!reduceMotion) scope.launch { anims.shake[i].shake() }
             }
         }
     }
@@ -175,12 +195,7 @@ fun SudokuBoard(
 
     val measurer = rememberTextMeasurer(cacheSize = 48)
     val conflicts = if (prefs.highlightConflicts) state.game.conflictingCells else emptySet()
-    val boardCorner: Dp = when (t.style) {
-        BoardStyle.Clean -> 10.dp
-        BoardStyle.Pixel -> 0.dp
-        BoardStyle.Book -> 2.dp
-    }
-    val shape = RoundedCornerShape(boardCorner)
+    val shape = boardShape(t)
 
     BoxWithConstraints(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
         val side = min(maxWidth.value, maxHeight.value).dp
@@ -202,7 +217,11 @@ fun SudokuBoard(
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
+                            if (!change.pressed) {
+                                // The digit goes in where the finger lifts, not at each cell a drag crosses.
+                                if (armed && !change.isConsumed) last?.let(tap)
+                                break
+                            }
                             val now = cellAt(change.position, cellPx)
                             if (now != null && now != last) {
                                 last = now
@@ -235,9 +254,15 @@ fun SudokuBoard(
                     )
                 }
                 drawGridLines(t, cell)
-                if (!hidden) state.hint?.let { drawHint(it, state, t, cell) }
+                if (!hidden) state.hint?.let { drawHint(it, state.game::digit, t, cell) }
                 if (!hidden) for (i in 0 until 81) {
-                    drawCellContent(i, state, prefs, focus, conflicts, glyphs, t, cell, anims, selection)
+                    drawCell(
+                        i, digit = state.game.digit(i), notes = state.game.displayedNotes(i), isGiven = state.game.isGiven(i),
+                        isSelected = i == selection,
+                        isWrong = (prefs.checkMistakes && state.game.isWrong(i)) || i in (state.hint?.mistakeCells ?: emptySet()),
+                        isConflict = i in conflicts, focus = focus, hint = state.hint, g = glyphs, t = t, cell = cell,
+                        scale = anims.entry[i].value * anims.swell[i].value, shift = anims.shake[i].value * density.density,
+                    )
                 }
             }
             // Semantics: one node per cell, where it is drawn.
@@ -252,7 +277,7 @@ fun SudokuBoard(
                                 .semantics {
                                     contentDescription = label
                                     selected = index == state.selected
-                                    onClick(label = "Select") { select(index); true }
+                                    onClick(label = state.armedDigit?.let { "Put $it here" } ?: "Select") { tap(index); true }
                                 },
                         )
                     }
@@ -262,7 +287,7 @@ fun SudokuBoard(
     }
 }
 
-private fun cellAt(position: Offset, cell: Float): Int? {
+internal fun cellAt(position: Offset, cell: Float): Int? {
     val col = floor(position.x / cell).toInt()
     val row = floor(position.y / cell).toInt()
     return if (col in 0..8 && row in 0..8) row * 9 + col else null
@@ -305,7 +330,7 @@ private fun background(index: Int, s: GameSession.State, prefs: SudokuPreference
 }
 
 /** Numerals measured once per cell size and look; color is applied at draw time. */
-private class Glyphs(measurer: androidx.compose.ui.text.TextMeasurer, t: QuodTheme, cell: Float, density: Float) {
+internal class Glyphs(measurer: androidx.compose.ui.text.TextMeasurer, t: QuodTheme, cell: Float, density: Float) {
     private val digitSize = cell * (if (t.style == BoardStyle.Book) 0.6f else 0.62f) / density
     private val noteSize = cell * 0.24f / density
     val given: List<TextLayoutResult> = (1..9).map { measurer.measure("$it", t.digit(digitSize, given = true)) }
@@ -323,7 +348,7 @@ private fun DrawScope.drawGlyph(layout: TextLayoutResult, fontPx: Float, centerX
     drawText(layout, color, Offset(centerX - layout.size.width / 2f, top))
 }
 
-private fun DrawScope.drawGridLines(t: QuodTheme, cell: Float) {
+internal fun DrawScope.drawGridLines(t: QuodTheme, cell: Float) {
     val thin = Path()
     val thick = Path()
     val sizePx = cell * 9
@@ -344,7 +369,7 @@ private fun DrawScope.outline(index: Int, cell: Float, color: Color, width: Floa
     drawRoundRect(color, Offset(x + width / 2, y + width / 2), Size(cell - inset * 2 - width, cell - inset * 2 - width), CornerRadius(corner), style = stroke)
 }
 
-private fun DrawScope.drawHint(hint: app.quod.game.Hint, s: GameSession.State, t: QuodTheme, cell: Float) {
+internal fun DrawScope.drawHint(hint: Hint, digit: (Int) -> Int, t: QuodTheme, cell: Float) {
     val p = t.palette
     val corner = if (t.isPixel) 0f else 6.dp.toPx()
     // The framing row, column or box as one crisp rectangle.
@@ -363,37 +388,32 @@ private fun DrawScope.drawHint(hint: app.quod.game.Hint, s: GameSession.State, t
     }
     for (i in hint.mistakeCells) outline(i, cell, p.error, 2.2.dp.toPx(), 1.5.dp.toPx(), corner)
     for (i in hint.patternCells) {
-        val filled = s.game.digit(i) != 0
+        val filled = digit(i) != 0
         outline(i, cell, p.accent.copy(alpha = if (filled) 0.65f else 1f), (if (filled) 1.5 else 2.0).dp.toPx(), 1.5.dp.toPx(), corner)
     }
     for (i in hint.affectedCells - hint.patternCells) outline(i, cell, p.error.copy(alpha = 0.75f), 1.75.dp.toPx(), 1.5.dp.toPx(), corner, dashed = true)
     hint.targetCell?.let { outline(it, cell, p.accent, 2.5.dp.toPx(), 1.25.dp.toPx(), corner) }
 }
 
-private fun DrawScope.drawCellContent(
-    i: Int, s: GameSession.State, prefs: SudokuPreferences.State, focus: Int?, conflicts: Set<Int>,
-    g: Glyphs, t: QuodTheme, cell: Float, anims: CellAnimations, selection: Int?,
+/**
+ * What one cell holds: a digit, a hint's preview, or notes with the hint's marks on them. [scale]
+ * and [shift] are its motion. The board in play and [BoardFigure] draw their cells with it.
+ */
+internal fun DrawScope.drawCell(
+    i: Int, digit: Int, notes: Int, isGiven: Boolean, isSelected: Boolean, isWrong: Boolean, isConflict: Boolean,
+    focus: Int?, hint: Hint?, g: Glyphs, t: QuodTheme, cell: Float, scale: Float, shift: Float,
 ) {
     val p = t.palette
-    val x = Board.col(i) * cell
-    val y = Board.row(i) * cell
-    val digit = s.game.digit(i)
-    val isSelected = i == selection
-    val hint = s.hint
-    val isWrong = (prefs.checkMistakes && s.game.isWrong(i)) || (hint != null && i in hint.mistakeCells)
-    val isConflict = i in conflicts
-    val scale = anims.entry[i].value * anims.swell[i].value
-    val dx = anims.shake[i].value * density
-    translate(left = x + dx, top = y) {
+    translate(left = Board.col(i) * cell + shift, top = Board.row(i) * cell) {
         scale(scale, pivot = Offset(cell / 2, cell / 2)) {
             if (digit != 0) {
                 val ink = when {
                     isSelected -> p.accentInk
                     isWrong || isConflict -> p.error
-                    s.game.isGiven(i) -> p.givenInk
+                    isGiven -> p.givenInk
                     else -> p.userInk
                 }
-                drawDigit(digit, s.game.isGiven(i), ink, g, t, cell)
+                drawDigit(digit, isGiven, ink, g, t, cell)
                 if (isConflict) {
                     val w = cell * 0.36f
                     val h = max(1.5.dp.toPx(), cell * 0.05f)
@@ -410,8 +430,8 @@ private fun DrawScope.drawCellContent(
                 } else {
                     val patternMask = hint?.patternMask(i) ?: 0
                     val eliminatedMask = hint?.eliminatedMask(i) ?: 0
-                    val notes = s.game.displayedNotes(i) or patternMask or eliminatedMask
-                    if (notes != 0) drawNotes(notes, patternMask, eliminatedMask, focus, isSelected, g, t, cell)
+                    val marks = notes or patternMask or eliminatedMask
+                    if (marks != 0) drawNotes(marks, patternMask, eliminatedMask, focus, isSelected, g, t, cell)
                 }
             }
         }
