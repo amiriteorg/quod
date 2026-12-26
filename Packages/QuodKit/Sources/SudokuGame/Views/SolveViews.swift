@@ -255,15 +255,32 @@ struct ReviewView: View {
     // MARK: Numbers
 
     private var numbers: some View {
-        HStack(spacing: 0) {
-            number(Clock.format(record.seconds), "Time")
-            number("\(record.mistakes)", record.mistakes == 1 ? "Mistake" : "Mistakes")
-            number("\(record.hints)", record.hints == 1 ? "Hint" : "Hints")
-            Button { lesson = hardest } label: { number(hardest?.title ?? "—", "Hardest step", links: hardest != nil) }
-                .buttonStyle(.press(scale: 0.96))
-                .disabled(hardest == nil)
+        // The technique's name gets a row of its own when large text leaves it no room.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                counts
+                hardestStep.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(spacing: 14) {
+                HStack(spacing: 6) { counts }
+                hardestStep
+            }
         }
+        .frame(maxWidth: .infinity)
         .card(padding: 14)
+    }
+
+    @ViewBuilder
+    private var counts: some View {
+        number(Clock.format(record.seconds), "Time")
+        number("\(record.mistakes)", record.mistakes == 1 ? "Mistake" : "Mistakes")
+        number("\(record.hints)", record.hints == 1 ? "Hint" : "Hints")
+    }
+
+    private var hardestStep: some View {
+        Button { lesson = hardest } label: { number(hardest?.title ?? "—", "Hardest step", links: hardest != nil) }
+            .buttonStyle(.press(scale: 0.96))
+            .disabled(hardest == nil)
     }
 
     private func number(_ value: String, _ label: String, links: Bool = false) -> some View {
@@ -290,19 +307,25 @@ struct ReviewView: View {
                 .font(theme.uiFont(15))
                 .foregroundStyle(theme.palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                pill("See the board then") {
-                    isPlaying = false
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { position = pause.after }
-                }
-                if let technique = pause.technique {
-                    pill(technique.title) { lesson = technique }
-                        .accessibilityLabel("Learn \(technique.title)")
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { pauseActions(pause) }
+                VStack(alignment: .leading, spacing: 10) { pauseActions(pause) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(padding: 16)
+    }
+
+    @ViewBuilder
+    private func pauseActions(_ pause: SolveStory.Pause) -> some View {
+        pill("See the board then") {
+            isPlaying = false
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { position = pause.after }
+        }
+        if let technique = pause.technique {
+            pill(technique.title) { lesson = technique }
+                .accessibilityLabel("Learn \(technique.title)")
+        }
     }
 
     private func slowestText(_ pause: SolveStory.Pause) -> String {
@@ -321,6 +344,7 @@ struct ReviewView: View {
             Text(title)
                 .font(theme.uiFont(14, weight: .semibold))
                 .foregroundStyle(theme.palette.ink)
+                .lineLimit(1)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 36)
                 .background(Capsule().fill(theme.palette.surfaceHigh))

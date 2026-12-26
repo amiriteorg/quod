@@ -373,9 +373,12 @@ struct PlayButton: View {
         case let .solved(seconds):
             Button(action: review) {
                 HStack(spacing: 6) {
-                    Label("Solved in \(Clock.format(seconds))", systemImage: "checkmark")
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    // Large text on a small screen has room for the time, which is what matters.
+                    ViewThatFits(in: .horizontal) {
+                        Label("Solved in \(Clock.format(seconds))", systemImage: "checkmark")
+                        Label(Clock.format(seconds), systemImage: "checkmark")
+                    }
+                    .lineLimit(1)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .bold))
                         .opacity(0.6)
@@ -386,6 +389,7 @@ struct PlayButton: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.press(scale: 0.97))
+            .accessibilityLabel("Solved in \(Clock.spoken(seconds))")
             .accessibilityHint("Looks back on the solve")
         default:
             Button(action: action) {

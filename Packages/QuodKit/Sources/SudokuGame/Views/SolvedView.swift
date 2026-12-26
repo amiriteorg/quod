@@ -179,16 +179,28 @@ struct SolvedView: View {
     }
 
     private var stats: some View {
-        HStack(spacing: 0) {
-            stat("\(result.record.mistakes)", result.record.mistakes == 1 ? "Mistake" : "Mistakes")
-            divider
-            stat("\(result.record.hints)", result.record.hints == 1 ? "Hint" : "Hints")
-            divider
-            stat(hardest?.title ?? "—", "Hardest step")
+        // The technique's name gets a row of its own when large text leaves it no room.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                counts
+                divider
+                stat(hardest?.title ?? "—", "Hardest step").fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(spacing: 12) {
+                HStack(spacing: 0) { counts }
+                stat(hardest?.title ?? "—", "Hardest step")
+            }
         }
         .padding(.vertical, 12)
         .background(RoundedRectangle(cornerRadius: theme.isPixel ? 2 : 16, style: .continuous).fill(theme.palette.background.opacity(0.6)))
         .opacity(stage >= 3 ? 1 : 0)
+    }
+
+    @ViewBuilder
+    private var counts: some View {
+        stat("\(result.record.mistakes)", result.record.mistakes == 1 ? "Mistake" : "Mistakes")
+        divider
+        stat("\(result.record.hints)", result.record.hints == 1 ? "Hint" : "Hints")
     }
 
     private var divider: some View {
@@ -205,6 +217,8 @@ struct SolvedView: View {
             Text(label)
                 .font(theme.uiFont(12))
                 .foregroundStyle(theme.palette.inkSoft)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .padding(.horizontal, 6)
         .frame(minWidth: 0, maxWidth: .infinity)
@@ -278,6 +292,9 @@ struct SolvedView: View {
                 Button(action: onNext) {
                     Text(nextTitle)
                         .font(theme.uiFont(17, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .background(Capsule().fill(theme.palette.accent))
                         .foregroundStyle(theme.palette.accentInk)

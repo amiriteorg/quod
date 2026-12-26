@@ -15,10 +15,16 @@ struct YearCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                SectionLabel("The last year")
-                Spacer(minLength: 12)
-                caption
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    SectionLabel("The last year")
+                    Spacer(minLength: 12)
+                    caption
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionLabel("The last year")
+                    caption
+                }
             }
             ScrollView(.horizontal) { squares }
                 .scrollIndicators(.hidden)
@@ -45,7 +51,6 @@ struct YearCard: View {
             .font(theme.uiFont(13, weight: .medium))
             .foregroundStyle(chosen == nil ? theme.palette.inkSoft : theme.palette.ink)
             .lineLimit(1)
-            .minimumScaleFactor(0.8)
             .contentTransition(.opacity)
     }
 
