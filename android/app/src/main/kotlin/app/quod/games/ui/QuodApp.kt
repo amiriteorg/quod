@@ -92,6 +92,7 @@ import app.quod.games.ui.theme.LocalHaptics
 import app.quod.games.ui.theme.LocalQuodTheme
 import app.quod.games.ui.learn.LessonScreen
 import app.quod.games.ui.learn.TechniquesScreen
+import app.quod.games.ui.review.ReviewScreen
 import app.quod.games.ui.theme.QuodTheme
 import app.quod.games.ui.theme.theme
 import app.quod.games.ui.today.TodayScreen
@@ -234,6 +235,7 @@ private fun Stack(vm: QuodViewModel) {
                             onNext = { vm.next(game) },
                             onExplain = { vm.openLesson(it) },
                             covered = vm.overlays.isNotEmpty(),
+                            onReview = { solve -> vm.openReview(solve.result.record, solve.log) },
                             result = vm.results[route.gameId],
                             finish = { vm.finish(route.gameId, game) },
                             modifier = with(shared) { zoomModifier(route.source, animated) },
@@ -272,6 +274,7 @@ private fun Home(vm: QuodViewModel, store: StoreView, zoom: @Composable (String)
     val t = theme
     // Compose today's three grids for the card's thumbnail (and warm them for Play).
     LaunchedEffect(store.today) { vm.loadPreviews(store.today) }
+    LaunchedEffect(store.today, store.records.size) { vm.loadStories(store.today) }
     val feedback = LocalHaptics.current
     val tabs = rememberSaveableStateHolder()
     fun select(tab: Tab) {
@@ -352,11 +355,10 @@ private fun Home(vm: QuodViewModel, store: StoreView, zoom: @Composable (String)
                         Tab.Today -> TodayScreen(
                             store = store,
                             previews = vm.previews,
+                            stories = vm.stories,
+                            onReview = { vm.openReview(it) },
                             zoomSource = zoom,
-                            onPlayDaily = { d ->
-                                // A solved daily is shown as solved, not reopened.
-                                vm.openDaily(store.today, d, ZoomKeys.DAILY)
-                            },
+                            onPlayDaily = { d -> vm.openDaily(store.today, d, ZoomKeys.DAILY) },
                             onContinue = { vm.openGame(it.id, ZoomKeys.CONTINUE) },
                             onPractice = { vm.openPractice(it) },
                             learn = vm.repository.learn.state.collectAsState().value,
@@ -461,7 +463,7 @@ private fun Home(vm: QuodViewModel, store: StoreView, zoom: @Composable (String)
 private fun HistoryPage(vm: QuodViewModel) {
     val storeState by vm.store.state.collectAsState()
     val store = remember(storeState) { vm.view(storeState) }
-    Page("History", onBack = { vm.back() }) { HistoryScreen(store, it) }
+    Page("History", onBack = { vm.back() }) { HistoryScreen(store, { record -> vm.openReview(record) }, it) }
 }
 
 @Composable
@@ -496,7 +498,7 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable (Modifi
     }
 }
 
-/** Lessons, each a full-height sheet above the last. */
+/** Lessons and reviews, each a full-height sheet above the last. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Overlays(vm: QuodViewModel) {
@@ -520,6 +522,7 @@ private fun Overlays(vm: QuodViewModel) {
         ) {
             when (overlay) {
                 is Overlay.Lesson -> LessonScreen(overlay.session, vm.repository.learn, onDone = { close() })
+                is Overlay.Review -> ReviewScreen(overlay.state, onLesson = { vm.openLesson(it) }, onDone = { close() })
             }
         }
     }
@@ -575,7 +578,8 @@ private fun Sheets(vm: QuodViewModel) {
             )
             is Sheet.TrophyDetail -> TrophyDetail(sheet.trophy, store.trophies[sheet.trophy.id])
             is Sheet.AccomplishmentDetail -> AccomplishmentDetail(sheet.accomplishment, store.value(sheet.accomplishment))
-            is Sheet.Day -> DaySheet(store, sheet.day) { d ->
+            // A solved one is looked back on, over the day, which is still there afterwards.
+            is Sheet.Day -> DaySheet(store, sheet.day, onReview = { vm.openReview(it) }) { d ->
                 // Opened once the sheet has gone, so the puzzle grows out of the day it belongs to.
                 close { vm.openDaily(sheet.day, d, ZoomKeys.day(sheet.day.key)) }
             }

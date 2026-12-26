@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -66,7 +68,7 @@ import java.util.Locale
 
 /** Every finished puzzle of a level: the numbers, a small trend, then the list. SudokuGame `HistoryView`. */
 @Composable
-fun HistoryScreen(store: StoreView, modifier: Modifier = Modifier) {
+fun HistoryScreen(store: StoreView, onReview: (SolveRecord) -> Unit, modifier: Modifier = Modifier) {
     var level by rememberSaveable { mutableStateOf(Difficulty.Easy) }
     var source by rememberSaveable { mutableStateOf(HistorySource.All) }
     val solves = store.history(level, source)
@@ -86,7 +88,7 @@ fun HistoryScreen(store: StoreView, modifier: Modifier = Modifier) {
                 SectionLabel("Solves", Modifier.padding(start = 4.dp))
                 Column(Modifier.fillMaxWidth().card(4.dp)) {
                     solves.forEachIndexed { i, r ->
-                        HistoryRow(r)
+                        HistoryRow(r) { onReview(r) }
                         if (i != solves.lastIndex) Hairline(start = 16.dp)
                     }
                 }
@@ -182,7 +184,7 @@ private fun Trend(points: List<SolveHistory.TrendPoint>, average: Double?) {
 }
 
 @Composable
-private fun HistoryRow(r: SolveRecord) {
+private fun HistoryRow(r: SolveRecord, onReview: () -> Unit) {
     val t = theme
     val p = t.palette
     val title = when (val k = r.kind) {
@@ -198,7 +200,12 @@ private fun HistoryRow(r: SolveRecord) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clearAndSetSemantics { contentDescription = "$title, $stamp, ${spokenTime(r.seconds)}, $detail" }
+            .pressable(scale = 0.98f, onClick = onReview)
+            .clearAndSetSemantics {
+                contentDescription = "$title, $stamp, ${spokenTime(r.seconds)}, $detail"
+                role = Role.Button
+                onClick(label = "Look back on the solve") { onReview(); true }
+            }
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -214,6 +221,8 @@ private fun HistoryRow(r: SolveRecord) {
             Text(Clock.format(r.seconds), style = t.clock(16f), color = p.ink)
             Text(detail, style = t.ui(11f), color = if (r.hints > 0) p.inkSoft else p.inkFaint)
         }
+        Spacer(Modifier.width(6.dp))
+        QIcon(QuodIcons.ChevronRight, p.inkFaint, 18.dp)
     }
 }
 

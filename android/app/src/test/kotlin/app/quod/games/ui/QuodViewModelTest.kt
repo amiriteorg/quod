@@ -139,6 +139,49 @@ class QuodViewModelTest {
         assertTrue(again.view().trophies.containsKey("first"))
     }
 
+    @Test fun aSolveIsLookedBackOnFromItsLogAlsoAfterARestart() = runBlocking {
+        val storage = InMemoryStorage()
+        val vm = viewModel(repository(storage))
+        vm.openDaily(today, Difficulty.Medium, ZoomKeys.DAILY)!!.join()
+        val session = vm.session(vm.open())!!
+        solve(session)
+        vm.finish(vm.open(), session)
+        val solve = vm.results.getValue(vm.open())
+        val (puzzle, solution, hardest) = fixture("2026-12-01", "medium")
+        assertEquals(puzzle, Board.string(solve.givens))
+
+        val again = viewModel(repository(storage))
+        again.openReview(again.store.records.single()).join()
+        val state = (again.overlays.single() as Overlay.Review).state
+        val review = state.review!!
+        val story = review.story!!
+        assertEquals(puzzle, Board.string(story.board(0)))
+        assertEquals("one move per empty cell", puzzle.count { it == '0' || it == '.' }, story.events.size)
+        assertEquals(solution, Board.string(story.board(state.position)))
+        assertEquals(Technique.of(hardest), review.hardest)
+        assertNull("no pause worth saying in a solve this quick", review.pause)
+
+        again.loadStories(today)
+        assertEquals(setOf(Difficulty.Medium), again.stories.keys)
+        again.loadStories(Day(2026, 12, 2))
+        assertTrue("another day has pictures of its own", again.stories.isEmpty())
+    }
+
+    @Test fun aSolveWithoutALogStillShowsItsFinishedGrid() = runBlocking {
+        val vm = viewModel()
+        vm.openDaily(today, Difficulty.Easy, ZoomKeys.DAILY)!!.join()
+        val session = vm.session(vm.open())!!
+        solve(session)
+        vm.finish(vm.open(), session)
+        vm.openReview(vm.store.records.single(), log = null).join()
+        val state = (vm.overlays.single() as Overlay.Review).state
+        val (puzzle, solution, hardest) = fixture("2026-12-01", "easy")
+        assertNull(state.review!!.story)
+        assertEquals(puzzle, Board.string(state.review!!.givens))
+        assertEquals(solution, Board.string(state.review!!.solution))
+        assertEquals(Technique.of(hardest), state.review!!.hardest)
+    }
+
     @Test fun nextGoesToTheDaysNextUnsolvedDaily() = runBlocking {
         val vm = viewModel()
         vm.openDaily(today, Difficulty.Easy, ZoomKeys.DAILY)!!.join()

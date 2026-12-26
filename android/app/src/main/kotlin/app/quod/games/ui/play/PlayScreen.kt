@@ -103,6 +103,8 @@ fun PlayScreen(
     rank: app.quod.online.ScoreResult? = null,
     /** Opens the day's board from the rank. */
     onShowBoard: (() -> Unit)? = null,
+    /** Looks back on this solve, from its picture on the Solved card. */
+    onReview: (SudokuRepository.Solve) -> Unit = {},
 ) {
     val t = theme
     val reduceMotion = rememberReduceMotion()
@@ -191,7 +193,7 @@ fun PlayScreen(
             }
         }
         AnimatedVisibility(cardVisible && result != null, enter = fadeIn(tween(300)), exit = fadeOut()) {
-            result?.let { SolvedCard(it, onNext = onNext, onDone = onBack, reduceMotion = reduceMotion, rank = rank, onShowBoard = onShowBoard) }
+            result?.let { SolvedCard(it, onNext = onNext, onDone = onBack, reduceMotion = reduceMotion, rank = rank, onShowBoard = onShowBoard, onReview = { onReview(it) }) }
         }
     }
 

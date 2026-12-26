@@ -33,6 +33,9 @@ class StoreView(private val store: SudokuStore, val state: SudokuStore.State) {
 
     fun status(kind: PuzzleKind, difficulty: Difficulty): SudokuStore.Status = store.status(kind, difficulty)
 
+    /** The first solve of a puzzle, to look back on. */
+    fun record(kind: PuzzleKind, difficulty: Difficulty): SolveRecord? = store.record(kind, difficulty)
+
     fun game(kind: PuzzleKind, difficulty: Difficulty): SavedGame? = state.games[PuzzleSeed.id(kind, difficulty)]
 
     fun practiceInProgress(difficulty: Difficulty): SavedGame? = store.practiceInProgress(difficulty)

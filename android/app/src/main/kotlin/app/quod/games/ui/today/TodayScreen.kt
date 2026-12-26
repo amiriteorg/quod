@@ -73,9 +73,13 @@ import app.quod.game.SavedGame
 import app.quod.games.ui.learn.LearnCard
 import app.quod.game.Haptics.Event as HapticEvent
 import app.quod.game.PuzzleKind
+import app.quod.game.SolveRecord
+import app.quod.game.SolveStory
 import app.quod.game.SudokuStore
+import app.quod.games.ui.review.Fingerprint
 import app.quod.games.ui.state.StoreView
 import app.quod.games.ui.state.level
+import app.quod.games.ui.state.spokenTime
 import app.quod.games.ui.theme.LocalHaptics
 import app.quod.games.ui.theme.theme
 import java.util.Locale
@@ -97,7 +101,11 @@ fun TodayScreen(
     store: StoreView,
     /** Today's grids, by level, once composed. */
     previews: Map<Difficulty, List<Int>>,
+    /** How today's solved dailies were filled in, by level. */
+    stories: Map<Difficulty, SolveStory>,
     zoomSource: @Composable (key: String) -> Modifier,
+    /** Looks back on a solved daily. */
+    onReview: (SolveRecord) -> Unit,
     onPlayDaily: (Difficulty) -> Unit,
     onContinue: (SavedGame) -> Unit,
     onPractice: (Difficulty) -> Unit,
@@ -114,7 +122,7 @@ fun TodayScreen(
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(28.dp)) {
         Header(store, onStreak, onSettings)
-        DailyCard(store, previews, selected, { selected = it }, zoomSource, onPlayDaily)
+        DailyCard(store, previews, stories, selected, { selected = it }, zoomSource, onReview, onPlayDaily)
         store.continued?.let { open -> ContinueCard(open, zoomSource(ZoomKeys.CONTINUE)) { onContinue(open) } }
         Practice(store, zoomSource, onPractice)
         LearnCard(learn, onLearn)
@@ -182,9 +190,11 @@ fun StreakBadge(count: Int, doneToday: Boolean, modifier: Modifier = Modifier) {
 private fun DailyCard(
     store: StoreView,
     previews: Map<Difficulty, List<Int>>,
+    stories: Map<Difficulty, SolveStory>,
     selected: Difficulty,
     onSelect: (Difficulty) -> Unit,
     zoomSource: @Composable (String) -> Modifier,
+    onReview: (SolveRecord) -> Unit,
     onPlay: (Difficulty) -> Unit,
 ) {
     val t = theme
@@ -205,12 +215,11 @@ private fun DailyCard(
         ) { level ->
             val levelStatus = store.status(kind, level)
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                MiniGrid(
-                    givens = previews[level],
-                    values = store.game(kind, level)?.values,
-                    solved = levelStatus is SudokuStore.Status.Solved,
-                    modifier = Modifier.size(128.dp).then(if (level == selected) zoomSource(ZoomKeys.DAILY) else Modifier),
-                )
+                val picture = Modifier.size(128.dp).then(if (level == selected) zoomSource(ZoomKeys.DAILY) else Modifier)
+                val solved = levelStatus is SudokuStore.Status.Solved
+                val story = stories[level]
+                if (solved && story != null) Fingerprint(story.givens, story.order, picture)
+                else MiniGrid(givens = previews[level], values = store.game(kind, level)?.values, solved = solved, modifier = picture)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(level.title, style = t.ui(22f, FontWeight.SemiBold), color = t.palette.ink)
                     Text(level.summary, style = t.ui(14f), color = t.palette.inkSoft)
@@ -218,7 +227,7 @@ private fun DailyCard(
                         Text("Daily best ${Clock.format(it)}", style = t.clock(13f, FontWeight.Medium), color = t.palette.inkSoft)
                     }
                     Spacer(Modifier.height(6.dp))
-                    PlayButton(levelStatus) { onPlay(level) }
+                    PlayButton(levelStatus, onReview = { store.record(kind, level)?.let(onReview) }) { onPlay(level) }
                 }
             }
         }
@@ -281,12 +290,24 @@ fun StatusMark(status: SudokuStore.Status, onAccent: Boolean = false) {
 }
 
 @Composable
-fun PlayButton(status: SudokuStore.Status, onPlay: () -> Unit) {
+fun PlayButton(status: SudokuStore.Status, onReview: () -> Unit, onPlay: () -> Unit) {
     val t = theme
     when (status) {
-        is SudokuStore.Status.Solved -> Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        is SudokuStore.Status.Solved -> Row(
+            Modifier
+                .heightIn(min = 48.dp)
+                .pressable(scale = 0.97f, onClickLabel = "Look back on the solve", onClick = onReview)
+                .semantics(mergeDescendants = true) { contentDescription = "Solved in ${spokenTime(status.seconds)}" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             QIcon(QuodIcons.Check, t.palette.accent, 18.dp)
-            Text("Solved in ${Clock.format(status.seconds)}", style = t.ui(15f, FontWeight.SemiBold), color = t.palette.accent)
+            val style = t.ui(15f, FontWeight.SemiBold).copy(color = t.palette.accent)
+            BasicText(
+                "Solved in ${Clock.format(status.seconds)}", Modifier.weight(1f, fill = false).clearAndSetSemantics { }, style = style, maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = style.fontSize * 0.7f, maxFontSize = style.fontSize),
+            )
+            QIcon(QuodIcons.ChevronRight, t.palette.accent.copy(alpha = 0.6f), 18.dp)
         }
         else -> {
             val title = if (status is SudokuStore.Status.Playing) "Resume · ${Clock.format(status.elapsed)}" else "Play"

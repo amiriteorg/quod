@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,10 +50,14 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -366,6 +371,60 @@ fun FirstThatFits(modifier: Modifier = Modifier, vararg options: @Composable () 
         val it = chosen
         layout(constraints.maxWidth, constraints.maxHeight) {
             if (it != null) it.place((constraints.maxWidth - it.width) / 2, 0)
+        }
+    }
+}
+
+/** A number and what it counts. With [onClick] it is a way somewhere, in the accent. */
+class Stat(val value: String, val label: String, val spoken: String = value, val onClick: (() -> Unit)? = null)
+
+/**
+ * [counts] side by side, then [last], whose value is a name: as wide as it needs to be, or on a row
+ * of its own when that leaves the counts no room (large text).
+ */
+@Composable
+fun StatRow(counts: List<Stat>, last: Stat, modifier: Modifier = Modifier, dividers: Boolean = false) {
+    val t = theme
+    val measurer = rememberTextMeasurer()
+    val value = t.ui(17f, FontWeight.SemiBold)
+    val label = t.ui(12f)
+    val side = 6.dp
+
+    @Composable
+    fun Item(stat: Stat, modifier: Modifier) = Column(
+        modifier
+            .then(if (stat.onClick != null) Modifier.heightIn(min = 48.dp).pressable(scale = 0.96f, onClick = stat.onClick) else Modifier)
+            .semantics(mergeDescendants = true) { contentDescription = "${stat.label}: ${stat.spoken}" }
+            .padding(horizontal = side),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        val style = value.copy(color = if (stat.onClick != null) t.palette.accent else t.palette.ink)
+        BasicText(stat.value, Modifier.clearAndSetSemantics { }, style = style, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = style.fontSize * 0.6f, maxFontSize = style.fontSize))
+        Text(stat.label, Modifier.clearAndSetSemantics { }, style = label, color = t.palette.inkSoft, maxLines = 1)
+    }
+
+    @Composable
+    fun Divider() = Box(Modifier.size(0.5.dp, 30.dp).background(t.palette.hairline))
+
+    BoxWithConstraints(modifier) {
+        val density = LocalDensity.current
+        fun width(stat: Stat): Dp = with(density) {
+            maxOf(measurer.measure(stat.value, value, maxLines = 1).size.width, measurer.measure(stat.label, label, maxLines = 1).size.width).toDp()
+        } + side * 2
+        val fits = counts.maxOf(::width) * counts.size + width(last) + 2.dp <= maxWidth
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                counts.forEachIndexed { i, stat ->
+                    if (dividers && i > 0) Divider()
+                    Item(stat, Modifier.weight(1f))
+                }
+                if (fits) {
+                    if (dividers) Divider()
+                    Item(last, Modifier)
+                }
+            }
+            if (!fits) Item(last, Modifier.fillMaxWidth())
         }
     }
 }

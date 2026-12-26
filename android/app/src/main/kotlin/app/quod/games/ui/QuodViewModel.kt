@@ -17,6 +17,10 @@ import app.quod.game.GameSession
 import app.quod.game.Haptics
 import app.quod.game.LessonSession
 import app.quod.game.PuzzleKind
+import app.quod.game.PuzzleSeed
+import app.quod.game.SolveLog
+import app.quod.game.SolveRecord
+import app.quod.game.SolveStory
 import app.quod.game.Sticker
 import app.quod.game.SudokuStore
 import app.quod.game.Trophy
@@ -24,6 +28,7 @@ import app.quod.games.data.OnlineServices
 import app.quod.games.data.SudokuRepository
 import app.quod.online.ScoreResult
 import app.quod.games.ui.play.KeyRouter
+import app.quod.games.ui.review.ReviewState
 import app.quod.games.ui.state.StoreView
 import app.quod.games.ui.theme.Feedback
 import app.quod.games.ui.theme.SilentFeedback
@@ -91,6 +96,9 @@ sealed interface Sheet {
 sealed interface Overlay {
     /** One technique's lesson. It keeps its own place, so turning the phone changes nothing. */
     class Lesson(val session: LessonSession) : Overlay
+
+    /** A finished puzzle, looked back on. */
+    class Review(val state: ReviewState) : Overlay
 }
 
 /** Forwards the game's feedback moments to the activity's haptics once attached; silent before and after. */
@@ -127,6 +135,9 @@ class QuodViewModel(
 
     /** Today's grids for the Today card's thumbnail, once composed. */
     val previews = mutableStateMapOf<Difficulty, List<Int>>()
+
+    /** How today's solved dailies were filled in, for their pictures. */
+    val stories = mutableStateMapOf<Difficulty, SolveStory>()
 
     /** What each solve on screen earned, by game id, so the Solved card survives rotation. */
     val results = mutableStateMapOf<String, SudokuRepository.Solve>()
@@ -169,6 +180,14 @@ class QuodViewModel(
     suspend fun loadPreviews(day: Day) {
         store.prefetch(day)
         for (difficulty in Difficulty.entries) previews[difficulty] = repository.dailyGivens(day, difficulty)
+    }
+
+    /** Read how [day]'s solved dailies went in; run again when a solve lands or the day turns. */
+    fun loadStories(day: Day) {
+        for (difficulty in Difficulty.entries) {
+            val story = store.solveLog(PuzzleSeed.id(PuzzleKind.Daily(day), difficulty))?.let(SolveStory::of)
+            if (story == null) stories.remove(difficulty) else stories[difficulty] = story
+        }
     }
 
     private fun push(route: Route, replace: Boolean = false) {
@@ -214,6 +233,13 @@ class QuodViewModel(
     /** The lesson on a technique, over whatever is on screen. */
     fun openLesson(technique: Technique) {
         overlays += Overlay.Lesson(LessonSession(technique, repository.learn) { feedback.play(it) })
+    }
+
+    /** Look back on a solve, over whatever is on screen: from [log], or from what the store kept of it. */
+    fun openReview(record: SolveRecord, log: SolveLog? = store.solveLog(record.id)): Job {
+        val state = ReviewState(record)
+        overlays += Overlay.Review(state)
+        return scope.launch { state.show(repository.review(record, log)) }
     }
 
     /** Close [overlay] and anything opened from it. */
