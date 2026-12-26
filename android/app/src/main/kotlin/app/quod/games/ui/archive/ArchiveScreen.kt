@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -218,11 +220,12 @@ private fun Summary(store: StoreView, month: Month) {
         @Composable
         fun stat(value: String, label: String) = Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(value, style = t.clock(22f), color = t.palette.ink)
-            Text(label, style = t.ui(12f), color = t.palette.inkSoft)
+            val style = t.ui(12f).copy(color = t.palette.inkSoft)
+            BasicText(label, style = style, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = style.fontSize * 0.75f, maxFontSize = style.fontSize))
         }
         stat("$any", "days played")
         stat("$complete", "full sets")
-        stat("${store.longestStreak}", "longest streak")
+        stat("${store.longestStreak}", "best ever streak")
     }
 }
 

@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,7 +83,7 @@ import app.quod.games.ui.state.level
 import app.quod.games.ui.state.spokenTime
 import app.quod.games.ui.theme.LocalHaptics
 import app.quod.games.ui.theme.theme
-import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Where a puzzle zooms out of: the shared-element keys Today, Archive and Play agree on. */
 object ZoomKeys {
@@ -167,7 +168,7 @@ fun StreakBadge(count: Int, doneToday: Boolean, modifier: Modifier = Modifier) {
     Row(
         modifier
             .heightIn(min = 48.dp)
-            .clearAndSetSemantics { contentDescription = "$count day streak" },
+            .clearAndSetSemantics { contentDescription = "$count-day streak" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -265,7 +266,10 @@ fun DifficultyPicker(selected: Difficulty, onSelect: (Difficulty) -> Unit, statu
                                 onSelect(d)
                             }
                         }
-                        .semantics { this.selected = on },
+                        .semantics {
+                            this.selected = on
+                            spokenStatus(status(d))?.let { stateDescription = it }
+                        },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -276,6 +280,13 @@ fun DifficultyPicker(selected: Difficulty, onSelect: (Difficulty) -> Unit, statu
             }
         }
     }
+}
+
+/** How far a level is, in words: its mark says it to those who see it. */
+internal fun spokenStatus(status: SudokuStore.Status): String? = when (status) {
+    SudokuStore.Status.Fresh -> null
+    is SudokuStore.Status.Playing -> "${(status.progress * 100).roundToInt()} percent done"
+    is SudokuStore.Status.Solved -> "Solved in ${spokenTime(status.seconds)}"
 }
 
 @Composable

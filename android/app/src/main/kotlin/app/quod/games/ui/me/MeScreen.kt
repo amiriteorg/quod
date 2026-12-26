@@ -174,7 +174,7 @@ private fun StreakCard(store: StoreView) {
         Row(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.clearAndSetSemantics { contentDescription = "${store.currentStreak} day streak, longest ${store.longestStreak}" },
+            modifier = Modifier.clearAndSetSemantics { contentDescription = "${store.currentStreak}-day streak, longest ${store.longestStreak}" },
         ) {
             QIcon(QuodIcons.FlameFill, if (store.currentStreak > 0) p.accent else p.inkFaint, 34.dp, Modifier.padding(bottom = 6.dp))
             Text("${store.currentStreak}", style = t.clock(48f), color = p.ink)
