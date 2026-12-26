@@ -277,12 +277,19 @@ public final class SudokuStore {
 
     // MARK: Saving
 
+    /// Called on every move, so nothing here waits: the file is written off the main thread, and the
+    /// widgets, which nobody can see while they play, hear of it from `settle()`.
     public func save(_ game: SavedGame) {
         var game = game
         game.updatedAt = Date()
         games[game.id] = game
-        gamesFile.save(games)
+        gamesFile.saveSoon(games)
         noteChanged(game.id)
+    }
+
+    /// Leaving a puzzle or the app: make sure the last move is on disk and the widgets show it.
+    public func settle() {
+        JSONStoreWriter.flush()
         publishWidgetSnapshot()
     }
 

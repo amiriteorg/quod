@@ -92,7 +92,10 @@ struct PlayView: View {
         .onChange(of: scenePhase) { _, phase in
             session.setActive(phase == .active)
             // Leaving the app pauses the game, so the player comes back to the paused card.
-            if phase == .background { session.pause() }
+            if phase == .background {
+                session.pause()
+                store.settle()
+            }
         }
         .onChange(of: session.isSolved) { _, solved in if solved { finish() } }
         .onChange(of: session.notQuite) { showNotQuite() }
@@ -104,7 +107,10 @@ struct PlayView: View {
             // onDisappear stops the clock when another screen covers this one; start it again on return.
             session.setActive(scenePhase == .active)
         }
-        .onDisappear { session.setActive(false) }
+        .onDisappear {
+            session.setActive(false)
+            store.settle()
+        }
         // The board keeps the keyboard: take it back when a sheet or dialog closes.
         .onChange(of: showSettings) { _, shown in if !shown { focused = true } }
         .onChange(of: confirmRestart) { _, shown in if !shown { focused = true } }
