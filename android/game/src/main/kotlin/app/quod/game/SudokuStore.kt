@@ -78,7 +78,7 @@ class PuzzleFactory(dispatcher: CoroutineDispatcher = Dispatchers.Default) {
  * @param today the player's local day; by default [clock]'s day in its zone.
  */
 class SudokuStore(
-    storage: QuodStorage,
+    private val storage: QuodStorage,
     val profile: ProfileStore = ProfileStore(storage),
     private val clock: QuodClock = QuodClock.system,
     private val today: () -> Day = { clock.today() },
@@ -219,6 +219,12 @@ class SudokuStore(
         return Status.Fresh
     }
 
+    /** The solve of a puzzle, if it is solved. */
+    fun record(kind: PuzzleKind, difficulty: Difficulty): SolveRecord? {
+        val id = PuzzleSeed.id(kind, difficulty)
+        return records.lastOrNull { it.id == id }
+    }
+
     /** The in-progress practice puzzle of a level, if any. */
     fun practiceInProgress(difficulty: Difficulty): SavedGame? =
         games.values.filter { !it.completed && it.difficulty == difficulty && !it.kind.isDaily }.maxByOrNull { it.updatedAt }
@@ -347,6 +353,7 @@ class SudokuStore(
         )
         records = records + record
         recordsFile.save(records)
+        SolveLog.of(game)?.let { logFile(record.id).save(it) }
         syncHooks?.noteSolved(record.id)
         games = games - game.id
         gamesFile.save(games)
@@ -382,6 +389,13 @@ class SudokuStore(
     private fun saveMeta() {
         metaFile.save(Meta(trophies, nextPractice))
     }
+
+    // Solve logs
+
+    private fun logFile(id: String) = JSONStore(storage, SOLVES, id.replace(':', '-'), SolveLog.serializer(), clock)
+
+    /** How a finished puzzle was solved, when it was solved on this device. */
+    fun solveLog(id: String): SolveLog? = logFile(id).load()
 
     // Stats
 
@@ -429,6 +443,7 @@ class SudokuStore(
         gamesFile.save(games)
         recordsFile.save(records)
         saveMeta()
+        for (file in storage.list(SOLVES)) storage.delete("$SOLVES/$file")
         syncHooks?.forgetSyncProgress()
         publish()
     }
@@ -494,4 +509,9 @@ class SudokuStore(
             reminder = reminder,
         ),
     )
+
+    private companion object {
+        /** One file per solve logged here. */
+        const val SOLVES = "sudoku/solves"
+    }
 }

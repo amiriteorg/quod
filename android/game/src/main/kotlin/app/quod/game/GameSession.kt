@@ -244,6 +244,9 @@ class GameSession(
     private val redoStack = ArrayList<Move>()
     private var isActive = true
     private var isAbandoned = false
+    /** The digits as last written to the solve log, to tell what a move changed. */
+    private var loggedValues = game.values
+    private var hintedCell: Int? = null
 
     init {
         syncClock()
@@ -460,6 +463,7 @@ class GameSession(
         val clean = (prefs.autoCleanNotes || game.autoNotes) && (!wrong || !prefs.checkMistakes)
         val touchedPeers = if (clean) Board.peers[cell].filter { game.notes[it] and bit != 0 } else emptyList()
         remember(listOf(cell) + touchedPeers)
+        if (fromHint) hintedCell = cell
         val values = game.values.toMutableList()
         val notes = game.notes.toMutableList()
         val hidden = game.autoNotesHidden?.toMutableList()
@@ -650,6 +654,7 @@ class GameSession(
             hintsUsed = game.hintsUsed,
             usedNotes = game.usedNotes,
         )
+        loggedValues = game.values
         resumedAt = null
         isPaused = false
         isSolved = false
@@ -849,7 +854,26 @@ class GameSession(
     }
 
     private fun commit() {
-        if (!isAbandoned) persist(snapshot)
+        if (isAbandoned) return
+        logChanges()
+        persist(snapshot)
+    }
+
+    /**
+     * Add what changed since the last save to the solve log: a write, an erasure, an undo, whatever
+     * moved the digits.
+     */
+    private fun logChanges() {
+        if (game.values == loggedValues) return
+        val log = (game.log ?: emptyList()).toMutableList()
+        val seconds = elapsed().toInt()
+        for (cell in 0 until 81) {
+            if (game.values[cell] == loggedValues[cell] || log.size >= SolveLog.CAP) continue
+            log += SolveLog.Event(seconds, cell, game.values[cell], byHint = cell == hintedCell).packed
+        }
+        game = game.copy(log = log)
+        loggedValues = game.values
+        hintedCell = null
     }
 
     /** The game with the clock folded in, for saving or finishing. */

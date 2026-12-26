@@ -109,8 +109,8 @@ val SyncRecord.solveRecord: SolveRecord?
         )
     }
 
-/** The copy another device receives: no undo history, which stays where it was made. */
-val SavedGame.syncCopy: SavedGame get() = copy(history = emptyList())
+/** The copy another device receives: no undo history or solve log, which stay where they were made. */
+val SavedGame.syncCopy: SavedGame get() = copy(history = emptyList(), log = null)
 
 /** Safe to put in play: 81 cells everywhere the board reads. */
 val SavedGame.isWellFormed: Boolean
@@ -323,6 +323,7 @@ object ProgressMerge {
             usedNotes = local.usedNotes || remote.usedNotes,
             selected = local.selected,
             updatedAt = maxOf(local.updatedAt, remote.updatedAt),
+            log = local.log,
         )
         // The undo stack is this device's own, and still true only if its board did not change.
         return merged.copy(history = if (SyncedBoard(merged) == SyncedBoard(local)) local.history else emptyList())

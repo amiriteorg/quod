@@ -84,6 +84,8 @@ data class SavedGame(
     val history: List<Move> = emptyList(),
     val selected: Int? = null,
     @Contextual val updatedAt: Instant,
+    /** The digits so far in order, packed (see [SolveLog.Event]). Stays on this device. */
+    val log: List<Int>? = null,
 ) {
     fun digit(index: Int): Int = if (givens[index] != 0) givens[index] else values[index]
 
