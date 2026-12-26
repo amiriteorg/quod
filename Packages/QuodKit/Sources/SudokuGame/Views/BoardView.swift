@@ -25,8 +25,10 @@ struct BoardView: View {
                 selection(cell: cell)
                 GridLines(theme: theme)
                     .allowsHitTesting(false)
-                hintOutline(cell: cell)
-                    .allowsHitTesting(false)
+                if let hint = session.hint, !hidden {
+                    HintOverlay(hint: hint, cell: cell, digit: session.game.digit(at:))
+                        .allowsHitTesting(false)
+                }
                 digits(cell: cell)
                     .opacity(hidden ? 0 : 1)
                     .blur(radius: hidden ? 8 : 0)
@@ -46,9 +48,7 @@ struct BoardView: View {
         .aspectRatio(1, contentMode: .fit)
     }
 
-    private var boardShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: theme.style == .clean ? 10 : theme.isPixel ? 0 : 2, style: .continuous)
-    }
+    private var boardShape: RoundedRectangle { theme.boardShape }
 
     // MARK: Layers
 
@@ -115,72 +115,6 @@ struct BoardView: View {
         }
     }
 
-    @ViewBuilder
-    private func hintOutline(cell: CGFloat) -> some View {
-        if let hint = session.hint, !hidden {
-            let corner: CGFloat = theme.isPixel ? 0 : 6
-            let game = session.game
-
-            // Framing house outline (row, column, or 3×3 box) as one crisp rectangle.
-            if !hint.unitCells.isEmpty {
-                let rows = hint.unitCells.map(Board.row)
-                let cols = hint.unitCells.map(Board.col)
-                if let minR = rows.min(), let maxR = rows.max(), let minC = cols.min(), let maxC = cols.max() {
-                    let inset: CGFloat = 1
-                    RoundedRectangle(cornerRadius: corner, style: .continuous)
-                        .strokeBorder(theme.palette.accent.opacity(0.55), lineWidth: 2)
-                        .frame(
-                            width: CGFloat(maxC - minC + 1) * cell - inset * 2,
-                            height: CGFloat(maxR - minR + 1) * cell - inset * 2
-                        )
-                        .offset(x: CGFloat(minC) * cell + inset, y: CGFloat(minR) * cell + inset)
-                        .transition(.opacity)
-                }
-            }
-
-            // Wrong cells flagged by a mistake hint.
-            ForEach(Array(hint.mistakeCells).sorted(), id: \.self) { index in
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .strokeBorder(theme.palette.error, lineWidth: 2.2)
-                    .frame(width: cell - 3, height: cell - 3)
-                    .offset(x: CGFloat(Board.col(index)) * cell + 1.5, y: CGFloat(Board.row(index)) * cell + 1.5)
-                    .transition(.opacity)
-            }
-
-            // Pattern cells (solid accent) and blocking proof digits (soft accent).
-            ForEach(Array(hint.patternCells).sorted(), id: \.self) { index in
-                let isFilledProof = game.digit(at: index) != 0
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .strokeBorder(
-                        theme.palette.accent.opacity(isFilledProof ? 0.65 : 1.0),
-                        lineWidth: isFilledProof ? 1.5 : 2
-                    )
-                    .frame(width: cell - 3, height: cell - 3)
-                    .offset(x: CGFloat(Board.col(index)) * cell + 1.5, y: CGFloat(Board.row(index)) * cell + 1.5)
-                    .transition(.opacity)
-            }
-
-            // Affected elimination cells outside the pattern (dashed error border).
-            let pureAffected = hint.affectedCells.subtracting(hint.patternCells)
-            ForEach(Array(pureAffected).sorted(), id: \.self) { index in
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .strokeBorder(theme.palette.error.opacity(0.75), style: StrokeStyle(lineWidth: 1.75, dash: [4, 3]))
-                    .frame(width: cell - 3, height: cell - 3)
-                    .offset(x: CGFloat(Board.col(index)) * cell + 1.5, y: CGFloat(Board.row(index)) * cell + 1.5)
-                    .transition(.opacity)
-            }
-
-            // Primary placement / reveal target cell.
-            if let target = hint.targetCell {
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .strokeBorder(theme.palette.accent, lineWidth: 2.5)
-                    .frame(width: cell - 2.5, height: cell - 2.5)
-                    .offset(x: CGFloat(Board.col(target)) * cell + 1.25, y: CGFloat(Board.row(target)) * cell + 1.25)
-                    .transition(.opacity)
-            }
-        }
-    }
-
     private func digits(cell: CGFloat) -> some View {
         let game = session.game
         let selected = game.selected
@@ -237,10 +171,87 @@ struct BoardView: View {
     }
 }
 
+/// What a hint points at, drawn over the board: its house, the pattern, the cells it clears, the target.
+struct HintOverlay: View {
+    @Environment(\.theme) private var theme
+    let hint: Hint
+    let cell: CGFloat
+    /// The digit a cell holds, 0 when open.
+    let digit: (Int) -> Int
+
+    var body: some View {
+        let corner: CGFloat = theme.isPixel ? 0 : 6
+
+        // Framing house outline (row, column, or 3×3 box) as one crisp rectangle.
+        if !hint.unitCells.isEmpty {
+            let rows = hint.unitCells.map(Board.row)
+            let cols = hint.unitCells.map(Board.col)
+            if let minR = rows.min(), let maxR = rows.max(), let minC = cols.min(), let maxC = cols.max() {
+                let inset: CGFloat = 1
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .strokeBorder(theme.palette.accent.opacity(0.55), lineWidth: 2)
+                    .frame(
+                        width: CGFloat(maxC - minC + 1) * cell - inset * 2,
+                        height: CGFloat(maxR - minR + 1) * cell - inset * 2
+                    )
+                    .offset(x: CGFloat(minC) * cell + inset, y: CGFloat(minR) * cell + inset)
+                    .transition(.opacity)
+            }
+        }
+
+        // Wrong cells flagged by a mistake hint.
+        ForEach(Array(hint.mistakeCells).sorted(), id: \.self) { index in
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(theme.palette.error, lineWidth: 2.2)
+                .frame(width: cell - 3, height: cell - 3)
+                .offset(x: CGFloat(Board.col(index)) * cell + 1.5, y: CGFloat(Board.row(index)) * cell + 1.5)
+                .transition(.opacity)
+        }
+
+        // Pattern cells (solid accent) and blocking proof digits (soft accent).
+        ForEach(Array(hint.patternCells).sorted(), id: \.self) { index in
+            let isFilledProof = digit(index) != 0
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(
+                    theme.palette.accent.opacity(isFilledProof ? 0.65 : 1.0),
+                    lineWidth: isFilledProof ? 1.5 : 2
+                )
+                .frame(width: cell - 3, height: cell - 3)
+                .offset(x: CGFloat(Board.col(index)) * cell + 1.5, y: CGFloat(Board.row(index)) * cell + 1.5)
+                .transition(.opacity)
+        }
+
+        // Affected elimination cells outside the pattern (dashed error border).
+        let pureAffected = hint.affectedCells.subtracting(hint.patternCells)
+        ForEach(Array(pureAffected).sorted(), id: \.self) { index in
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(theme.palette.error.opacity(0.75), style: StrokeStyle(lineWidth: 1.75, dash: [4, 3]))
+                .frame(width: cell - 3, height: cell - 3)
+                .offset(x: CGFloat(Board.col(index)) * cell + 1.5, y: CGFloat(Board.row(index)) * cell + 1.5)
+                .transition(.opacity)
+        }
+
+        // Primary placement / reveal target cell.
+        if let target = hint.targetCell {
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(theme.palette.accent, lineWidth: 2.5)
+                .frame(width: cell - 2.5, height: cell - 2.5)
+                .offset(x: CGFloat(Board.col(target)) * cell + 1.25, y: CGFloat(Board.row(target)) * cell + 1.25)
+                .transition(.opacity)
+        }
+    }
+}
+
+extension Theme {
+    var boardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: style == .clean ? 10 : isPixel ? 0 : 2, style: .continuous)
+    }
+}
+
 // MARK: - Cell layers
 
 /// Nine rows of nine, laid out for real so each cell's frame (and VoiceOver focus) is where it is drawn.
-private struct CellGrid<Cell: View>: View {
+struct CellGrid<Cell: View>: View {
     @ViewBuilder let cell: (Int) -> Cell
 
     var body: some View {
@@ -256,7 +267,7 @@ private struct CellGrid<Cell: View>: View {
     }
 }
 
-private struct CellBackground: View {
+struct CellBackground: View {
     @Environment(\.theme) private var theme
     let fill: Color
     let pulseTrigger: Int
@@ -289,7 +300,7 @@ private struct CellBackground: View {
     }
 }
 
-private struct CellContent: View {
+struct CellContent: View {
     @Environment(\.theme) private var theme
     let index: Int
     let digit: Int
@@ -499,7 +510,7 @@ private struct NotesGrid: View {
 }
 
 /// Thin rules between cells, heavy rules between boxes.
-private struct GridLines: View {
+struct GridLines: View {
     let theme: Theme
 
     var body: some View {

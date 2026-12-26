@@ -12,13 +12,15 @@ struct PadView: View {
     /// Where a hint is shown: in the tools' place on a phone, so neither the board nor the keys move
     /// for it. False where the hint has room of its own (a wide window).
     var hintReplacesTools = false
+    /// Opens the lesson on the technique a hint uses.
+    var onExplain: (Technique) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 12) {
             if hintReplacesTools {
                 ZStack(alignment: .bottom) {
                     if let hint = session.hint {
-                        HintBanner(hint: hint, session: session)
+                        HintBanner(hint: hint, session: session, onExplain: onExplain)
                             .padding(.horizontal, 4)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     } else {
@@ -284,6 +286,7 @@ struct HintBanner: View {
     @Environment(\.theme) private var theme
     let hint: Hint
     let session: GameSession
+    var onExplain: (Technique) -> Void = { _ in }
 
     var body: some View {
         let corner: CGFloat = theme.isPixel ? 3 : 18
@@ -295,6 +298,17 @@ struct HintBanner: View {
                 Text(title)
                     .font(theme.uiFont(14, weight: .semibold))
                     .foregroundStyle(theme.palette.ink)
+                if let technique = hint.step?.technique {
+                    Button { onExplain(technique) } label: {
+                        Image(systemName: "questionmark.circle")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(theme.palette.inkSoft)
+                            .frame(width: 28, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press(haptic: nil))
+                    .accessibilityLabel("\(technique.title), how it works")
+                }
                 if let progress {
                     stepDots(current: progress.current, total: progress.total)
                 }

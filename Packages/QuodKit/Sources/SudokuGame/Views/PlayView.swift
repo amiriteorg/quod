@@ -54,6 +54,7 @@ struct PlayView: View {
     @State private var result: SudokuStore.Result?
     @State private var rank: ScoreResult?
     @State private var showSettings = false
+    @State private var lesson: Technique?
     @State private var confirmRestart = false
     @State private var notQuiteVisible = false
     @State private var advancing = false
@@ -84,13 +85,19 @@ struct PlayView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .sheet(isPresented: $showSettings) { SudokuSettingsView() }
+        // Reading up on a technique stops the clock: the lesson covers the board.
+        .sheet(item: $lesson) { LessonView(technique: $0) }
+        .onChange(of: lesson) { _, open in
+            session.setActive(open == nil && scenePhase == .active)
+            if open == nil { focused = true }
+        }
         .confirmationDialog("Start this puzzle again?", isPresented: $confirmRestart, titleVisibility: .visible) {
             Button("Restart", role: .destructive) { withAnimation { session.restart() } }
         } message: {
             Text("Your digits and notes will be cleared. The clock keeps running.")
         }
         .onChange(of: scenePhase) { _, phase in
-            session.setActive(phase == .active)
+            session.setActive(phase == .active && lesson == nil)
             // Leaving the app pauses the game, so the player comes back to the paused card.
             if phase == .background {
                 session.pause()
@@ -200,7 +207,7 @@ struct PlayView: View {
                 #endif
                 Spacer(minLength: 0)
                 if let hint = session.hint {
-                    HintBanner(hint: hint, session: session)
+                    HintBanner(hint: hint, session: session, onExplain: { lesson = $0 })
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
                 pad(hintReplacesTools: false)
@@ -216,7 +223,7 @@ struct PlayView: View {
     }
 
     private func pad(hintReplacesTools: Bool) -> some View {
-        PadView(session: session, prefs: prefs, hintReplacesTools: hintReplacesTools)
+        PadView(session: session, prefs: prefs, hintReplacesTools: hintReplacesTools, onExplain: { lesson = $0 })
             .disabled(session.isPaused || session.isSolved)
             .opacity(session.isSolved ? 0.4 : 1)
     }

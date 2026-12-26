@@ -16,6 +16,9 @@ struct PlayHost: View {
     }
 }
 
+/// Pushes the techniques from Today.
+struct LearnRoute: Hashable {}
+
 struct TodayView: View {
     @Environment(\.theme) private var theme
     @State private var router = SudokuRouter()
@@ -36,6 +39,9 @@ struct TodayView: View {
                         continueCard(open)
                     }
                     practice
+                    NavigationLink(value: LearnRoute()) { LearnCard(learn: .shared) }
+                        .buttonStyle(.press(scale: 0.98))
+                        .accessibilityIdentifier("learn")
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
@@ -45,6 +51,8 @@ struct TodayView: View {
             .scrollIndicators(.hidden)
             .background(ThemedBackground())
             .toolbar(.hidden, for: .navigationBar)
+            .statusBarBacking()
+            .navigationDestination(for: LearnRoute.self) { _ in LearnView(learn: .shared) }
             .fullScreenCover(item: $router.presented) { route in
                 PlayCover(route: route, zoom: zoom, sourceID: router.sourceID)
                     .environment(router)

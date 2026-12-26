@@ -21,7 +21,7 @@ public enum Difficulty: String, CaseIterable, Codable, Sendable, Identifiable {
 }
 
 /// Human solving techniques, in the order the grader tries them.
-public enum Technique: String, CaseIterable, Codable, Sendable, Comparable {
+public enum Technique: String, CaseIterable, Codable, Sendable, Comparable, Identifiable {
     case nakedSingle = "naked-single"
     case hiddenSingle = "hidden-single"
     case nakedPair = "naked-pair"
@@ -34,6 +34,7 @@ public enum Technique: String, CaseIterable, Codable, Sendable, Comparable {
     case yWing = "y-wing"
     case swordfish
 
+    public var id: String { rawValue }
     public var rank: Int { Technique.allCases.firstIndex(of: self)! + 1 }
 
     public static func < (lhs: Technique, rhs: Technique) -> Bool { lhs.rank < rhs.rank }
