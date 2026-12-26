@@ -40,6 +40,7 @@ class SudokuPreferences(private val defaults: KeyValueStore = InMemoryKeyValueSt
         val highlightSame: Boolean,
         val autoCleanNotes: Boolean,
         val dimFinishedDigits: Boolean,
+        val numberFirst: Boolean,
         val keyCount: KeyCount,
     )
 
@@ -77,6 +78,10 @@ class SudokuPreferences(private val defaults: KeyValueStore = InMemoryKeyValueSt
     var dimFinishedDigits: Boolean = defaults.getBoolean(Keys.dimFinishedDigits) ?: true
         set(value) { field = value; defaults.putBoolean(Keys.dimFinishedDigits, value); publish() }
 
+    /** Pick a number, then tap the cells it goes in, instead of picking the cell first. */
+    var numberFirst: Boolean = defaults.getBoolean(Keys.numberFirst) ?: false
+        set(value) { field = value; defaults.putBoolean(Keys.numberFirst, value); publish() }
+
     /** Whether the number keys count remaining, placed, or nothing. */
     var keyCount: KeyCount = KeyCount.of(defaults.getString(Keys.keyCount)) ?: KeyCount.Remaining
         set(value) { field = value; defaults.putString(Keys.keyCount, value.rawValue); publish() }
@@ -85,7 +90,7 @@ class SudokuPreferences(private val defaults: KeyValueStore = InMemoryKeyValueSt
     val state: StateFlow<State> = _state.asStateFlow()
 
     private fun snapshot() = State(
-        showTimer, checkMistakes, highlightConflicts, highlightHouse, highlightSame, autoCleanNotes, dimFinishedDigits, keyCount,
+        showTimer, checkMistakes, highlightConflicts, highlightHouse, highlightSame, autoCleanNotes, dimFinishedDigits, numberFirst, keyCount,
     )
 
     private fun publish() {
@@ -100,6 +105,7 @@ class SudokuPreferences(private val defaults: KeyValueStore = InMemoryKeyValueSt
         const val highlightSame = "sudoku.highlightSame"
         const val autoCleanNotes = "sudoku.autoCleanNotes"
         const val dimFinishedDigits = "sudoku.dimFinishedDigits"
+        const val numberFirst = "sudoku.numberFirst"
         const val keyCount = "sudoku.keyCount"
     }
 }

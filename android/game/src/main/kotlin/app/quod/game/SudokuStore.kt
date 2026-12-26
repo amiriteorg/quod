@@ -506,6 +506,7 @@ class SudokuStore(
             showTimer = prefs.showTimer, checkMistakes = prefs.checkMistakes, highlightConflicts = prefs.highlightConflicts,
             highlightHouse = prefs.highlightHouse, highlightSame = prefs.highlightSame,
             autoCleanNotes = prefs.autoCleanNotes, dimFinishedDigits = prefs.dimFinishedDigits, keyCount = prefs.keyCount,
+            numberFirst = prefs.numberFirst,
             reminder = reminder,
         ),
     )

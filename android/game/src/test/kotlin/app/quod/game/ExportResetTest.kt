@@ -40,7 +40,7 @@ class ExportResetTest {
     @Test fun exportsRecordsMetaProfileAndSettings() {
         val store = seededStore()
         val settings = QuodSettings(InMemoryKeyValueStore()).apply { style = BoardStyle.Pixel }
-        val prefs = SudokuPreferences(InMemoryKeyValueStore()).apply { checkMistakes = false }
+        val prefs = SudokuPreferences(InMemoryKeyValueStore()).apply { checkMistakes = false; numberFirst = true }
         val reminder = QuodExport.Settings.Reminder.default.copy(hour = 7)
         val now = Instant.ofEpochSecond(1_801_000_000)
 
@@ -58,6 +58,7 @@ class ExportResetTest {
         assertEquals(BoardStyle.Pixel, export.settings.style)
         assertFalse(export.settings.checkMistakes)
         assertTrue("The effective value, not the raw choice", export.settings.highlightConflicts)
+        assertEquals(true, export.settings.numberFirst)
         assertEquals(QuodExport.Settings.Reminder(on = false, hour = 7, minute = 0), export.settings.reminder)
     }
 

@@ -190,6 +190,8 @@ class GameSession(
         val resumedAt: Instant?,
         val canUndo: Boolean,
         val canRedo: Boolean,
+        /** The digit picked up from the keypad when numbers come first, waiting for the cells it goes in. */
+        val armedDigit: Int? = null,
     ) {
         val selected: Int? get() = game.selected
         val isClockRunning: Boolean get() = resumedAt != null
@@ -197,8 +199,11 @@ class GameSession(
         /** Seconds on the clock at [now]; tick it from the UI while [isClockRunning]. */
         fun elapsed(now: Instant): Double = game.elapsed + secondsSince(resumedAt, now)
 
-        /** The digit under the selection, which the board highlights everywhere. */
-        val focusDigit: Int? get() = focusDigit(game)
+        /**
+         * The picked-up digit, or the one under the selection: the board highlights it everywhere.
+         * A hint has its own highlights, so a picked-up digit steps back while one is open.
+         */
+        val focusDigit: Int? get() = armedDigit?.takeIf { hint == null } ?: focusDigit(game)
 
         /** Digits with all nine placed and none clashing. */
         val finishedDigits: Set<Int> get() = finishedDigits(game)
@@ -242,6 +247,7 @@ class GameSession(
     private var resumedAt: Instant? = null
     /** Moves undone since the last new one, for redo. Kept in memory only. */
     private val redoStack = ArrayList<Move>()
+    private var armed: Int? = null
     private var isActive = true
     private var isAbandoned = false
     /** The digits as last written to the solve log, to tell what a move changed. */
@@ -261,8 +267,11 @@ class GameSession(
 
     val selected: Int? get() = game.selected
 
-    /** The digit under the selection, which the board highlights everywhere. */
-    val focusDigit: Int? get() = focusDigit(game)
+    /** The digit picked up from the keypad when numbers come first, waiting for the cells it goes in. */
+    val armedDigit: Int? get() = if (prefs.numberFirst && canPlay) armed else null
+
+    /** The picked-up digit, or the one under the selection: the board highlights it everywhere. */
+    val focusDigit: Int? get() = armedDigit?.takeIf { hint == null } ?: focusDigit(game)
 
     /** Never less than what is banked, even if the device's clock is set back mid-game. */
     fun elapsed(at: Instant = clock.now()): Double = game.elapsed + secondsSince(resumedAt, at)
@@ -406,6 +415,65 @@ class GameSession(
         }
         write(digit, cell)
     }
+
+    /**
+     * A key on the number pad. Cell first, it writes in the selected cell; number first, it picks the
+     * digit up, or puts it down again. (A keyboard always writes: see [enter].)
+     */
+    fun press(digit: Int) = mutating {
+        if (!prefs.numberFirst) {
+            enter(digit)
+            return@mutating
+        }
+        if (!canPlay) return@mutating
+        if (armed == digit) {
+            armed = null
+        } else if (mode == InputMode.Pen && prefs.checkMistakes && digit in finishedDigits) {
+            feedback(Haptics.Event.Deny)
+            return@mutating
+        } else {
+            armed = digit
+            game = game.copy(selected = null)
+        }
+        feedback(Haptics.Event.Tick)
+    }
+
+    /** A long press on a number key: a pencil mark for one digit without a trip to the Notes switch. */
+    fun hold(digit: Int) = mutating {
+        if (!prefs.numberFirst) {
+            toggleNote(digit)
+            return@mutating
+        }
+        if (!canPlay) return@mutating
+        mode = InputMode.Pencil
+        armed = digit
+        game = game.copy(selected = null)
+        feedback(Haptics.Event.Toggle)
+    }
+
+    /**
+     * A tap on the board. With a digit picked up it goes in an open cell; on a cell that already holds
+     * a digit, that digit is picked up instead, so nothing right is ever written over by a stray tap.
+     */
+    fun tap(cell: Int) = mutating {
+        val digit = armedDigit
+        if (digit == null) {
+            select(cell)
+            return@mutating
+        }
+        select(cell, haptic = false)
+        val held = game.digit(cell)
+        if (held == 0 || (prefs.checkMistakes && game.isWrong(cell) && held != digit)) {
+            enter(digit)
+            if (mode == InputMode.Pen && digit in finishedDigits) armed = null
+        } else if (held != digit) {
+            armed = held
+            feedback(Haptics.Event.Tick)
+        }
+    }
+
+    /** Publish again after a play setting this session reads has changed (number first turned on or off). */
+    fun refresh() = mutating { }
 
     /** Toggles a pencil mark whatever the mode (Shift or Option with a digit). */
     fun note(digit: Int) = mutating {
@@ -660,6 +728,7 @@ class GameSession(
         isSolved = false
         hint = null
         mode = InputMode.Pen
+        armed = null
         redoStack.clear()
         feedback(Haptics.Event.Undo)
         syncClock()
@@ -894,6 +963,7 @@ class GameSession(
         resumedAt = resumedAt,
         canUndo = canUndo,
         canRedo = canRedo,
+        armedDigit = armedDigit,
     )
 
     private fun publish() {
