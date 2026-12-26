@@ -4,8 +4,10 @@ A native Kotlin + Jetpack Compose port of the iPhone app (`../Packages/QuodKit`)
 offline game:
 - daily puzzles, the same grids as iPhone and the server;
 - practice by difficulty;
-- notes, hints from the real grader, and mistakes;
-- stats, streaks, bests, trophies, history and the archive;
+- notes, hints from the real grader, and mistakes; cell first or number first;
+- lessons on all eleven techniques, from Today or from a hint;
+- looking back on a solve: the replay, its pace and its longest pause, and a picture of it to share;
+- stats, streaks, bests, trophies, history, the last year and the archive;
 - themes and Night, haptics, export and reset.
 
 Phase 2 adds the online features, against the same `api.quod.app` as iPhone so one account works
@@ -37,6 +39,10 @@ regenerates the parity fixtures from `server/src/engine`: run
 
 **Saved games, records and exports must encode exactly as the Swift app's.** Always encode
 through `SwiftJson`; `JsonCompatTest` pins the format.
+
+Files are written on a thread of their own (`WriteBehindStorage`). How a puzzle was solved
+(`sudoku/solves/`) and the lessons found (`sudoku/learn.json`) are never sent to the server; only
+the phone's own backup carries them.
 
 ## Online
 
