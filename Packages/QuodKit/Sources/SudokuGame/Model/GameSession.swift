@@ -131,6 +131,17 @@ public struct Hint: Equatable, Sendable {
         return s.eliminatedMask(at: cell)
     }
 
+    /// The cells the hint is about: where asking again means asking for this same hint.
+    var subjectCells: Set<Int> {
+        switch kind {
+        case let .mistake(cells): return Set(cells)
+        case let .reveal(cell, _, _): return [cell]
+        case let .steps(steps, index, _):
+            if let placement = steps[index].placement { return [placement.cell] }
+            return Set(steps[index].patternCells).union(steps[index].affectedCells)
+        }
+    }
+
     /// Cells to outline on the board.
     public var cells: Set<Int> {
         switch kind {
@@ -161,7 +172,9 @@ public final class GameSession {
     public private(set) var cellShake: [Int] = Array(repeating: 0, count: 81)
     /// Bumped when the grid is full but not right (with mistake marks off).
     public private(set) var notQuite = 0
-    public private(set) var hint: Hint?
+    public private(set) var hint: Hint? {
+        didSet { if let hint { paidHint = (game.board, hint) } }
+    }
     public private(set) var isPaused = false
     public private(set) var isSolved = false
 
@@ -169,9 +182,12 @@ public final class GameSession {
     @ObservationIgnored private let feedback: (Haptics.Event) -> Void
     @ObservationIgnored private let persist: (SavedGame) -> Void
     @ObservationIgnored private var resumedAt: Date?
+    /// The last hint shown and the board it was about. Closing a hint and asking again is free.
+    @ObservationIgnored private var paidHint: (board: [Int], hint: Hint)?
     /// Moves undone since the last new one, for redo. Kept in memory only.
     private var redoStack: [Move] = []
     @ObservationIgnored private var isActive = true
+    @ObservationIgnored private var isAbandoned = false
 
     private static let historyCap = 400
 
@@ -201,14 +217,21 @@ public final class GameSession {
     }
 
     public func elapsed(at date: Date = Date()) -> TimeInterval {
-        game.elapsed + (resumedAt.map { date.timeIntervalSince($0) } ?? 0)
+        // Never less than what is banked, even if the device's clock is set back mid-game.
+        game.elapsed + (resumedAt.map { max(0, date.timeIntervalSince($0)) } ?? 0)
+    }
+
+    /// When the clock would have read 0:00, so a display can tick on the clock's own seconds.
+    public var clockOrigin: Date {
+        let now = Date()
+        return now.addingTimeInterval(-elapsed(at: now))
     }
 
     public var isClockRunning: Bool { resumedAt != nil }
 
     private var canPlay: Bool { !isPaused && !isSolved }
 
-    /// Digits with all nine placed and none clashing.
+    /// Digits with all nine placed and none clashing. Every row already has one, so a tenth can only clash.
     public var finishedDigits: Set<Int> {
         let counts = game.digitCounts
         return Set((1...9).filter { d in
@@ -245,7 +268,7 @@ public final class GameSession {
         if shouldRun, resumedAt == nil {
             resumedAt = Date()
         } else if !shouldRun, let started = resumedAt {
-            game.elapsed += Date().timeIntervalSince(started)
+            game.elapsed += max(0, Date().timeIntervalSince(started))
             resumedAt = nil
             commit()
         }
@@ -323,6 +346,9 @@ public final class GameSession {
         if mode == .pencil { toggleNote(digit, at: cell); return }
         // Writing the digit a cell already holds does nothing; a double tap must not erase it.
         if game.values[cell] == digit { return }
+        // A finished digit has nowhere left to go: a slip on its faded key is not a mistake. With marks
+        // off the board takes whatever is written and says nothing until it is full.
+        if prefs.checkMistakes, finishedDigits.contains(digit) { feedback(.deny); return }
         write(digit, at: cell)
     }
 
@@ -567,37 +593,57 @@ public final class GameSession {
     public func requestHint() {
         guard canPlay else { return }
         if hint != nil { hint = nil; return }
-        game.hintsUsed += 1
         feedback(.press)
+        if let again = paidHintAgain {
+            show(again)
+            return
+        }
+        game.hintsUsed += 1
+        show(nextHint())
+        commit()
+    }
+
+    /// The last hint, when the board has not changed since and the player has not asked about another cell.
+    private var paidHintAgain: Hint? {
+        guard let paidHint, paidHint.board == game.board else { return nil }
+        let subject = paidHint.hint.subjectCells
+        return game.selected.map(subject.contains) ?? true ? paidHint.hint : nil
+    }
+
+    private func nextHint() -> Hint {
         var wrong = (0..<81).filter(game.isWrong)
         if !wrong.isEmpty {
-            if let s = game.selected, let idx = wrong.firstIndex(of: s), idx > 0 {
-                wrong.swapAt(0, idx)
-            }
-            hint = Hint(kind: .mistake(cells: wrong))
-            game.selected = wrong[0]
-        } else {
-            let steps = Grader.hintSteps(game.board, preferredCell: game.selected)
-            if steps.isEmpty {
-                let cell = game.selected.flatMap { game.digit(at: $0) == 0 ? $0 : nil }
-                    ?? (0..<81).first { game.digit(at: $0) == 0 } ?? 0
-                hint = Hint(kind: .reveal(cell: cell, digit: game.solution[cell], stage: .nudge))
-                game.selected = cell
-            } else if steps[0].placement != nil {
-                // Single-step placement opens with a gentle nudge so the player can spot the answer first.
-                hint = Hint(kind: .steps(steps, index: 0, stage: .nudge))
-                if steps[0].technique == .hiddenSingle {
-                    game.selected = nil
-                } else {
-                    game.selected = steps[0].placement?.cell
-                }
-            } else {
-                // Multi-step elimination chains open directly in detail with pattern & struck-out marks visible.
-                hint = Hint(kind: .steps(steps, index: 0, stage: .detail))
-                game.selected = nil
-            }
+            if let s = game.selected, let idx = wrong.firstIndex(of: s), idx > 0 { wrong.swapAt(0, idx) }
+            return Hint(kind: .mistake(cells: wrong))
         }
-        commit()
+        let chain = Grader.hintSteps(game.board, preferredCell: game.selected)
+        // Start past what the player has already crossed off; the placement at the end always stays.
+        let steps = Array(chain.drop { $0.placement == nil && isCrossedOff($0) })
+        guard let first = steps.first else {
+            let cell = game.selected.flatMap { game.digit(at: $0) == 0 ? $0 : nil }
+                ?? (0..<81).first { game.digit(at: $0) == 0 } ?? 0
+            return Hint(kind: .reveal(cell: cell, digit: game.solution[cell], stage: .nudge))
+        }
+        // A placement opens with a gentle nudge so the player can spot the answer first; an elimination
+        // opens in detail, with its pattern and struck-out marks visible.
+        return Hint(kind: .steps(steps, index: 0, stage: first.placement == nil ? .detail : .nudge))
+    }
+
+    /// Shows a hint and moves the selection to what it is about, or away when that would give it away.
+    private func show(_ next: Hint) {
+        hint = next
+        switch next.kind {
+        case let .mistake(cells): game.selected = cells.first
+        case .reveal, .steps: game.selected = next.targetCell
+        }
+    }
+
+    /// True when the player's notes already show everything a step would rule out.
+    private func isCrossedOff(_ step: Step) -> Bool {
+        step.eliminations.allSatisfy { elim in
+            let shown = game.displayedNotes(at: elim.cell)
+            return shown != 0 && shown & Board.bit(elim.digit) == 0
+        }
     }
 
     /// True when advancing an elimination step will visibly cross off at least one displayed note.
@@ -709,7 +755,13 @@ public final class GameSession {
         if game.history.count > Self.historyCap { game.history.removeFirst(game.history.count - Self.historyCap) }
     }
 
+    /// Stop saving: the store has let go of this game, and the screen closing must not bring it back.
+    public func abandon() {
+        isAbandoned = true
+    }
+
     private func commit() {
+        guard !isAbandoned else { return }
         var snapshot = game
         snapshot.elapsed = elapsed()
         persist(snapshot)
