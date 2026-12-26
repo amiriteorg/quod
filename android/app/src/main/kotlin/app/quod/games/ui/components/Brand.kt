@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -22,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.quod.game.Tint
+import app.quod.games.ui.theme.QuodTheme
 import app.quod.games.ui.theme.hex
 import app.quod.games.ui.theme.swatch
 import app.quod.games.ui.theme.theme
@@ -95,42 +97,43 @@ fun QuodWordmark(height: Dp, modifier: Modifier = Modifier) {
     val cellPx = max(1f, floor(with(density) { height.toPx() } / 6f))
     val columns = wordmarkRows[0].length
     val t = theme
-    val ink = t.palette.ink
     val widthDp = with(density) { (cellPx * columns).toDp() }
     val heightDp = with(density) { (cellPx * 6).toDp() }
     Canvas(
         modifier
             .size(widthDp, heightDp)
             .semantics { contentDescription = "Quod"; heading() },
-    ) {
-        val cell = cellPx
-        val depth = (cell * 0.315f).roundToInt().toFloat()
-        fun at(r: Int, c: Int): Char = wordmarkRows.getOrNull(r)?.getOrNull(c) ?: '.'
-        val inkPath = Path()
-        val front = Path()
-        val top = Path()
-        val side = Path()
-        for (r in wordmarkRows.indices) for (c in wordmarkRows[r].indices) {
-            val x = c * cell
-            val y = r * cell
-            when (at(r, c)) {
-                '#' -> inkPath.addRect(Rect(Offset(x, y), Size(cell, cell)))
-                '*' -> {
-                    front.addRect(Rect(Offset(x, y), Size(cell, cell)))
-                    if (at(r - 1, c) != '*') {
-                        top.moveTo(x, y); top.lineTo(x + cell, y); top.lineTo(x + cell + depth, y - depth); top.lineTo(x + depth, y - depth); top.close()
-                    }
-                    if (at(r, c + 1) != '*') {
-                        side.moveTo(x + cell, y); side.lineTo(x + cell + depth, y - depth); side.lineTo(x + cell + depth, y + cell - depth); side.lineTo(x + cell, y + cell); side.close()
-                    }
+    ) { drawWordmark(cellPx, t) }
+}
+
+/** The wordmark with [cell] pixels to a square, from the top left. */
+internal fun DrawScope.drawWordmark(cell: Float, t: QuodTheme) {
+    val depth = (cell * 0.315f).roundToInt().toFloat()
+    fun at(r: Int, c: Int): Char = wordmarkRows.getOrNull(r)?.getOrNull(c) ?: '.'
+    val inkPath = Path()
+    val front = Path()
+    val top = Path()
+    val side = Path()
+    for (r in wordmarkRows.indices) for (c in wordmarkRows[r].indices) {
+        val x = c * cell
+        val y = r * cell
+        when (at(r, c)) {
+            '#' -> inkPath.addRect(Rect(Offset(x, y), Size(cell, cell)))
+            '*' -> {
+                front.addRect(Rect(Offset(x, y), Size(cell, cell)))
+                if (at(r - 1, c) != '*') {
+                    top.moveTo(x, y); top.lineTo(x + cell, y); top.lineTo(x + cell + depth, y - depth); top.lineTo(x + depth, y - depth); top.close()
+                }
+                if (at(r, c + 1) != '*') {
+                    side.moveTo(x + cell, y); side.lineTo(x + cell + depth, y - depth); side.lineTo(x + cell + depth, y + cell - depth); side.lineTo(x + cell, y + cell); side.close()
                 }
             }
         }
-        drawPath(top, hex(t.tint.swatch.voxelTop))
-        drawPath(side, hex(t.tint.swatch.voxelSide))
-        drawPath(inkPath, ink)
-        drawPath(front, hex(t.tint.swatch.voxelFront))
     }
+    drawPath(top, hex(t.tint.swatch.voxelTop))
+    drawPath(side, hex(t.tint.swatch.voxelSide))
+    drawPath(inkPath, t.palette.ink)
+    drawPath(front, hex(t.tint.swatch.voxelFront))
 }
 
 /** The launcher icon for a tint, drawn live: the voxel Q on the icon's near-black ground. */
