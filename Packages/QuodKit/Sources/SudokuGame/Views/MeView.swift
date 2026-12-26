@@ -40,6 +40,9 @@ struct MeView: View {
                     accomplishments
                     stickers
                     streakCard
+                    if !store.records.isEmpty {
+                        YearCard(year: PlayYear(store.records, ending: store.currentDay), today: store.currentDay)
+                    }
                     bests
                     trophies
                     accountSection
@@ -54,6 +57,7 @@ struct MeView: View {
                 store.publishWidgetSnapshot()
                 guard account.isSignedIn else { return }
                 await account.refresh()
+                await store.syncProgress()
                 await store.syncOnline(using: account)
             }
             .scrollIndicators(.hidden)
@@ -61,6 +65,7 @@ struct MeView: View {
             .navigationTitle("Me")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
+            .statusBarBacking()
             .sheet(isPresented: $editing) { ProfileEditor(profile: profile, account: account) }
             .sheet(isPresented: $signingIn) { SignInView(account: account, profile: profile, store: store) }
             .sheet(isPresented: $showBlocked) { BlockedAccountsSheet(account: account) }
@@ -450,12 +455,27 @@ struct Medallion: View {
                 Circle().strokeBorder(earned ? Color.white.opacity(0.35) : theme.palette.hairline, lineWidth: earned ? 2 : 1)
                     .padding(earned ? 3 : 0)
             }
-            Image(systemName: earned ? symbol : "lock.fill")
-                .font(.system(size: size * (earned ? 0.38 : 0.28), weight: .semibold))
+            RewardGlyph(symbol: earned ? symbol : "lock.fill", size: size * (earned ? 0.38 : 0.28))
                 .foregroundStyle(earned ? theme.palette.accentInk : theme.palette.inkFaint)
         }
         .frame(width: size, height: size)
         .shadow(color: earned ? theme.palette.accent.opacity(0.35) : .clear, radius: 8, y: 3)
+    }
+}
+
+/// A reward's symbol, or its number struck as text: "100.circle" is not in SF Symbols.
+struct RewardGlyph: View {
+    @Environment(\.theme) private var theme
+    let symbol: String
+    let size: CGFloat
+
+    var body: some View {
+        if let numeral = Trophy.numeral(symbol) {
+            Text(numeral)
+                .font(theme.clockFont(size * (numeral.count > 2 ? 0.86 : 1.05), weight: .bold))
+        } else {
+            Image(systemName: symbol).font(.system(size: size, weight: .semibold))
+        }
     }
 }
 

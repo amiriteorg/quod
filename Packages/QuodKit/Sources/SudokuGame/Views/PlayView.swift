@@ -54,6 +54,7 @@ struct PlayView: View {
     @State private var result: SudokuStore.Result?
     @State private var rank: ScoreResult?
     @State private var showSettings = false
+    @State private var lesson: Technique?
     @State private var confirmRestart = false
     @State private var notQuiteVisible = false
     @State private var advancing = false
@@ -84,15 +85,24 @@ struct PlayView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .sheet(isPresented: $showSettings) { SudokuSettingsView() }
+        // Reading up on a technique stops the clock: the lesson covers the board.
+        .sheet(item: $lesson) { LessonView(technique: $0) }
+        .onChange(of: lesson) { _, open in
+            session.setActive(open == nil && scenePhase == .active)
+            if open == nil { focused = true }
+        }
         .confirmationDialog("Start this puzzle again?", isPresented: $confirmRestart, titleVisibility: .visible) {
             Button("Restart", role: .destructive) { withAnimation { session.restart() } }
         } message: {
             Text("Your digits and notes will be cleared. The clock keeps running.")
         }
         .onChange(of: scenePhase) { _, phase in
-            session.setActive(phase == .active)
+            session.setActive(phase == .active && lesson == nil)
             // Leaving the app pauses the game, so the player comes back to the paused card.
-            if phase == .background { session.pause() }
+            if phase == .background {
+                session.pause()
+                store.settle()
+            }
         }
         .onChange(of: session.isSolved) { _, solved in if solved { finish() } }
         .onChange(of: session.notQuite) { showNotQuite() }
@@ -104,7 +114,10 @@ struct PlayView: View {
             // onDisappear stops the clock when another screen covers this one; start it again on return.
             session.setActive(scenePhase == .active)
         }
-        .onDisappear { session.setActive(false) }
+        .onDisappear {
+            session.setActive(false)
+            store.settle()
+        }
         // The board keeps the keyboard: take it back when a sheet or dialog closes.
         .onChange(of: showSettings) { _, shown in if !shown { focused = true } }
         .onChange(of: confirmRestart) { _, shown in if !shown { focused = true } }
@@ -166,15 +179,11 @@ struct PlayView: View {
                 .padding(.horizontal, 10)
                 .layoutPriority(1)
             Spacer(minLength: 10)
-            if let hint = session.hint {
-                HintBanner(hint: hint, session: session)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 10)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            pad
+            pad(hintReplacesTools: true)
                 .padding(.horizontal, 10)
                 .padding(.bottom, 6)
+                // Before the spacers, so the keys are full height wherever there is room.
+                .layoutPriority(0.5)
         }
     }
 
@@ -198,10 +207,10 @@ struct PlayView: View {
                 #endif
                 Spacer(minLength: 0)
                 if let hint = session.hint {
-                    HintBanner(hint: hint, session: session)
+                    HintBanner(hint: hint, session: session, onExplain: { lesson = $0 })
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
-                pad
+                pad(hintReplacesTools: false)
             }
             .frame(width: column, height: side)
         }
@@ -213,8 +222,8 @@ struct PlayView: View {
             .overlay { if session.isPaused { pausedCard } }
     }
 
-    private var pad: some View {
-        PadView(session: session, prefs: prefs)
+    private func pad(hintReplacesTools: Bool) -> some View {
+        PadView(session: session, prefs: prefs, hintReplacesTools: hintReplacesTools, onExplain: { lesson = $0 })
             .disabled(session.isPaused || session.isSolved)
             .opacity(session.isSolved ? 0.4 : 1)
     }
@@ -293,7 +302,8 @@ struct PlayView: View {
     }
 
     private func clock(size: CGFloat, color: Color) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        // Ticks on the clock's own seconds (a hair after, so rounding never shows the one before).
+        TimelineView(.periodic(from: session.clockOrigin.addingTimeInterval(0.01), by: 1)) { context in
             Text(Clock.format(session.elapsed(at: context.date)))
                 .font(theme.clockFont(size, weight: .medium))
                 .foregroundStyle(color)
@@ -380,12 +390,13 @@ struct PlayView: View {
     private func next() {
         guard !advancing else { return }
         advancing = true
-        let difficulty = session.game.difficulty
         switch session.game.kind {
         case .practice:
             Task { @MainActor in
-                let game = await store.practice(difficulty, fresh: true)
-                router.replace(with: game)
+                let current = session.snapshot
+                // The store lets go of an untouched puzzle; this screen must not save it back as it closes.
+                if current.isUntouched { session.abandon() }
+                router.replace(with: await store.nextPractice(after: current))
             }
         case let .daily(day):
             let open = Difficulty.allCases.first { !isSolved(day, $0) }

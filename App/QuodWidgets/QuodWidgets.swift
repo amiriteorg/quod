@@ -173,7 +173,7 @@ private struct StreakWidgetView: View {
                     .foregroundStyle(theme.palette.ink)
                     .minimumScaleFactor(0.6)
             }
-            Text(streak == 1 ? "day streak" : "day streak")
+            Text("day streak")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(theme.palette.inkSoft)
 
@@ -211,7 +211,7 @@ private struct StreakWidgetView: View {
             HStack(spacing: 4) {
                 Image(systemName: entry.effectiveDoneToday ? "flame.fill" : "flame")
                     .font(.system(size: 13, weight: .bold))
-                Text("\(entry.effectiveStreak) day streak")
+                Text("\(entry.effectiveStreak)-day streak")
                     .font(.system(size: 14, weight: .bold))
             }
             Text(entry.effectiveDoneToday

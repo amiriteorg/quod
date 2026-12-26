@@ -93,25 +93,30 @@ public struct SudokuRootView: View {
         }
         .onOpenURL { url in
             guard url.scheme == "quod" else { return }
-            switch url.host {
-            case "daily":
-                tab = 0
-                if let diff = Difficulty(rawValue: url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))) {
-                    DeepLinkRouter.shared.pendingDaily = diff
-                }
-            case "streak":
-                tab = 3
-            case "friends", "leaderboard":
-                tab = 2
-            default:
-                tab = 0
-            }
+            follow(url)
         }
         .task {
             await syncAccountState()
         }
         .settingsCommand($showSettings)
         .housekeeping(store: store)
+    }
+
+    /// Go where a widget points, whatever is open. A puzzle or sheet left up would hide the tab
+    /// behind it, and a second puzzle cannot open over it, so those close first.
+    private func follow(_ url: URL) {
+        let level = url.host == "daily"
+            ? Difficulty(rawValue: url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))) : nil
+        // The puzzle it asks for is already up: leave it, and its paused clock, alone.
+        if let level, Presentations.isOpen, store.openGameIDs.contains(PuzzleSeed.id(.daily(store.currentDay), level)) { return }
+        Presentations.closeAll {
+            switch url.host {
+            case "streak": tab = 3
+            case "friends", "leaderboard": tab = 2
+            default: tab = 0
+            }
+            DeepLinkRouter.shared.pendingDaily = level
+        }
     }
 
     private func syncAccountState() async {
@@ -134,6 +139,23 @@ public struct SudokuRootView: View {
             await store.pushProgress()
             grant.end()
         }
+    }
+}
+
+/// Puzzles, sheets and dialogs over the tabs.
+@MainActor
+private enum Presentations {
+    static var isOpen: Bool { root?.presentedViewController != nil }
+
+    /// Close them all, then go on. SwiftUI hears of it as if the player had closed them.
+    static func closeAll(then next: @escaping @MainActor () -> Void) {
+        guard isOpen, let root else { return next() }
+        root.dismiss(animated: false) { next() }
+    }
+
+    private static var root: UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return (scenes.first { $0.activationState != .background } ?? scenes.first)?.keyWindow?.rootViewController
     }
 }
 

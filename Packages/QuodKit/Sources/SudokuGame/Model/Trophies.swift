@@ -8,6 +8,13 @@ public struct Trophy: Identifiable, Sendable, Hashable {
     public var name: String
     public var detail: String
     public var symbol: String
+
+    /// The number in a symbol such as "100.circle", which is drawn as text: SF Symbols stop at 50.
+    static func numeral(_ symbol: String) -> String? {
+        let parts = symbol.split(separator: ".")
+        guard parts.count == 2, parts[1] == "circle", Int(parts[0]) != nil else { return nil }
+        return String(parts[0])
+    }
 }
 
 public enum Trophies {
@@ -17,7 +24,7 @@ public enum Trophies {
         Trophy(id: "medium", name: "Steady hand", detail: "Finish a medium puzzle", symbol: "hand.raised"),
         Trophy(id: "hard", name: "Deep water", detail: "Finish a hard puzzle", symbol: "water.waves"),
         Trophy(id: "daily", name: "Today, done", detail: "Finish a daily puzzle", symbol: "calendar"),
-        Trophy(id: "trio", name: "Full set", detail: "Finish all three dailies in one day", symbol: "square.stack.3d.up"),
+        Trophy(id: "trio", name: "Full set", detail: "Finish all three dailies of one day", symbol: "square.stack.3d.up"),
         Trophy(id: "streak3", name: "Three days", detail: "Reach a 3-day streak", symbol: "flame"),
         Trophy(id: "streak7", name: "A full week", detail: "Reach a 7-day streak", symbol: "flame.fill"),
         Trophy(id: "streak30", name: "A month of mornings", detail: "Reach a 30-day streak", symbol: "sunrise"),
@@ -25,9 +32,9 @@ public enum Trophies {
         Trophy(id: "clean", name: "Clean sheet", detail: "Finish with no mistakes and no hints", symbol: "checkmark.seal"),
         Trophy(id: "alone", name: "On your own", detail: "Finish a hard puzzle with no hints", symbol: "figure.walk"),
         Trophy(id: "ink", name: "Ink only", detail: "Finish medium or hard without notes", symbol: "pencil.slash"),
-        Trophy(id: "quick", name: "Quick", detail: "Finish easy in under 3 minutes", symbol: "hare"),
-        Trophy(id: "swift", name: "Swift", detail: "Finish medium in under 6 minutes", symbol: "bolt"),
-        Trophy(id: "lightning", name: "Lightning", detail: "Finish hard in under 10 minutes", symbol: "bolt.fill"),
+        Trophy(id: "quick", name: "Quick", detail: "Finish easy in under 3 minutes, no hints", symbol: "hare"),
+        Trophy(id: "swift", name: "Swift", detail: "Finish medium in under 6 minutes, no hints", symbol: "bolt"),
+        Trophy(id: "lightning", name: "Lightning", detail: "Finish hard in under 10 minutes, no hints", symbol: "bolt.fill"),
         Trophy(id: "ten", name: "Ten grids", detail: "Finish ten puzzles", symbol: "10.circle"),
         Trophy(id: "fifty", name: "Fifty grids", detail: "Finish fifty puzzles", symbol: "50.circle"),
         Trophy(id: "hundred", name: "A hundred grids", detail: "Finish a hundred puzzles", symbol: "100.circle"),
@@ -65,9 +72,9 @@ public enum Trophies {
             "clean": r.mistakes == 0 && r.hints == 0,
             "alone": r.difficulty == .hard && r.hints == 0,
             "ink": r.difficulty != .easy && !r.usedNotes && r.hints == 0,
-            "quick": r.difficulty == .easy && r.seconds < 180,
-            "swift": r.difficulty == .medium && r.seconds < 360,
-            "lightning": r.difficulty == .hard && r.seconds < 600,
+            "quick": r.difficulty == .easy && r.seconds < 180 && r.hints == 0,
+            "swift": r.difficulty == .medium && r.seconds < 360 && r.hints == 0,
+            "lightning": r.difficulty == .hard && r.seconds < 600 && r.hints == 0,
             "ten": c.solveCount >= 10,
             "fifty": c.solveCount >= 50,
             "hundred": c.solveCount >= 100,

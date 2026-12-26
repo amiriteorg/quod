@@ -140,7 +140,7 @@ struct ArchiveView: View {
         return HStack(spacing: 0) {
             summaryStat("\(any)", "days played")
             summaryStat("\(complete)", "full sets")
-            summaryStat("\(store.longestStreak)", "longest streak")
+            summaryStat("\(store.longestStreak)", "best ever streak")
         }
         .card(padding: 14)
     }
@@ -149,6 +149,8 @@ struct ArchiveView: View {
         VStack(spacing: 2) {
             Text(value).font(theme.clockFont(22, weight: .semibold)).foregroundStyle(theme.palette.ink)
             Text(label).font(theme.uiFont(12)).foregroundStyle(theme.palette.inkSoft)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity)
     }
@@ -211,6 +213,7 @@ private struct DaySheet: View {
     let day: Day
     let store: SudokuStore
     let play: (Difficulty) -> Void
+    @State private var reviewing: SolveRecord?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -225,7 +228,9 @@ private struct DaySheet: View {
             VStack(spacing: 8) {
                 ForEach(Difficulty.allCases) { difficulty in
                     let status = store.status(.daily(day), difficulty)
-                    Button { play(difficulty) } label: {
+                    Button {
+                        if let record = store.record(.daily(day), difficulty) { reviewing = record } else { play(difficulty) }
+                    } label: {
                         HStack(spacing: 14) {
                             DifficultyDots(difficulty: difficulty)
                             Text(difficulty.title)
@@ -234,9 +239,14 @@ private struct DaySheet: View {
                             Spacer()
                             switch status {
                             case let .solved(seconds):
-                                Label(Clock.format(seconds), systemImage: "checkmark.circle.fill")
-                                    .font(theme.clockFont(15, weight: .semibold))
-                                    .foregroundStyle(theme.palette.accent)
+                                HStack(spacing: 8) {
+                                    Label(Clock.format(seconds), systemImage: "checkmark.circle.fill")
+                                        .font(theme.clockFont(15, weight: .semibold))
+                                        .foregroundStyle(theme.palette.accent)
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(theme.palette.inkFaint)
+                                }
                             case let .playing(progress, elapsed):
                                 HStack(spacing: 8) {
                                     Text(Clock.format(elapsed)).font(theme.clockFont(15)).foregroundStyle(theme.palette.inkSoft)
@@ -251,18 +261,13 @@ private struct DaySheet: View {
                         .background(RoundedRectangle(cornerRadius: theme.isPixel ? 2 : 14, style: .continuous).fill(theme.palette.surface))
                     }
                     .buttonStyle(.press(scale: 0.97))
-                    .disabled(isSolved(status))
                 }
             }
         }
         .padding(24)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(ThemedBackground())
-    }
-
-    private func isSolved(_ status: SudokuStore.Status) -> Bool {
-        if case .solved = status { return true }
-        return false
+        .sheet(item: $reviewing) { ReviewView(record: $0, store: store) }
     }
 }
 #endif

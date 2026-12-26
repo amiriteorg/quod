@@ -1,4 +1,5 @@
 #if os(iOS)
+import LinkPresentation
 import UIKit
 
 /// The system share sheet, presented from whatever is on top.
@@ -22,6 +23,28 @@ enum ShareSheet {
             popover.permittedArrowDirections = []
         }
         top.present(controller, animated: true)
+    }
+}
+
+/// A picture to share, shown with its title at the top of the sheet.
+final class SharedPicture: NSObject, UIActivityItemSource {
+    private let image: UIImage
+    private let title: String
+
+    init(image: UIImage, title: String) {
+        self.image = image
+        self.title = title
+    }
+
+    func activityViewControllerPlaceholderItem(_: UIActivityViewController) -> Any { image }
+
+    func activityViewController(_: UIActivityViewController, itemForActivityType _: UIActivity.ActivityType?) -> Any? { image }
+
+    func activityViewControllerLinkMetadata(_: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.title = title
+        metadata.iconProvider = NSItemProvider(object: image)
+        return metadata
     }
 }
 #endif

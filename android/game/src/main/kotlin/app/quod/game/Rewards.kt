@@ -118,7 +118,7 @@ object Accomplishments {
             if (it == 1) "Solve a daily from an earlier day" else "Solve $it earlier dailies"
         },
         Accomplishment("completionist", "Full Set", "square.stack.3d.up", Accomplishment.Measure.Count, listOf(1, 7, 30)) {
-            if (it == 1) "All three dailies in one day" else "All three dailies on $it days"
+            if (it == 1) "All three dailies of one day" else "All three dailies on $it days"
         },
         Accomplishment("owl", "Night Owl", "moon.stars", Accomplishment.Measure.Count, listOf(1, 10, 50)) {
             if (it == 1) "Solve in Night mode" else "$it solves in Night mode"
@@ -177,7 +177,7 @@ object Trophies {
         Trophy("medium", "Steady hand", "Finish a medium puzzle", "hand.raised"),
         Trophy("hard", "Deep water", "Finish a hard puzzle", "water.waves"),
         Trophy("daily", "Today, done", "Finish a daily puzzle", "calendar"),
-        Trophy("trio", "Full set", "Finish all three dailies in one day", "square.stack.3d.up"),
+        Trophy("trio", "Full set", "Finish all three dailies of one day", "square.stack.3d.up"),
         Trophy("streak3", "Three days", "Reach a 3-day streak", "flame"),
         Trophy("streak7", "A full week", "Reach a 7-day streak", "flame.fill"),
         Trophy("streak30", "A month of mornings", "Reach a 30-day streak", "sunrise"),
@@ -185,9 +185,9 @@ object Trophies {
         Trophy("clean", "Clean sheet", "Finish with no mistakes and no hints", "checkmark.seal"),
         Trophy("alone", "On your own", "Finish a hard puzzle with no hints", "figure.walk"),
         Trophy("ink", "Ink only", "Finish medium or hard without notes", "pencil.slash"),
-        Trophy("quick", "Quick", "Finish easy in under 3 minutes", "hare"),
-        Trophy("swift", "Swift", "Finish medium in under 6 minutes", "bolt"),
-        Trophy("lightning", "Lightning", "Finish hard in under 10 minutes", "bolt.fill"),
+        Trophy("quick", "Quick", "Finish easy in under 3 minutes, no hints", "hare"),
+        Trophy("swift", "Swift", "Finish medium in under 6 minutes, no hints", "bolt"),
+        Trophy("lightning", "Lightning", "Finish hard in under 10 minutes, no hints", "bolt.fill"),
         Trophy("ten", "Ten grids", "Finish ten puzzles", "10.circle"),
         Trophy("fifty", "Fifty grids", "Finish fifty puzzles", "50.circle"),
         Trophy("hundred", "A hundred grids", "Finish a hundred puzzles", "100.circle"),
@@ -225,9 +225,9 @@ object Trophies {
             "clean" to (r.mistakes == 0 && r.hints == 0),
             "alone" to (r.difficulty == Difficulty.Hard && r.hints == 0),
             "ink" to (r.difficulty != Difficulty.Easy && !r.usedNotes && r.hints == 0),
-            "quick" to (r.difficulty == Difficulty.Easy && r.seconds < 180),
-            "swift" to (r.difficulty == Difficulty.Medium && r.seconds < 360),
-            "lightning" to (r.difficulty == Difficulty.Hard && r.seconds < 600),
+            "quick" to (r.difficulty == Difficulty.Easy && r.seconds < 180 && r.hints == 0),
+            "swift" to (r.difficulty == Difficulty.Medium && r.seconds < 360 && r.hints == 0),
+            "lightning" to (r.difficulty == Difficulty.Hard && r.seconds < 600 && r.hints == 0),
             "ten" to (c.solveCount >= 10),
             "fifty" to (c.solveCount >= 50),
             "hundred" to (c.solveCount >= 100),

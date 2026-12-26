@@ -16,12 +16,20 @@ struct PlayHost: View {
     }
 }
 
+/// Pushes the techniques from Today.
+struct LearnRoute: Hashable {}
+
 struct TodayView: View {
     @Environment(\.theme) private var theme
     @State private var router = SudokuRouter()
     @State private var selected: Difficulty = .easy
+    /// The day `selected` was picked on.
+    @State private var pickedOn: Day?
     @State private var preview: [Difficulty: Puzzle] = [:]
     @State private var showSettings = false
+    /// How today's solved puzzles were filled in, for their pictures.
+    @State private var stories: [Difficulty: SolveStory] = [:]
+    @State private var reviewing: SolveRecord?
     @Namespace private var zoom
     private let store: SudokuStore = .shared
 
@@ -32,10 +40,13 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     header(today)
                     dailyCard(today)
-                    if let open = store.latestInProgress, open.kind.day != today {
+                    if let open = store.latestInProgress(besides: today) {
                         continueCard(open)
                     }
                     practice
+                    NavigationLink(value: LearnRoute()) { LearnCard(learn: .shared) }
+                        .buttonStyle(.press(scale: 0.98))
+                        .accessibilityIdentifier("learn")
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
@@ -45,25 +56,38 @@ struct TodayView: View {
             .scrollIndicators(.hidden)
             .background(ThemedBackground())
             .toolbar(.hidden, for: .navigationBar)
+            .statusBarBacking()
+            .navigationDestination(for: LearnRoute.self) { _ in LearnView(learn: .shared) }
             .fullScreenCover(item: $router.presented) { route in
                 PlayCover(route: route, zoom: zoom, sourceID: router.sourceID)
                     .environment(router)
             }
             .sheet(isPresented: $showSettings) { SudokuSettingsView() }
+            .sheet(item: $reviewing) { ReviewView(record: $0, store: store) }
             .overlay { if router.isLoading { LoadingVeil() } }
         }
         .environment(router)
         .task(id: today) {
-            selected = Difficulty.allCases.first { !store.dailiesSolved(on: today).contains($0) } ?? .medium
+            // This runs again whenever the tab comes back: only a new day picks a new level.
+            if pickedOn != today {
+                pickedOn = today
+                selected = Difficulty.allCases.first { !store.dailiesSolved(on: today).contains($0) } ?? .medium
+            }
             store.prefetch(today)
             for difficulty in Difficulty.allCases {
                 preview[difficulty] = await PuzzleFactory.shared.puzzle(.daily(today), difficulty)
             }
         }
+        .task(id: "\(today.key) \(store.records.count)") {
+            stories = Dictionary(uniqueKeysWithValues: Difficulty.allCases.compactMap { level in
+                store.solveLog(PuzzleSeed.id(.daily(today), level)).flatMap(SolveStory.init).map { (level, $0) }
+            })
+        }
         .onChange(of: DeepLinkRouter.shared.pendingDaily, initial: true) { _, target in
             guard let target else { return }
             DeepLinkRouter.shared.pendingDaily = nil
             selected = target
+            pickedOn = store.currentDay
             // A solved daily is shown as solved, not reopened as a fresh grid to replay.
             if case .solved = store.status(.daily(store.currentDay), target) { return }
             router.open { await store.daily(store.currentDay, target) }
@@ -119,8 +143,14 @@ struct TodayView: View {
                 store.status(.daily(today), difficulty)
             }
             HStack(alignment: .center, spacing: 18) {
-                MiniGrid(givens: preview[selected]?.givens, game: store.games[PuzzleSeed.id(.daily(today), selected)],
-                         solved: isSolved(store.status(.daily(today), selected)))
+                Group {
+                    if let story = stories[selected], isSolved(store.status(.daily(today), selected)) {
+                        Fingerprint(givens: story.givens, order: story.order)
+                    } else {
+                        MiniGrid(givens: preview[selected]?.givens, game: store.games[PuzzleSeed.id(.daily(today), selected)],
+                                 solved: isSolved(store.status(.daily(today), selected)))
+                    }
+                }
                     .frame(width: 128, height: 128)
                     .zoomSource("daily", in: zoom)
                     .id(selected)
@@ -138,7 +168,8 @@ struct TodayView: View {
                             .foregroundStyle(theme.palette.inkSoft)
                     }
                     Spacer(minLength: 6)
-                    PlayButton(status: store.status(.daily(today), selected)) {
+                    PlayButton(status: store.status(.daily(today), selected),
+                               review: { reviewing = store.record(.daily(today), selected) }) {
                         let difficulty = selected
                         router.open { await store.daily(today, difficulty) }
                     }
@@ -238,7 +269,7 @@ struct StreakBadge: View {
         .background(Capsule().fill(theme.palette.surface))
         .overlay(Capsule().strokeBorder(theme.palette.hairline, lineWidth: 0.5))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(count) day streak")
+        .accessibilityLabel("\(count)-day streak")
     }
 }
 
@@ -274,11 +305,24 @@ struct DifficultyPicker: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.press(scale: 0.96, haptic: nil))
+                // The status mark is a symbol VoiceOver would read as "selected" on a solved level.
+                .accessibilityLabel(difficulty.title)
+                .accessibilityValue(status(difficulty).spoken)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
         .padding(3)
         .background(Capsule().fill(theme.palette.background.opacity(theme.isDark ? 0.8 : 0.7)))
+    }
+}
+
+private extension SudokuStore.Status {
+    var spoken: String {
+        switch self {
+        case .fresh: ""
+        case let .playing(progress, _): "\(Int((progress * 100).rounded())) percent done"
+        case let .solved(seconds): "Solved in \(Clock.spoken(seconds))"
+        }
     }
 }
 
@@ -320,15 +364,33 @@ struct ProgressRing: View {
 struct PlayButton: View {
     @Environment(\.theme) private var theme
     let status: SudokuStore.Status
+    /// Look back on a solved puzzle.
+    let review: () -> Void
     let action: () -> Void
 
     var body: some View {
         switch status {
         case let .solved(seconds):
-            Label("Solved in \(Clock.format(seconds))", systemImage: "checkmark")
+            Button(action: review) {
+                HStack(spacing: 6) {
+                    // Large text on a small screen has room for the time, which is what matters.
+                    ViewThatFits(in: .horizontal) {
+                        Label("Solved in \(Clock.format(seconds))", systemImage: "checkmark")
+                        Label(Clock.format(seconds), systemImage: "checkmark")
+                    }
+                    .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .opacity(0.6)
+                }
                 .font(theme.uiFont(15, weight: .semibold))
                 .foregroundStyle(theme.palette.accent)
-                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press(scale: 0.97))
+            .accessibilityLabel("Solved in \(Clock.spoken(seconds))")
+            .accessibilityHint("Looks back on the solve")
         default:
             Button(action: action) {
                 HStack(spacing: 6) {

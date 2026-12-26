@@ -20,6 +20,10 @@ struct SolvedView: View {
     @State private var stickersShown = false
     @State private var shownStreak = 0
     @State private var hardest: Technique?
+    @State private var story: SolveStory?
+    /// The fingerprint fills in as the card lands.
+    @State private var filled = 0.0
+    @State private var reviewing = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -29,34 +33,32 @@ struct SolvedView: View {
                 .ignoresSafeArea()
                 .onTapGesture {}
 
-            // Early solves bring stickers and trophies, and the card can outgrow a small screen:
-            // then it scrolls instead of clipping its top.
-            ViewThatFits(in: .vertical) {
-                card
-                ScrollView { card }
-                    .scrollIndicators(.hidden)
-                    .scrollBounceBehavior(.basedOnSize)
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
-            .offset(y: stage >= 1 ? 0 : 500)
+            card
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+                .offset(y: stage >= 1 ? 0 : 500)
         }
         .task { await play() }
+        .sheet(isPresented: $reviewing) { ReviewView(record: result.record, store: store, log: SolveLog(game)) }
     }
 
+    /// Early solves bring stickers and trophies, and those can outgrow a small screen: then they
+    /// scroll, and the buttons stay in reach.
     private var card: some View {
-        VStack(spacing: 22) {
-            header
-            time
-            stats
-            if result.record.kind.isDaily { streak }
-            if !result.stickers.isEmpty { stickerReveal }
-            if !result.earned.isEmpty { trophies }
+        VStack(spacing: 0) {
+            ViewThatFits(in: .vertical) {
+                pieces
+                ScrollView { pieces }
+                    .scrollIndicators(.hidden)
+                    .mask(VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                    })
+            }
             buttons
+                .padding(.horizontal, 24)
+                .padding(.bottom, 20)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 28)
-        .padding(.bottom, 20)
         .frame(maxWidth: 520)
         .background(
             RoundedRectangle(cornerRadius: theme.isPixel ? 4 : 32, style: .continuous)
@@ -66,7 +68,44 @@ struct SolvedView: View {
             .strokeBorder(theme.palette.hairline, lineWidth: theme.isPixel ? 2 : 0.5))
     }
 
+    private var pieces: some View {
+        VStack(spacing: 22) {
+            VStack(spacing: 16) {
+                if let story { fingerprint(story) }
+                header
+            }
+            time
+            stats
+            if result.record.kind.isDaily { streak }
+            if !result.stickers.isEmpty { stickerReveal }
+            if !result.earned.isEmpty { trophies }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 28)
+        .padding(.bottom, 22)
+    }
+
     // MARK: Pieces
+
+    /// The solve as it was filled in, faint to full. It opens the replay.
+    private func fingerprint(_ story: SolveStory) -> some View {
+        Button { reviewing = true } label: {
+            Fingerprint(givens: story.givens, order: story.order, progress: filled)
+                .frame(width: 112, height: 112)
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(theme.palette.accentInk)
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(theme.palette.accent))
+                        .overlay(Circle().strokeBorder(theme.palette.surface, lineWidth: 3))
+                        .offset(x: 10, y: 10)
+                        .opacity(stage >= 4 ? 1 : 0)
+                }
+        }
+        .buttonStyle(.press(scale: 0.95))
+        .accessibilityLabel("Replay the solve")
+    }
 
     private var header: some View {
         VStack(spacing: 6) {
@@ -78,10 +117,7 @@ struct SolvedView: View {
     }
 
     private var kicker: String {
-        switch game.kind {
-        case let .daily(day): "Daily · \(day.shortTitle) · \(game.difficulty.title)"
-        case let .practice(n): "Practice #\(n) · \(game.difficulty.title)"
-        }
+        SolveShare.title(result.record)
     }
 
     private var time: some View {
@@ -143,16 +179,28 @@ struct SolvedView: View {
     }
 
     private var stats: some View {
-        HStack(spacing: 0) {
-            stat("\(result.record.mistakes)", result.record.mistakes == 1 ? "Mistake" : "Mistakes")
-            divider
-            stat("\(result.record.hints)", result.record.hints == 1 ? "Hint" : "Hints")
-            divider
-            stat(hardest?.title ?? "—", "Hardest step")
+        // The technique's name gets a row of its own when large text leaves it no room.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                counts
+                divider
+                stat(hardest?.title ?? "—", "Hardest step").fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(spacing: 12) {
+                HStack(spacing: 0) { counts }
+                stat(hardest?.title ?? "—", "Hardest step")
+            }
         }
         .padding(.vertical, 12)
         .background(RoundedRectangle(cornerRadius: theme.isPixel ? 2 : 16, style: .continuous).fill(theme.palette.background.opacity(0.6)))
         .opacity(stage >= 3 ? 1 : 0)
+    }
+
+    @ViewBuilder
+    private var counts: some View {
+        stat("\(result.record.mistakes)", result.record.mistakes == 1 ? "Mistake" : "Mistakes")
+        divider
+        stat("\(result.record.hints)", result.record.hints == 1 ? "Hint" : "Hints")
     }
 
     private var divider: some View {
@@ -169,6 +217,8 @@ struct SolvedView: View {
             Text(label)
                 .font(theme.uiFont(12))
                 .foregroundStyle(theme.palette.inkSoft)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .padding(.horizontal, 6)
         .frame(minWidth: 0, maxWidth: .infinity)
@@ -184,7 +234,7 @@ struct SolvedView: View {
                 .font(theme.clockFont(20, weight: .semibold))
                 .foregroundStyle(theme.palette.ink)
                 .contentTransition(.numericText(value: Double(shownStreak)))
-            Text(shownStreak == 1 ? "day streak" : "day streak")
+            Text("day streak")
                 .font(theme.uiFont(15, weight: .medium))
                 .foregroundStyle(theme.palette.inkSoft)
         }
@@ -195,8 +245,7 @@ struct SolvedView: View {
         VStack(spacing: 8) {
             ForEach(Array(result.earned.prefix(3).enumerated()), id: \.element.id) { index, trophy in
                 HStack(spacing: 12) {
-                    Image(systemName: trophy.symbol)
-                        .font(.system(size: 16, weight: .semibold))
+                    RewardGlyph(symbol: trophy.symbol, size: 16)
                         .foregroundStyle(theme.palette.accentInk)
                         .frame(width: 34, height: 34)
                         .background(Circle().fill(theme.palette.accent))
@@ -218,7 +267,9 @@ struct SolvedView: View {
 
     private var buttons: some View {
         HStack(spacing: 10) {
-            ShareLink(item: shareText) {
+            Button {
+                ShareSheet.present(result.record, givens: game.givens, order: story?.order, streak: result.streak, theme: theme)
+            } label: {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 17, weight: .semibold))
                     .frame(width: 52, height: 52)
@@ -241,6 +292,9 @@ struct SolvedView: View {
                 Button(action: onNext) {
                     Text(nextTitle)
                         .font(theme.uiFont(17, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .background(Capsule().fill(theme.palette.accent))
                         .foregroundStyle(theme.palette.accentInk)
@@ -259,23 +313,16 @@ struct SolvedView: View {
 
     private var nextTitle: String { game.kind.isDaily ? "Next daily" : "New puzzle" }
 
-    private var shareText: String {
-        var lines = ["Quod · Sudoku", kicker, "⏱ \(Clock.format(result.record.seconds))"]
-        var extras: [String] = []
-        if result.record.mistakes == 0 { extras.append("no mistakes") }
-        if result.record.hints == 0 { extras.append("no hints") }
-        if !extras.isEmpty { lines[2] += " · " + extras.joined(separator: ", ") }
-        if result.record.kind.isDaily && result.streak > 1 { lines.append("🔥 \(result.streak) day streak") }
-        return lines.joined(separator: "\n")
-    }
-
     // MARK: Sequence
 
     private func play() async {
         hardest = Grader.grade(game.givens).hardest
+        // Of this solve, replay or not: the store keeps only the first.
+        story = SolveLog(game).flatMap(SolveStory.init)
         shownStreak = result.streakGrew ? max(0, result.streak - 1) : result.streak
         let beat: Duration = reduceMotion ? .milliseconds(30) : .milliseconds(170)
         withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) { stage = 1 }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 1.6).delay(0.25)) { filled = 1 }
         try? await Task.sleep(for: beat * 2)
         withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { stage = 2 }
         Haptics.shared.play(.place)

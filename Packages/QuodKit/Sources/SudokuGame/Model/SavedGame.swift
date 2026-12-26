@@ -70,6 +70,8 @@ public struct SavedGame: Codable, Sendable, Identifiable {
     public var history: [Move]
     public var selected: Int?
     public var updatedAt: Date
+    /// The digits so far in order, packed (see `SolveLog.Event`). Stays on this device.
+    public var log: [Int]?
 
     public init(kind: PuzzleKind, puzzle: Puzzle) {
         id = PuzzleSeed.id(kind, puzzle.difficulty)
@@ -105,6 +107,9 @@ public struct SavedGame: Codable, Sendable, Identifiable {
     public var isSolved: Bool { (0..<81).allSatisfy { digit(at: $0) == solution[$0] } }
 
     public var filledCount: Int { (0..<81).filter { digit(at: $0) != 0 }.count }
+
+    /// Nothing written yet, not even a note: not worth keeping as a game in progress.
+    public var isUntouched: Bool { !values.contains { $0 != 0 } && !notes.contains { $0 != 0 } }
 
     /// 0...1, for progress rings.
     public var progress: Double {

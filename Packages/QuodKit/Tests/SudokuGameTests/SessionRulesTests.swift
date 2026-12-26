@@ -241,6 +241,103 @@ private struct Harness {
         #expect(h.game.hintsUsed == 1)
     }
 
+    @Test func theSameHintAgainIsFree() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        h.session.requestHint()
+        let first = try #require(h.session.hint)
+        h.session.dismissHint()
+        h.session.requestHint()
+        #expect(h.session.hint == first)
+        #expect(h.game.hintsUsed == 1, "Reading a hint again after closing it is not a second hint")
+
+        // A hint about something else is.
+        h.session.advanceHint()
+        h.session.advanceHint()
+        #expect(h.session.hint == nil, "The digit is placed")
+        h.session.requestHint()
+        #expect(h.game.hintsUsed == 2)
+    }
+
+    @Test func aHintElsewhereOnTheSameBoardCosts() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let board = h.game.board
+        let singles = h.openCells.filter { Grader.hintSteps(board, preferredCell: $0).first?.placement?.cell == $0 }
+        try #require(singles.count >= 2)
+        h.session.select(singles[0])
+        h.session.requestHint()
+        h.session.dismissHint()
+        h.session.select(singles[1])
+        h.session.requestHint()
+        #expect(h.game.hintsUsed == 2, "Selecting another cell must not make every hint free")
+    }
+
+    @Test func aHintSkipsWhatTheNotesAlreadyRuleOut() throws {
+        // A hard grid whose next hint opens with an elimination.
+        let suite = "crossed-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        var game = SavedGame(kind: .practice(1), puzzle: Generator.generate(seed: "crossed", difficulty: .hard))
+        var chain = Grader.hintSteps(game.board, preferredCell: nil)
+        while let place = chain.first?.placement {
+            game.values[place.cell] = place.digit
+            chain = Grader.hintSteps(game.board, preferredCell: nil)
+        }
+        let first = try #require(chain.first)
+        game.selected = nil
+        let session = GameSession(game: game, prefs: SudokuPreferences(defaults: UserDefaults(suiteName: suite)!),
+                                  feedback: { _ in }, persist: { _ in })
+        session.setAutoNotes(true)
+        for elimination in first.eliminations {
+            session.select(elimination.cell)
+            session.note(elimination.digit)
+        }
+        session.select(nil)
+        session.requestHint()
+        #expect(session.hint?.step == chain[1], "The player has already done the first step")
+        #expect(session.game.hintsUsed == 1)
+    }
+
+    @Test func aFinishedDigitIsDeniedNotCountedAsAMistake() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let digit = 5
+        for cell in h.openCells where h.game.solution[cell] == digit { h.write(digit, at: cell) }
+        #expect(h.session.finishedDigits.contains(digit))
+        let open = try #require(h.openCells.first { h.game.values[$0] == 0 })
+        h.write(digit, at: open)
+        #expect(h.game.values[open] == 0, "All nine are placed: a tenth can only be a slip")
+        #expect(h.game.mistakes == 0)
+        #expect(h.recorder.events.last == .deny)
+
+        // With marks off nothing is judged as it is written.
+        h.prefs.checkMistakes = false
+        h.write(digit, at: open)
+        #expect(h.game.values[open] == digit)
+    }
+
+    @Test func aClashingNinthCopyLeavesTheDigitPlayable() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let digit = 5
+        let spots = h.openCells.filter { h.game.solution[$0] == digit }
+        for cell in spots.dropLast() { h.write(digit, at: cell) }
+        // The ninth copy goes somewhere wrong, so the player can still put one in the right place.
+        let wrong = try #require(h.openCells.first { h.game.values[$0] == 0 && h.game.solution[$0] != digit })
+        h.write(digit, at: wrong)
+        let last = try #require(spots.last)
+        h.write(digit, at: last)
+        #expect(h.game.values[last] == digit)
+    }
+
+    @Test func aClockThatJumpsBackNeverTakesTimeAway() {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let before = h.session.elapsed(at: Date())
+        #expect(h.session.elapsed(at: Date().addingTimeInterval(-3600)) >= 0)
+        #expect(before >= 0)
+    }
+
     @Test func selectionWrapsAroundTheEdges() {
         let h = Harness()
         defer { h.cleanUp() }

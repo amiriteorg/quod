@@ -227,8 +227,24 @@ public struct SheetCloseButton: View {
 }
 
 public extension View {
+    /// For a scrolling screen without a navigation bar: what scrolls up under the clock fades behind the
+    /// background instead of colliding with it.
+    func statusBarBacking() -> some View { modifier(StatusBarBacking()) }
+
     /// Puts a `SheetCloseButton` in the top-trailing corner of a sheet's content.
     func sheetCloseButton() -> some View {
         overlay(alignment: .topTrailing) { SheetCloseButton().padding(6) }
+    }
+}
+
+private struct StatusBarBacking: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            Color.clear.frame(height: 0)
+                .background(theme.palette.background.opacity(0.94), ignoresSafeAreaEdges: .top)
+                .allowsHitTesting(false)
+        }
     }
 }

@@ -93,7 +93,7 @@ public enum Accomplishments {
         .init(id: "traveller", name: "Time Traveller", symbol: "clock.arrow.circlepath", measure: .count, tiers: [1, 10, 50],
               detail: { $0 == 1 ? "Solve a daily from an earlier day" : "Solve \($0) earlier dailies" }),
         .init(id: "completionist", name: "Full Set", symbol: "square.stack.3d.up", measure: .count, tiers: [1, 7, 30],
-              detail: { $0 == 1 ? "All three dailies in one day" : "All three dailies on \($0) days" }),
+              detail: { $0 == 1 ? "All three dailies of one day" : "All three dailies on \($0) days" }),
         .init(id: "owl", name: "Night Owl", symbol: "moon.stars", measure: .count, tiers: [1, 10, 50],
               detail: { $0 == 1 ? "Solve in Night mode" : "\($0) solves in Night mode" }),
         .init(id: "ink", name: "Inkslinger", symbol: "signature", measure: .count, tiers: [1, 10, 25],

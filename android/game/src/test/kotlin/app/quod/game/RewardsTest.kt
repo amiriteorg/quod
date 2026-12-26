@@ -191,6 +191,13 @@ class TrophyRuleTest {
         assertEquals(setOf("clean", "quick", "night"), earned(r, owned = setOf("first", "easy", "book")))
     }
 
+    @Test fun speedTrophiesNeedAnUnassistedSolve() {
+        assertTrue("quick" in earned(record(Difficulty.Easy, seconds = 100.0)))
+        assertFalse("quick" in earned(record(Difficulty.Easy, seconds = 100.0, hints = 1)))
+        assertFalse("swift" in earned(record(Difficulty.Medium, seconds = 100.0, hints = 1)))
+        assertFalse("Hints fill the grid in seconds", "lightning" in earned(record(Difficulty.Hard, seconds = 100.0, hints = 40)))
+    }
+
     @Test fun thresholds() {
         assertTrue("quick" in earned(record(Difficulty.Easy, seconds = 179.0)))
         assertFalse("quick" in earned(record(Difficulty.Easy, seconds = 180.0)))
@@ -247,6 +254,14 @@ class StoreRewardTest {
         assertNotNull(profile.titles["deep"])
         assertTrue("Tier 1 came with the first hard solve", profile.hasSticker("deep"))
         assertEquals(10, store.records.size)
+    }
+
+    @Test fun theSolveIsRecordedAsTheClockShowedIt() {
+        val (storeRoot, profileRoot, clock) = stores()
+        val store = SudokuStore(storeRoot, ProfileStore(profileRoot, clock), clock, today = { rewardsToday })
+        val result = store.finish(finished(Difficulty.Easy, PuzzleKind.Practice(1), 219.7), BoardStyle.Clean, Appearance.System)
+        assertEquals("The card must agree with the clock on the board", Clock.format(219.7), Clock.format(result.record.seconds))
+        assertEquals(219.0, result.record.seconds, 0.0)
     }
 
     @Test fun finishingTheSameGameTwiceKeepsOneRecord() {

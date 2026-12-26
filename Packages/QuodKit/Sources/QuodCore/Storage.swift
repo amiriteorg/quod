@@ -7,14 +7,21 @@ import Foundation
 public struct JSONStore<Value: Codable>: Sendable {
     public let url: URL
 
+    /// Every write, in order. Reads wait for the writes before them, so a value is there once saved.
+    private var writer: DispatchQueue { JSONStoreWriter.queue }
+
     public init(namespace: String, name: String, root: URL? = nil) {
         let base = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Quod", isDirectory: true)
         url = base.appendingPathComponent(namespace, isDirectory: true).appendingPathComponent("\(name).json")
     }
 
+    private func read() -> Data? {
+        writer.sync { try? Data(contentsOf: url) }
+    }
+
     public func load() -> Value? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard let data = read() else { return nil }
         do {
             return try JSONDecoder().decode(Value.self, from: data)
         } catch {
@@ -43,7 +50,7 @@ public struct JSONStore<Value: Codable>: Sendable {
 
     /// One element that will not decode (after a downgrade, say) costs that element, not the file.
     public func loadLossy<Element: Codable>() -> [Element]? where Value == [Element] {
-        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard let data = read() else { return nil }
         if let whole = try? JSONDecoder().decode(Value.self, from: data) { return whole }
         setAside(moving: false)
         return (try? JSONDecoder().decode([Lossy<Element>].self, from: data))?.compactMap(\.value)
@@ -51,13 +58,28 @@ public struct JSONStore<Value: Codable>: Sendable {
 
     /// As `loadLossy`, for a dictionary keyed by string.
     public func loadLossy<Element: Codable>() -> [String: Element]? where Value == [String: Element] {
-        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard let data = read() else { return nil }
         if let whole = try? JSONDecoder().decode(Value.self, from: data) { return whole }
         setAside(moving: false)
         return (try? JSONDecoder().decode([String: Lossy<Element>].self, from: data))?.compactMapValues(\.value)
     }
 
     public func save(_ value: Value) {
+        writer.sync { write(value) }
+    }
+
+    /// As `save`, without making the caller wait for the encoding or the disk: for something saved on
+    /// every tap. `JSONStoreWriter.flush()` waits for it, before the app goes to the background.
+    public func saveSoon(_ value: Value) where Value: Sendable {
+        writer.async { write(value) }
+    }
+
+    /// Delete this file and every other in its namespace.
+    public func removeFolder() {
+        writer.sync { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    }
+
+    private func write(_ value: Value) {
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
@@ -67,6 +89,13 @@ public struct JSONStore<Value: Codable>: Sendable {
             assertionFailure("Could not save \(url.lastPathComponent): \(error)")
         }
     }
+}
+
+public enum JSONStoreWriter {
+    static let queue = DispatchQueue(label: "app.quod.storage", qos: .userInitiated)
+
+    /// Returns once everything saved so far is on disk.
+    public static func flush() { queue.sync {} }
 }
 
 /// Decodes to nil instead of throwing, so one bad element does not fail its whole container.

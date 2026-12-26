@@ -28,6 +28,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.puzzle-games
         ITSAppUsesNonExemptEncryption: false
+        # The share sheet's Save Image ends the app without it.
+        NSPhotoLibraryAddUsageDescription: Saves the picture of a solve you share to your photos.
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
@@ -86,6 +88,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.puzzle-games
         ITSAppUsesNonExemptEncryption: false
+        # The share sheet's Save Image ends the app without it.
+        NSPhotoLibraryAddUsageDescription: Saves the picture of a solve you share to your photos.
         UILaunchScreen: {}
         # One window: two windows on the same puzzle would fight over its save.
         UIApplicationSceneManifest:

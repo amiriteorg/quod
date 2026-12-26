@@ -14,6 +14,7 @@ struct HistoryView: View {
 
     @State private var level: Difficulty = .easy
     @State private var source: HistorySource = .all
+    @State private var reviewing: SolveRecord?
 
     var body: some View {
         let solves = SolveHistory.solves(store.records, level: level, source: source)
@@ -42,6 +43,7 @@ struct HistoryView: View {
         .scrollIndicators(.hidden)
         .background(ThemedBackground())
         .navigationTitle("History")
+        .sheet(item: $reviewing) { ReviewView(record: $0, store: store) }
         .navigationBarTitleDisplayMode(.inline)
         .animation(.easeOut(duration: 0.2), value: level)
         .animation(.easeOut(duration: 0.2), value: source)
@@ -148,7 +150,8 @@ struct HistoryView: View {
                 .padding(.leading, 4)
             LazyVStack(spacing: 0) {
                 ForEach(solves, id: \.id) { record in
-                    HistoryRow(record: record)
+                    Button { reviewing = record } label: { HistoryRow(record: record) }
+                        .buttonStyle(.press(scale: 0.99))
                     if record.id != solves.last?.id {
                         Rectangle().fill(theme.palette.hairline).frame(height: 0.5).padding(.leading, 16)
                     }
@@ -210,6 +213,7 @@ private struct HistoryRow: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 11)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(record.finishedAt.formatted(date: .long, time: .shortened)), \(Clock.spoken(record.seconds)), \(detail)")
     }

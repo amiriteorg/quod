@@ -45,6 +45,7 @@ public final class SudokuStore {
     public private(set) var syncRevision = 0
     private var nextPractice: [String: Int]
 
+    @ObservationIgnored private let root: URL?
     @ObservationIgnored private let gamesFile: JSONStore<[String: SavedGame]>
     @ObservationIgnored private let recordsFile: JSONStore<[SolveRecord]>
     @ObservationIgnored private let metaFile: JSONStore<Meta>
@@ -73,6 +74,7 @@ public final class SudokuStore {
                 server: (any ProgressServer)? = nil) {
         self.profile = profile ?? ProfileStore(root: root)
         self.server = server
+        self.root = root
         pendingScores = PendingScoreQueue(root: root)
         gamesFile = JSONStore(namespace: "sudoku", name: "games", root: root)
         recordsFile = JSONStore(namespace: "sudoku", name: "records", root: root)
@@ -208,6 +210,12 @@ public final class SudokuStore {
         return .fresh
     }
 
+    /// The solve of a puzzle, if it is solved.
+    public func record(_ kind: PuzzleKind, _ difficulty: Difficulty) -> SolveRecord? {
+        let id = PuzzleSeed.id(kind, difficulty)
+        return records.last { $0.id == id }
+    }
+
     /// The in-progress practice puzzle of a level, if any.
     public func practiceInProgress(_ difficulty: Difficulty) -> SavedGame? {
         games.values
@@ -216,8 +224,15 @@ public final class SudokuStore {
     }
 
     /// The most recently touched unfinished game.
-    public var latestInProgress: SavedGame? {
-        games.values.filter { !$0.completed && $0.filledCount > $0.givens.filter { $0 != 0 }.count }
+    public var latestInProgress: SavedGame? { latestInProgress(besides: nil) }
+
+    /// As `latestInProgress`, leaving out one day's dailies: Today gives those their own card, and
+    /// touching one must not hide the older game it would otherwise offer.
+    public func latestInProgress(besides day: Day?) -> SavedGame? {
+        games.values
+            .filter { game in
+                !game.completed && !game.isUntouched && (day == nil || game.kind.day != day)
+            }
             .max { $0.updatedAt < $1.updatedAt }
     }
 
@@ -238,7 +253,7 @@ public final class SudokuStore {
     /// Resume the open practice puzzle of a level, or begin the next one.
     public func practice(_ difficulty: Difficulty, fresh: Bool = false) async -> SavedGame {
         if !fresh, let open = practiceInProgress(difficulty) { return open }
-        if fresh, let open = practiceInProgress(difficulty), open.filledCount == open.givens.filter({ $0 != 0 }).count {
+        if fresh, let open = practiceInProgress(difficulty), open.isUntouched {
             // An untouched puzzle is not worth skipping past.
             return open
         }
@@ -252,6 +267,13 @@ public final class SudokuStore {
         return game
     }
 
+    /// The puzzle "New puzzle" gives from a practice puzzle: always another one. An untouched puzzle is
+    /// let go of; a started one stays in progress.
+    public func nextPractice(after game: SavedGame) async -> SavedGame {
+        if !game.kind.isDaily, game.isUntouched { discard(game.id) }
+        return await practice(game.difficulty, fresh: true)
+    }
+
     /// Warm the generator for the day's dailies so they open instantly.
     public func prefetch(_ day: Day) {
         Task {
@@ -263,12 +285,19 @@ public final class SudokuStore {
 
     // MARK: Saving
 
+    /// Called on every move, so nothing here waits: the file is written off the main thread, and the
+    /// widgets, which nobody can see while they play, hear of it from `settle()`.
     public func save(_ game: SavedGame) {
         var game = game
         game.updatedAt = Date()
         games[game.id] = game
-        gamesFile.save(games)
+        gamesFile.saveSoon(games)
         noteChanged(game.id)
+    }
+
+    /// Leaving a puzzle or the app: make sure the last move is on disk and the widgets show it.
+    public func settle() {
+        JSONStoreWriter.flush()
         publishWidgetSnapshot()
     }
 
@@ -312,11 +341,12 @@ public final class SudokuStore {
         }
         let record = SolveRecord(
             id: game.id, kind: game.kind, difficulty: game.difficulty,
-            seconds: game.elapsed.rounded(), mistakes: game.mistakes, hints: game.hintsUsed,
+            seconds: game.elapsed.rounded(.down), mistakes: game.mistakes, hints: game.hintsUsed,
             usedNotes: game.usedNotes, solvedOn: currentDay, finishedAt: Date(),
             style: style, appearance: appearance)
         records.append(record)
         recordsFile.save(records)
+        if let log = SolveLog(game) { logFile(record.id).save(log) }
         noteSolved(record.id)
         games[game.id] = nil
         gamesFile.save(games)
@@ -386,6 +416,15 @@ public final class SudokuStore {
         metaFile.save(Meta(trophies: trophies, nextPractice: nextPractice))
     }
 
+    // MARK: Solve logs
+
+    private func logFile(_ id: String) -> JSONStore<SolveLog> {
+        JSONStore(namespace: "sudoku/solves", name: id.replacingOccurrences(of: ":", with: "-"), root: root)
+    }
+
+    /// How a finished puzzle was solved, when it was solved on this device.
+    public func solveLog(_ id: String) -> SolveLog? { logFile(id).load() }
+
     // MARK: Stats
 
     /// Days with a daily solved on the day itself.
@@ -435,6 +474,7 @@ public final class SudokuStore {
         gamesFile.save(games)
         recordsFile.save(records)
         saveMeta()
+        logFile("any").removeFolder()
         forgetSyncProgress()
         publishWidgetSnapshot()
     }

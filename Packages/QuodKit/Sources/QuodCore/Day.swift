@@ -1,6 +1,21 @@
 import Foundation
 
-/// A calendar day in the player's local time, stored as `YYYY-MM-DD`.
+extension Calendar {
+    /// This calendar's time zone, locale and first weekday, counting in Gregorian years and months.
+    /// Every day key is a Gregorian date, so a phone set to the Buddhist or Japanese calendar gets
+    /// the same dailies as everyone else (its own year would be 2569, or 8).
+    var gregorian: Calendar {
+        guard identifier != .gregorian else { return self }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        calendar.locale = locale
+        calendar.firstWeekday = firstWeekday
+        return calendar
+    }
+}
+
+/// A Gregorian calendar day in the player's local time, stored as `YYYY-MM-DD`, whatever calendar the
+/// device shows.
 ///
 /// Dailies, streaks and the archive all key off this, so a puzzle "belongs" to the day the player
 /// sees on their own clock.
@@ -16,7 +31,7 @@ public struct Day: Hashable, Comparable, Codable, Sendable, CustomStringConverti
     }
 
     public init(_ date: Date, calendar: Calendar = .current) {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        let parts = calendar.gregorian.dateComponents([.year, .month, .day], from: date)
         self.init(year: parts.year ?? 1970, month: parts.month ?? 1, day: parts.day ?? 1)
     }
 
@@ -33,7 +48,7 @@ public struct Day: Hashable, Comparable, Codable, Sendable, CustomStringConverti
     public var id: String { key }
 
     public func date(calendar: Calendar = .current) -> Date {
-        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) ?? Date()
+        calendar.gregorian.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) ?? Date()
     }
 
     public func adding(days: Int, calendar: Calendar = .current) -> Day {
@@ -68,12 +83,17 @@ public struct Day: Hashable, Comparable, Codable, Sendable, CustomStringConverti
 public extension Day {
     /// "Tuesday 1 December", localized.
     var longTitle: String {
-        date().formatted(.dateTime.weekday(.wide).day().month(.wide))
+        date().formatted(Date.FormatStyle(calendar: Calendar.current.gregorian).weekday(.wide).day().month(.wide))
     }
 
     /// "1 Dec", localized.
     var shortTitle: String {
-        date().formatted(.dateTime.day().month(.abbreviated))
+        date().formatted(Date.FormatStyle(calendar: Calendar.current.gregorian).day().month(.abbreviated))
+    }
+
+    /// "Dec", localized.
+    var monthTitle: String {
+        date().formatted(Date.FormatStyle(calendar: Calendar.current.gregorian).month(.abbreviated))
     }
 }
 
@@ -96,10 +116,11 @@ public struct Month: Hashable, Sendable, Comparable {
         return Month(year: index / 12, month: index % 12 + 1)
     }
 
-    public var title: String { first.date().formatted(.dateTime.month(.wide).year()) }
+    public var title: String { first.date().formatted(Date.FormatStyle(calendar: Calendar.current.gregorian).month(.wide).year()) }
 
     /// Weeks of optional days, padded so the first column is the locale's first weekday.
     public func weeks(calendar: Calendar = .current) -> [[Day?]] {
+        let calendar = calendar.gregorian
         let start = first.date(calendar: calendar)
         let weekday = calendar.component(.weekday, from: start)
         let offset = (weekday - calendar.firstWeekday + 7) % 7
@@ -157,5 +178,10 @@ public enum Clock {
     /// "8 minutes, 24 seconds" for VoiceOver.
     public static func spoken(_ seconds: TimeInterval) -> String {
         Duration.seconds(Int(seconds)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+    }
+
+    /// "14h 20m", for a total too long for seconds to matter.
+    public static func hours(_ seconds: TimeInterval) -> String {
+        Duration.seconds(Int(seconds)).formatted(.units(allowed: [.hours, .minutes], width: .narrow, fractionalPart: .hide(rounded: .down)))
     }
 }

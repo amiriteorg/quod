@@ -2,7 +2,7 @@
 
 # Quod
 
-A free, open-source puzzle app for iPhone and iPad. Sudoku comes first; the app is built so more games can join it.
+A free, open-source puzzle app for iPhone and Mac, with an Android port in [`android/`](android/README.md). Sudoku comes first; the app is built so more games can join it.
 
 No ads, no tracking. An account is optional; without one, everything stays on the device. Signed in, your puzzles in progress and finished solves sync across your devices through api.quod.app.
 
@@ -14,19 +14,22 @@ No ads, no tracking. An account is optional; without one, everything stays on th
   - Medium: pairs, hidden pairs, pointing, box claims
   - Hard: triples, X-Wing, Y-Wing, swordfish
 - **Unlimited practice** at each level, numbered so friends can compare the same puzzle (`Practice #14`).
-- **Hints that teach.** A hint names the technique, highlights the cells, and walks from any eliminations to the digit they unlock. A misplaced digit is pointed out first.
+- **Hints that teach.** A hint names the technique, highlights the cells, and walks from any eliminations to the digit they unlock. A misplaced digit is pointed out first. Hints skip what your notes already rule out, and reading the same one again is free.
+- **Techniques.** All eleven, taught on positions from real puzzles: spot the pattern, then say what follows. A hint's **?** opens the lesson for its technique.
+- **Look back on a solve.** Every digit is logged with its time, on the device only. Replay a finished puzzle, drag along its pace, and see the longest pause and what there was to find. Sharing sends a picture of the order the grid was filled in, with no digits to spoil.
 - **Instant mistake marks** (optional). Mistakes are counted either way.
 - **Pencil marks**, optional auto notes, and notes that tidy themselves when you write a digit.
+- **Number first** (optional). Pick a digit, then tap every cell it goes in.
 - **Highlights** for the selected row, column and box, and for every matching digit, pencil marks included.
 - **Archive.** Play any earlier daily from January 2024 on.
-- **Streaks, personal bests and 24 trophies.** Only unassisted solves set a best. Only dailies solved on their own day extend the streak.
+- **Streaks, personal bests and 24 trophies.** Only unassisted solves set a best. Only dailies solved on their own day extend the streak. The Me tab draws the last year of play, a pixel a day.
 - **Timer** that can be hidden, pauses itself in the background, and hides the board while paused.
 
 ### Look and feel
 
 - **Styles:** Clean (Inter Display numerals), Book (paper texture, Libre Baskerville numerals, fountain-pen entries), Pixel (5×7 bitmap numerals on graph paper).
 - **Appearance:** Auto, Light, Dark, and Night, a low-glow warm dark for playing in bed.
-- **Accents:** tangerine, ocean, iris, rose, mint, graphite.
+- **Accents:** tangerine, ocean, iris, rose, graphite. Each has its own app icon.
 - **Haptics:** each action has its own signature. A tick when the selection moves (drag across the grid to glide through cells), a soft knock when you write, a double pulse when a row, column or box closes, a triple tap when the ninth copy of a digit goes in, and a rising swell when the grid is solved. Haptics can be turned off.
 - **Motion:** the selection glides between cells, digits spring in, completed lines ripple outward, and the solved grid washes over in a wave. Reduce Motion is respected.
 - VoiceOver labels for every cell, and hardware-keyboard play (arrows, 1–9, delete, `N` notes, `U` undo, `H` hint, space to pause).
@@ -75,7 +78,7 @@ cd Packages/QuodKit && swift test
 
 The API client is tested against a stub `URLProtocol`, so no test touches the network.
 
-UI tests (`App/QuodUITests`) drive the app on a simulator: play and undo, hints through to the solve screen, notes, settings that survive a relaunch, the archive, the sign-in checks and the profile. Each test launches with its own empty storage folder, a fixed day and an API address nothing listens on (see `LaunchOptions`). Run them on a simulator of their own, because a settings test changes the simulator's stored preferences:
+UI tests (`App/QuodUITests`) drive the app on a simulator: play and undo, hints through to the solve screen, a solve's replay, notes, a technique's lesson, settings that survive a relaunch, the archive, widget links, the sign-in checks and the profile. Each test launches with its own empty storage folder, a fixed day and an API address nothing listens on (see `LaunchOptions`). Run them on a simulator of their own, because a settings test changes the simulator's stored preferences:
 
 ```bash
 xcodegen generate
