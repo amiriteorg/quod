@@ -138,9 +138,9 @@ struct ArchiveView: View {
         let complete = days.filter { store.dailiesSolved(on: $0).count == 3 }.count
         let any = days.filter { !store.dailiesSolved(on: $0).isEmpty }.count
         return HStack(spacing: 0) {
-            summaryStat("\(any)", "days played")
+            summaryStat("\(any)", "days this month")
             summaryStat("\(complete)", "full sets")
-            summaryStat("\(store.longestStreak)", "longest streak")
+            summaryStat("\(store.longestStreak)", "longest streak ever")
         }
         .card(padding: 14)
     }
