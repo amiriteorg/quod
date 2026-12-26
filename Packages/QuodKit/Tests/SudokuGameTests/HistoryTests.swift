@@ -82,3 +82,46 @@ private let records: [SolveRecord] = [
         #expect(store.history(.easy, source: .practice).map(\.seconds) == [240, 200])
     }
 }
+
+@Suite struct PlayYearTests {
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Oslo")!
+        calendar.firstWeekday = 2
+        return calendar
+    }
+
+    @Test func itEndsOnTodayAndStartsOnTheFirstWeekday() throws {
+        // Thursday 3 December 2026.
+        let year = PlayYear([], ending: today, calendar: calendar)
+        #expect(year.weeks.count == 53)
+        #expect(year.weeks.allSatisfy { $0.count == 7 })
+        #expect(year.weeks.last?.compactMap { $0 }.map(\.key) == ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03"])
+        let first = try #require(year.weeks[0][0])
+        #expect(first.key == "2025-12-01")
+        // Every day once and in order, across both changes to and from summer time.
+        let days = year.weeks.flatMap { $0 }.compactMap { $0 }
+        #expect(days.count == Set(days).count)
+        #expect(zip(days, days.dropFirst()).allSatisfy { $0.days(until: $1, calendar: calendar) == 1 })
+    }
+
+    @Test func aSundayStartPutsTodayElsewhereInItsWeek() {
+        var calendar = calendar
+        calendar.firstWeekday = 1
+        let year = PlayYear([], ending: today, calendar: calendar)
+        #expect(year.weeks.last?.compactMap { $0 }.map(\.key) == ["2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03"])
+    }
+
+    @Test func aSolveCountsOnTheDayItWasMade() {
+        var late = solve(.hard, .daily(today.adding(days: -40)), seconds: 1000, order: 6)
+        late.solvedOn = today
+        var old = solve(.easy, .practice(9), seconds: 50, order: 0)
+        old.solvedOn = today.adding(days: -400)
+        let year = PlayYear(records + [late, old], ending: today, calendar: calendar)
+        // The two practice puzzles, the easy daily and the archive one.
+        #expect(year.days[today] == .init(solved: 4, seconds: 200 + 240 + 180 + 1000))
+        #expect(year.days[today.adding(days: -40)] == nil, "An archive puzzle belongs to the day it was solved")
+        #expect(year.solved == 6, "The one from over a year ago is left out")
+        #expect(year.seconds == 300 + 900 + 200 + 240 + 180 + 1000)
+    }
+}

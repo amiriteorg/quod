@@ -1,4 +1,5 @@
 import Foundation
+import QuodCore
 import SudokuEngine
 
 /// Which solves a history view counts.
@@ -65,6 +66,40 @@ public enum SolveHistory {
                        assisted: !record.countsForBest, finishedAt: record.finishedAt)
         }
     }
+}
+
+/// A year of play, a square a day: what was solved on each, whatever puzzle it was.
+public struct PlayYear: Equatable, Sendable {
+    public struct Tally: Equatable, Sendable {
+        public var solved = 0
+        public var seconds: TimeInterval = 0
+    }
+
+    /// Fifty-three weeks, oldest first, each from the locale's first weekday; the last one holds
+    /// today, and its days still to come are nil.
+    public let weeks: [[Day?]]
+    /// Only the days in `weeks` with something solved.
+    public let days: [Day: Tally]
+
+    public init(_ records: [SolveRecord], ending today: Day, calendar: Calendar = .current) {
+        let weekday = calendar.component(.weekday, from: today.date(calendar: calendar))
+        let sinceWeekStart = (weekday - calendar.firstWeekday + 7) % 7
+        let first = today.adding(days: -(52 * 7 + sinceWeekStart), calendar: calendar)
+        weeks = (0..<53).map { week in
+            (0..<7).map { offset in
+                let day = first.adding(days: week * 7 + offset, calendar: calendar)
+                return day > today ? nil : day
+            }
+        }
+        days = records.reduce(into: [:]) { days, record in
+            guard record.solvedOn >= first, record.solvedOn <= today else { return }
+            days[record.solvedOn, default: Tally()].solved += 1
+            days[record.solvedOn, default: Tally()].seconds += record.seconds
+        }
+    }
+
+    public var solved: Int { days.values.reduce(0) { $0 + $1.solved } }
+    public var seconds: TimeInterval { days.values.reduce(0) { $0 + $1.seconds } }
 }
 
 public extension SudokuStore {

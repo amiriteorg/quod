@@ -40,6 +40,9 @@ struct MeView: View {
                     accomplishments
                     stickers
                     streakCard
+                    if !store.records.isEmpty {
+                        YearCard(year: PlayYear(store.records, ending: store.currentDay), today: store.currentDay)
+                    }
                     bests
                     trophies
                     accountSection

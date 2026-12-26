@@ -190,6 +190,14 @@ private func gregorian(_ zone: String, firstWeekday: Int = 1) -> Calendar {
             #expect(Clock.spoken(3729) == "1 hour, 2 minutes, 9 seconds")
         }
     }
+
+    @Test func hoursLeaveOutSeconds() {
+        #expect(!Clock.hours(51_659).contains("59"))
+        if Locale.current.language.languageCode == .english {
+            #expect(Clock.hours(51_659) == "14h 20m")
+            #expect(Clock.hours(59) == "0m")
+        }
+    }
 }
 
 /// A phone set to the Buddhist, Japanese or Hebrew calendar still plays the same Gregorian dailies.

@@ -90,6 +90,11 @@ public extension Day {
     var shortTitle: String {
         date().formatted(Date.FormatStyle(calendar: Calendar.current.gregorian).day().month(.abbreviated))
     }
+
+    /// "Dec", localized.
+    var monthTitle: String {
+        date().formatted(Date.FormatStyle(calendar: Calendar.current.gregorian).month(.abbreviated))
+    }
 }
 
 /// A month page for the archive calendar.
@@ -173,5 +178,10 @@ public enum Clock {
     /// "8 minutes, 24 seconds" for VoiceOver.
     public static func spoken(_ seconds: TimeInterval) -> String {
         Duration.seconds(Int(seconds)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+    }
+
+    /// "14h 20m", for a total too long for seconds to matter.
+    public static func hours(_ seconds: TimeInterval) -> String {
+        Duration.seconds(Int(seconds)).formatted(.units(allowed: [.hours, .minutes], width: .narrow, fractionalPart: .hide(rounded: .down)))
     }
 }
