@@ -7,6 +7,7 @@ import app.quod.game.Day
 import app.quod.game.GameSession
 import app.quod.game.Haptics
 import app.quod.game.KeyValueStore
+import app.quod.game.LearnStore
 import app.quod.game.ProfileStore
 import app.quod.game.PuzzleFactory
 import app.quod.game.PuzzleKind
@@ -35,6 +36,8 @@ class SudokuRepository(
     val store = SudokuStore(storage, profile, clock, today, factory)
     val prefs = SudokuPreferences(keyValues)
     val settings = QuodSettings(keyValues)
+    /** Which lesson positions the player has found; kept on this device only, as on iOS. */
+    val learn = LearnStore(storage, clock)
 
     /** A play session that saves every move and sends its feedback moments to [feedback]. */
     fun session(game: SavedGame, feedback: (Haptics.Event) -> Unit): GameSession = store.session(game, prefs, feedback)

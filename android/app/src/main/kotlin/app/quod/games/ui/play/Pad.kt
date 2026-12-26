@@ -288,7 +288,7 @@ private fun NumberKey(
 
 /** Explains the next step in plain words, one tap at a time. SudokuGame `HintBanner`. */
 @Composable
-fun HintBanner(hint: Hint, game: GameSession, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun HintBanner(hint: Hint, game: GameSession, onExplain: (Technique) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val t = theme
     val p = t.palette
     val shape = RoundedCornerShape(if (t.isPixel) 3.dp else 18.dp)
@@ -306,6 +306,15 @@ fun HintBanner(hint: Hint, game: GameSession, modifier: Modifier = Modifier, ena
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             QIcon(if (mistake) QuodIcons.ErrorCircle else QuodIcons.LightbulbFill, if (mistake) p.error else p.accent, 16.dp)
             Text(title(hint), style = t.ui(14f, FontWeight.SemiBold), color = p.ink)
+            hint.step?.technique?.let { technique ->
+                Box(
+                    Modifier
+                        .size(36.dp, 44.dp)
+                        .pressable(enabled = enabled, haptic = null) { onExplain(technique) }
+                        .semantics { contentDescription = "${technique.title}, how it works" },
+                    contentAlignment = Alignment.Center,
+                ) { QIcon(QuodIcons.Help, p.inkSoft, 18.dp) }
+            }
             progress?.let { (current, total) -> StepDots(current, total) }
             Spacer(Modifier.weight(1f))
             Box(

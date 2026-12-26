@@ -68,6 +68,7 @@ import app.quod.games.ui.components.QIcon
 import app.quod.games.ui.components.QuodIcons
 import app.quod.games.ui.components.ThemedBackground
 import app.quod.games.ui.components.pressable
+import app.quod.engine.Technique
 import app.quod.game.Clock
 import app.quod.games.ui.state.Days
 import app.quod.game.GameSession
@@ -89,6 +90,10 @@ fun PlayScreen(
     onBack: () -> Unit,
     onSettings: () -> Unit,
     onNext: () -> Unit,
+    /** Opens the lesson on the technique a hint uses. */
+    onExplain: (Technique) -> Unit,
+    /** Something is open over the puzzle that hides the board (a lesson): the clock stops for it. */
+    covered: Boolean,
     /** What the solve earned, once [finish] has recorded it. Kept by the caller, so it survives rotation. */
     result: SudokuRepository.Solve?,
     /** Record the solve (`SudokuStore.finish`); called once, when the last digit goes in. */
@@ -108,10 +113,12 @@ fun PlayScreen(
     // The clock runs only while the screen is in front: leaving the app pauses the game.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val activity = LocalActivity.current
+    val hidden by rememberUpdatedState(covered)
+    LaunchedEffect(game, covered) { game.setActive(!covered && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(lifecycle, game) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> game.setActive(true)
+                Lifecycle.Event.ON_RESUME -> game.setActive(!hidden)
                 Lifecycle.Event.ON_PAUSE -> game.setActive(false)
                 // Leaving the app pauses; turning the phone (the activity is recreated) does not.
                 Lifecycle.Event.ON_STOP -> if (activity?.isChangingConfigurations != true) game.pause()
@@ -119,7 +126,6 @@ fun PlayScreen(
             }
         }
         lifecycle.addObserver(observer)
-        game.setActive(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         onDispose {
             lifecycle.removeObserver(observer)
             game.setActive(false)
@@ -161,9 +167,9 @@ fun PlayScreen(
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             val wide = maxWidth > maxHeight * 1.1f && maxWidth >= 600.dp
             if (wide) {
-                WideLayout(game, state, prefs, onBack, onSettings, onNext, { confirmRestart = true }, maxWidth, maxHeight)
+                WideLayout(game, state, prefs, onBack, onSettings, onNext, onExplain, { confirmRestart = true }, maxWidth, maxHeight)
             } else {
-                TallLayout(game, state, prefs, onBack, onSettings, onNext, { confirmRestart = true }, regular = maxWidth >= 600.dp)
+                TallLayout(game, state, prefs, onBack, onSettings, onNext, onExplain, { confirmRestart = true }, regular = maxWidth >= 600.dp)
             }
         }
         AnimatedVisibility(
@@ -213,7 +219,7 @@ fun PlayScreen(
 @Composable
 private fun TallLayout(
     game: GameSession, state: GameSession.State, prefs: SudokuPreferences.State,
-    onBack: () -> Unit, onSettings: () -> Unit, onNext: () -> Unit, onRestart: () -> Unit, regular: Boolean,
+    onBack: () -> Unit, onSettings: () -> Unit, onNext: () -> Unit, onExplain: (Technique) -> Unit, onRestart: () -> Unit, regular: Boolean,
 ) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.fillMaxHeight().then(if (regular) Modifier.widthIn(max = 600.dp) else Modifier)) {
@@ -237,7 +243,7 @@ private fun TallLayout(
                         label = "tools",
                     ) { hint ->
                         if (hint == null) PadTools(state, game, Modifier.resting(state))
-                        else HintBanner(hint, game, Modifier.resting(state).padding(horizontal = 4.dp), enabled = !state.isPaused)
+                        else HintBanner(hint, game, onExplain, Modifier.resting(state).padding(horizontal = 4.dp), enabled = !state.isPaused)
                     }
                     PadKeys(state, prefs, game, Modifier.resting(state))
                 },
@@ -279,7 +285,7 @@ private val TOOLS = 56.dp
 @Composable
 private fun WideLayout(
     game: GameSession, state: GameSession.State, prefs: SudokuPreferences.State,
-    onBack: () -> Unit, onSettings: () -> Unit, onNext: () -> Unit, onRestart: () -> Unit, width: Dp, height: Dp,
+    onBack: () -> Unit, onSettings: () -> Unit, onNext: () -> Unit, onExplain: (Technique) -> Unit, onRestart: () -> Unit, width: Dp, height: Dp,
 ) {
     // A phone on its side has little height: the title and clock move into the bar and the keys shrink.
     val compact = height < 520.dp
@@ -298,7 +304,7 @@ private fun WideLayout(
                 if (prefs.showTimer) ClockText(state, t.clock(40f, FontWeight.Medium), t.palette.ink, Modifier.padding(top = 10.dp))
             }
             Spacer(Modifier.weight(1f))
-            state.hint?.let { HintBanner(it, game, enabled = !state.isPaused) }
+            state.hint?.let { HintBanner(it, game, onExplain, enabled = !state.isPaused) }
             Pad(state, prefs, game, keyHeight = if (!compact) 54.dp else if (state.hint != null) 42.dp else 46.dp, compact = compact)
         }
     }

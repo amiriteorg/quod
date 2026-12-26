@@ -68,7 +68,9 @@ import app.quod.games.ui.components.currentLocale
 import app.quod.game.Clock
 import app.quod.games.ui.state.Days
 import app.quod.engine.Difficulty
+import app.quod.game.LearnProgress
 import app.quod.game.SavedGame
+import app.quod.games.ui.learn.LearnCard
 import app.quod.game.Haptics.Event as HapticEvent
 import app.quod.game.PuzzleKind
 import app.quod.game.SudokuStore
@@ -99,6 +101,9 @@ fun TodayScreen(
     onPlayDaily: (Difficulty) -> Unit,
     onContinue: (SavedGame) -> Unit,
     onPractice: (Difficulty) -> Unit,
+    /** Lessons found so far, and the way to them. */
+    learn: LearnProgress,
+    onLearn: () -> Unit,
     onStreak: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -112,6 +117,7 @@ fun TodayScreen(
         DailyCard(store, previews, selected, { selected = it }, zoomSource, onPlayDaily)
         store.continued?.let { open -> ContinueCard(open, zoomSource(ZoomKeys.CONTINUE)) { onContinue(open) } }
         Practice(store, zoomSource, onPractice)
+        LearnCard(learn, onLearn)
     }
 }
 

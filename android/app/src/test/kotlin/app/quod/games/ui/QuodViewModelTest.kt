@@ -86,6 +86,24 @@ class QuodViewModelTest {
         assertEquals(game.givens, vm.previews[Difficulty.Easy])
     }
 
+    @Test fun aLessonOpensOverThePuzzleAndLeavesItWaiting() = runBlocking {
+        val storage = InMemoryStorage()
+        val vm = viewModel(repository(storage))
+        vm.openDaily(today, Difficulty.Easy, ZoomKeys.DAILY)!!.join()
+        val session = vm.session(vm.open())
+        vm.openLesson(Technique.NakedPair)
+        vm.openLesson(Technique.XWing)
+        assertEquals("the puzzle is still the screen underneath", session, vm.session(vm.open()))
+
+        val first = vm.overlays.first() as Overlay.Lesson
+        for (cell in first.session.state.value.lesson.answer) first.session.tap(cell)
+        assertEquals(1, vm.repository.learn.progress.foundCount(Technique.NakedPair))
+        assertEquals("kept on the device", 1, repository(storage).learn.progress.foundCount(Technique.NakedPair))
+
+        vm.close(first)
+        assertTrue("closing a sheet closes what was opened from it", vm.overlays.isEmpty())
+    }
+
     @Test fun aSolvedDailyIsRecordedAndSurvivesARestart() = runBlocking {
         val storage = InMemoryStorage()
         val keyValues = InMemoryKeyValueStore()

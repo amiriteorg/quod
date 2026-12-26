@@ -34,9 +34,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
@@ -60,6 +62,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -87,6 +90,8 @@ import app.quod.games.ui.settings.SettingsScreen
 import app.quod.game.Haptics.Event as HapticEvent
 import app.quod.games.ui.theme.LocalHaptics
 import app.quod.games.ui.theme.LocalQuodTheme
+import app.quod.games.ui.learn.LessonScreen
+import app.quod.games.ui.learn.TechniquesScreen
 import app.quod.games.ui.theme.QuodTheme
 import app.quod.games.ui.theme.theme
 import app.quod.games.ui.today.TodayScreen
@@ -147,6 +152,7 @@ fun QuodApp(vm: QuodViewModel, quodTheme: QuodTheme, avatars: AvatarImages? = nu
             Box(Modifier.fillMaxSize().background(p.background)) {
                 Stack(vm)
                 Sheets(vm)
+                Overlays(vm)
                 LoadingVeil(vm.loading)
             }
         }
@@ -166,7 +172,7 @@ private fun Stack(vm: QuodViewModel) {
     LaunchedEffect(top) { seek.animateTo(top) }
 
     // Predictive back: the gesture scrubs the transition to the screen below; release commits it.
-    PredictiveBackHandler(enabled = vm.routes.size > 1 && vm.sheet == null) { progress ->
+    PredictiveBackHandler(enabled = vm.routes.size > 1 && vm.sheet == null && vm.overlays.isEmpty()) { progress ->
         val below = vm.routes[vm.routes.size - 2]
         val current = vm.routes.last()
         try {
@@ -200,6 +206,7 @@ private fun Stack(vm: QuodViewModel) {
             when (route) {
                 Route.Home -> holder.SaveableStateProvider("home") { Home(vm, store, zoom) }
                 Route.History -> holder.SaveableStateProvider("history") { HistoryPage(vm) }
+                Route.Techniques -> holder.SaveableStateProvider("techniques") { TechniquesPage(vm) }
                 Route.SignIn -> vm.online?.let { online ->
                     SignInPage(online.account, vm.repository.profile, afterSignIn = { online.sync.syncOnline(online.account) }, onClose = { vm.back() })
                 }
@@ -225,6 +232,8 @@ private fun Stack(vm: QuodViewModel) {
                             onBack = { vm.back() },
                             onSettings = { vm.sheet = Sheet.Settings },
                             onNext = { vm.next(game) },
+                            onExplain = { vm.openLesson(it) },
+                            covered = vm.overlays.isNotEmpty(),
                             result = vm.results[route.gameId],
                             finish = { vm.finish(route.gameId, game) },
                             modifier = with(shared) { zoomModifier(route.source, animated) },
@@ -350,6 +359,8 @@ private fun Home(vm: QuodViewModel, store: StoreView, zoom: @Composable (String)
                             },
                             onContinue = { vm.openGame(it.id, ZoomKeys.CONTINUE) },
                             onPractice = { vm.openPractice(it) },
+                            learn = vm.repository.learn.state.collectAsState().value,
+                            onLearn = { vm.openTechniques() },
                             onStreak = { vm.tab = Tab.Me },
                             onSettings = { vm.sheet = Sheet.Settings },
                             modifier = content,
@@ -448,21 +459,32 @@ private fun Home(vm: QuodViewModel, store: StoreView, zoom: @Composable (String)
 
 @Composable
 private fun HistoryPage(vm: QuodViewModel) {
-    val t = theme
     val storeState by vm.store.state.collectAsState()
     val store = remember(storeState) { vm.view(storeState) }
+    Page("History", onBack = { vm.back() }) { HistoryScreen(store, it) }
+}
+
+@Composable
+private fun TechniquesPage(vm: QuodViewModel) {
+    val progress by vm.repository.learn.state.collectAsState()
+    Page("Techniques", onBack = { vm.back() }) { TechniquesScreen(progress, { t -> vm.openLesson(t) }, it) }
+}
+
+/** A page pushed over the tabs: a bar with its title and the way back, and content that scrolls under it. */
+@Composable
+private fun Page(title: String, onBack: () -> Unit, content: @Composable (Modifier) -> Unit) {
+    val t = theme
     Box(Modifier.fillMaxSize()) {
         ThemedBackground()
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
             Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp)) {
-                GlassButton(Modifier.align(Alignment.CenterStart).then(Modifier), onClick = { vm.back() }) {
+                GlassButton(Modifier.align(Alignment.CenterStart), onClick = onBack) {
                     QIcon(QuodIcons.ChevronLeft, t.palette.accent, 28.dp, contentDescription = "Back")
                 }
-                Text("History", style = t.ui(17f, FontWeight.SemiBold), color = t.palette.ink, modifier = Modifier.align(Alignment.Center))
+                Text(title, style = t.ui(17f, FontWeight.SemiBold), color = t.palette.ink, modifier = Modifier.align(Alignment.Center))
             }
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
-                HistoryScreen(
-                    store,
+                content(
                     Modifier
                         .widthIn(max = 640.dp)
                         .fillMaxWidth()
@@ -473,6 +495,37 @@ private fun HistoryPage(vm: QuodViewModel) {
         }
     }
 }
+
+/** Lessons, each a full-height sheet above the last. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Overlays(vm: QuodViewModel) {
+    val t = theme
+    for (overlay in vm.overlays) key(overlay) {
+        val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val scope = rememberCoroutineScope()
+        fun close() {
+            scope.launch { state.hide() }.invokeOnCompletion { vm.close(overlay) }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { vm.close(overlay) },
+            sheetState = state,
+            // A phone on its side needs the width for the board and its text side by side.
+            sheetMaxWidth = 840.dp,
+            containerColor = t.palette.background,
+            shape = sheetShape(t),
+            // Closer to its edges than the default: a board needs the height.
+            dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 2.dp).size(32.dp, 4.dp).background(t.palette.inkFaint.copy(alpha = 0.5f), CircleShape)) },
+            properties = ModalBottomSheetProperties(isAppearanceLightStatusBars = !t.isDark, isAppearanceLightNavigationBars = !t.isDark),
+        ) {
+            when (overlay) {
+                is Overlay.Lesson -> LessonScreen(overlay.session, vm.repository.learn, onDone = { close() })
+            }
+        }
+    }
+}
+
+private fun sheetShape(t: QuodTheme) = (if (t.isPixel) 4.dp else 28.dp).let { RoundedCornerShape(topStart = it, topEnd = it) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -499,7 +552,7 @@ private fun Sheets(vm: QuodViewModel) {
         },
         sheetState = state,
         containerColor = t.palette.background,
-        shape = RoundedCornerShape(topStart = if (t.isPixel) 4.dp else 28.dp, topEnd = if (t.isPixel) 4.dp else 28.dp),
+        shape = sheetShape(t),
         dragHandle = { BottomSheetDefaults.DragHandle(color = t.palette.inkFaint.copy(alpha = 0.5f)) },
         // The sheet has its own window: keep the bar icons legible on the app's own appearance.
         properties = ModalBottomSheetProperties(isAppearanceLightStatusBars = !t.isDark, isAppearanceLightNavigationBars = !t.isDark),

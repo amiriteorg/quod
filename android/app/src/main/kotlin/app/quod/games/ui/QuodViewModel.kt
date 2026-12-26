@@ -10,10 +10,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.quod.engine.Difficulty
+import app.quod.engine.Technique
 import app.quod.game.Accomplishment
 import app.quod.game.Day
 import app.quod.game.GameSession
 import app.quod.game.Haptics
+import app.quod.game.LessonSession
 import app.quod.game.PuzzleKind
 import app.quod.game.Sticker
 import app.quod.game.SudokuStore
@@ -40,6 +42,9 @@ sealed interface Route {
     data class Play(val gameId: String, val source: String) : Route { override val key = "play:$gameId" }
 
     data object History : Route { override val key = "history" }
+
+    /** Every technique, by level, with its lessons. */
+    data object Techniques : Route { override val key = "techniques" }
 
     /** Create an account or sign in. */
     data object SignIn : Route { override val key = "sign-in" }
@@ -79,6 +84,15 @@ sealed interface Sheet {
     data class StickerDetail(val sticker: Sticker, val equip: Boolean) : Sheet
 }
 
+/**
+ * A full-height sheet over whatever is on screen, puzzle included, which waits underneath as it was.
+ * They stack: a review opens the lesson on its hardest step, and closing that comes back to it.
+ */
+sealed interface Overlay {
+    /** One technique's lesson. It keeps its own place, so turning the phone changes nothing. */
+    class Lesson(val session: LessonSession) : Overlay
+}
+
 /** Forwards the game's feedback moments to the activity's haptics once attached; silent before and after. */
 class FeedbackBridge : Feedback {
     @Volatile var target: Feedback = SilentFeedback
@@ -107,6 +121,7 @@ class QuodViewModel(
     val routes = mutableStateListOf<Route>(Route.Home)
     var tab by mutableStateOf(Tab.Today)
     var sheet by mutableStateOf<Sheet?>(null)
+    val overlays = mutableStateListOf<Overlay>()
     var loading by mutableStateOf(false)
         private set
 
@@ -193,6 +208,19 @@ class QuodViewModel(
     fun openGame(gameId: String, source: String) = push(Route.Play(gameId, source))
 
     fun openHistory() = push(Route.History)
+
+    fun openTechniques() = push(Route.Techniques)
+
+    /** The lesson on a technique, over whatever is on screen. */
+    fun openLesson(technique: Technique) {
+        overlays += Overlay.Lesson(LessonSession(technique, repository.learn) { feedback.play(it) })
+    }
+
+    /** Close [overlay] and anything opened from it. */
+    fun close(overlay: Overlay) {
+        val at = overlays.indexOf(overlay)
+        if (at >= 0) overlays.removeRange(at, overlays.size)
+    }
 
     /** A page over the tabs: sign in, the profile editor, stickers, blocked players, account actions. */
     fun open(route: Route) = push(route)
