@@ -87,7 +87,8 @@ private class CellAnimations(initial: GameSession.State) {
 }
 
 /**
- * The 9×9 grid. Drag across it to move the selection, with a tick per cell. SudokuGame `BoardView`:
+ * The 9×9 grid. Drag across it to move the selection, with a tick per cell; with a number picked up
+ * (number first), it goes in the cell the finger lifts from. SudokuGame `BoardView`:
  * same fills, highlights, hint outlines, notes and motion, drawn on one canvas, with a semantic
  * cell grid on top so TalkBack reads and selects each cell where it is drawn.
  */
@@ -97,6 +98,8 @@ fun SudokuBoard(
     prefs: SudokuPreferences.State,
     hidden: Boolean,
     onSelect: (Int) -> Unit,
+    /** A finished tap or drag, by the cell the finger left (`GameSession.tap`). */
+    onTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val t = theme
@@ -105,6 +108,8 @@ fun SudokuBoard(
     val scope = rememberCoroutineScope()
     val anims = remember(state.game.id) { CellAnimations(state) }
     val select by rememberUpdatedState(onSelect)
+    val tap by rememberUpdatedState(onTap)
+    val armed by rememberUpdatedState(state.armedDigit != null)
 
     // Fire each cell's animation when its trigger moves. The coroutines live in the screen's scope,
     // so a fast run of entries never cancels the pop already playing on another cell.
@@ -202,7 +207,11 @@ fun SudokuBoard(
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
+                            if (!change.pressed) {
+                                // The digit goes in where the finger lifts, not at each cell a drag crosses.
+                                if (armed && !change.isConsumed) last?.let(tap)
+                                break
+                            }
                             val now = cellAt(change.position, cellPx)
                             if (now != null && now != last) {
                                 last = now
@@ -252,7 +261,7 @@ fun SudokuBoard(
                                 .semantics {
                                     contentDescription = label
                                     selected = index == state.selected
-                                    onClick(label = "Select") { select(index); true }
+                                    onClick(label = state.armedDigit?.let { "Put $it here" } ?: "Select") { tap(index); true }
                                 },
                         )
                     }
